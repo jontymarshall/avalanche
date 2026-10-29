@@ -11,7 +11,7 @@ REASONS is not a VizieR catalog, so it has no entry in config/catalogs.yaml. The
     *_1sigdwn/_1sigup   asymmetric errors (the file stores the lower error as a negative number)
 
 Units are not recorded in the file; the ones assumed here (UNITS below) follow the values' typical ranges.
-Not stored: h (aspect ratio), Sigmatot, fracwidth, group flags, and inclinations that are only limits.
+Not stored: Sigmatot, fracwidth, group flags, and inclinations that are lower limits.
 """
 
 import logging
@@ -32,10 +32,10 @@ from stardb.models import CatalogFetch, Disk, Measurement, Photometry, Star
 logger = logging.getLogger(__name__)
 
 CATALOG_KEY = "reasons"
-# Label until the paper's bibcode is filled in; also how re-ingestion finds the disk it created earlier.
-REASONS_BIBCODE = "REASONS"
+# Also how re-ingestion finds the disk it created earlier.
+REASONS_BIBCODE = "2025A&A...693A.151M"  # Matra et al. 2025
 
-# ASSUMED units of the file's columns (not stated in it): check against the paper.
+# Units of the file's columns (not stated in it; confirmed from Table 1 of arXiv:2501.09058).
 UNITS = {
     "wavelength": "mm",
     "Fbelt": "mJy",
@@ -91,18 +91,35 @@ def _disk_from_row(row: pd.Series) -> Disk:
         ("Massmm", "dust_mass"),
         ("R", "radius"),
         ("width", "width"),
+        ("h", "aspect_ratio"),
+        ("inc", "inclination"),
     ]:
-        unit = {"Tcold": "_k", "rbb": "_au", "Massmm": "_mearth", "R": "_au", "width": "_au"}.get(column, "")
+        unit = {
+            "Tcold": "_k",
+            "rbb": "_au",
+            "Massmm": "_mearth",
+            "R": "_au",
+            "width": "_au",
+            "inc": "_deg",
+        }.get(column, "")
         lo, hi = _errors(row, column)
         setattr(disk, f"{field_name}{unit}", _value(row, column))
         # attribute order in models.py: <name>_err_lo<unit>
         setattr(disk, f"{field_name}_err_lo{unit}", lo)
         setattr(disk, f"{field_name}_err_hi{unit}", hi)
+    # A limit is stored as the value itself, flagged, with no errors.
     disk.width_is_upper_limit = _flag(row, "width_lims") == "u"
-    if disk.width_is_upper_limit:  # the value is the limit itself; no error applies
+    if disk.width_is_upper_limit:
         disk.width_err_lo_au = disk.width_err_hi_au = None
-    if _flag(row, "inc_lims") is None:  # a lower/upper limit on inclination has nowhere to go: skip it
-        disk.inclination_deg = _value(row, "inc")
+    disk.aspect_ratio_is_upper_limit = _flag(row, "h_lims") == "u"
+    if disk.aspect_ratio_is_upper_limit:
+        disk.aspect_ratio_err_lo = disk.aspect_ratio_err_hi = None
+    inclination_limit = _flag(row, "inc_lims")
+    disk.inclination_is_upper_limit = inclination_limit == "u"
+    if disk.inclination_is_upper_limit:
+        disk.inclination_err_lo_deg = disk.inclination_err_hi_deg = None
+    elif inclination_limit == "l":  # lower limits have no column: leave the inclination empty
+        disk.inclination_deg = disk.inclination_err_lo_deg = disk.inclination_err_hi_deg = None
     disk.position_angle_deg = _value(row, "PA")
     return disk
 

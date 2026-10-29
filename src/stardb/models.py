@@ -238,7 +238,16 @@ class Disk(Base):
     width_err_lo_au: Mapped[float | None] = mapped_column(Float)
     width_err_hi_au: Mapped[float | None] = mapped_column(Float)
     width_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
-    inclination_deg: Mapped[float | None] = mapped_column(Float)
+    aspect_ratio: Mapped[float | None] = mapped_column(
+        Float
+    )  # scale height / radius; limit itself if flagged
+    aspect_ratio_err_lo: Mapped[float | None] = mapped_column(Float)
+    aspect_ratio_err_hi: Mapped[float | None] = mapped_column(Float)
+    aspect_ratio_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
+    inclination_deg: Mapped[float | None] = mapped_column(Float)  # the limit itself when flagged
+    inclination_err_lo_deg: Mapped[float | None] = mapped_column(Float)
+    inclination_err_hi_deg: Mapped[float | None] = mapped_column(Float)
+    inclination_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
     position_angle_deg: Mapped[float | None] = mapped_column(Float)
 
     bibcode: Mapped[str | None] = mapped_column(String(30))

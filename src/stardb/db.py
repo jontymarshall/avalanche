@@ -67,7 +67,14 @@ PRIMARY_DISK_FIELDS = [
     "width_err_lo_au",
     "width_err_hi_au",
     "width_is_upper_limit",
+    "aspect_ratio",
+    "aspect_ratio_err_lo",
+    "aspect_ratio_err_hi",
+    "aspect_ratio_is_upper_limit",
     "inclination_deg",
+    "inclination_err_lo_deg",
+    "inclination_err_hi_deg",
+    "inclination_is_upper_limit",
     "position_angle_deg",
 ]
 

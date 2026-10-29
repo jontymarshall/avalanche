@@ -90,7 +90,12 @@ def test_ingest_stores_disk_photometry_and_star(session) -> None:
     assert (disk.radius_au, disk.radius_err_lo_au, disk.radius_err_hi_au) == (85.0, 2.0, 2.5)
     assert disk.dust_temperature_k == 47.9 and disk.dust_temperature_err_lo_k == 2.8
     assert disk.width_au == 30.0 and disk.width_is_upper_limit and disk.width_err_lo_au is None
-    assert disk.inclination_deg == 49.0 and disk.position_angle_deg == 14.0
+    assert (
+        disk.inclination_deg == 49.0
+        and disk.inclination_err_hi_deg == 3.0
+        and not disk.inclination_is_upper_limit
+    )
+    assert disk.position_angle_deg == 14.0
     assert star.lstar == 1.2 and star.lstar_err_lo == 0.1 and star.tstar == 6000.0 and star.rstar is None
 
     belt = star.photometry[0]
@@ -112,3 +117,15 @@ def test_reingest_does_not_duplicate(session) -> None:
         ingest_reasons(session, make_frame(), resolver=fake_resolver)
     assert len(session.scalars(select(Disk)).all()) == 2
     assert len(session.scalars(select(Photometry)).all()) == 3
+
+
+def test_upper_limits_on_aspect_ratio_and_inclination(session) -> None:
+    row = make_frame().iloc[0].copy()
+    row["h"], row["h_lims"], row["h_1sigdwn"], row["h_1sigup"] = 0.2, "u", np.nan, np.nan
+    row["inc_lims"] = "u"
+    frame = pd.DataFrame([row])
+    ingest_reasons(session, frame, resolver=fake_resolver)
+    disk = session.scalars(select(Disk)).one()
+    assert disk.aspect_ratio == 0.2 and disk.aspect_ratio_is_upper_limit
+    assert disk.inclination_deg == 49.0 and disk.inclination_is_upper_limit
+    assert disk.inclination_err_lo_deg is None
