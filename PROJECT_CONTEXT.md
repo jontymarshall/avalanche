@@ -83,6 +83,10 @@ project/
 | Single-star view | Parameter table + refs, SED plot, aliases + SIMBAD link | No sky viewer. |
 | Group view | Any-vs-any scatter/histogram, CSV export | No HR diagram or sky map for now. |
 | Staleness | Manual refresh button | `fetched_at` stored on every measurement. |
+| Crossmatch provenance | `catalog_fetches` table | Records matched / no_match / error, source ID, separation and candidate count for each (star, catalog). Lets wrong matches be audited. |
+| Catalog conflicts | Config order wins | Group view uses the first-listed catalog. The single-star view shows every value. |
+| Disk filtering | Primary disk joined as `disk_*` columns | `is_primary` flag, at most one per star. |
+| Quality flags | Not stored | Only `is_upper_limit` is kept. |
 
 ## Next Steps
 Milestone 1 (schema and DB layer), then milestone 2 (SIMBAD resolver).

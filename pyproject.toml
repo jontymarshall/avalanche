@@ -36,3 +36,4 @@ select = ["E", "F", "I", "B", "UP", "SIM", "N"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-p no:dash"  # dash's pytest plugin is unused and emits a deprecation warning

@@ -1,16 +1,27 @@
 """SQLAlchemy schema.
 
 Tables:
-    stars         one row per astronomical object (canonical identity = SIMBAD oid)
-    aliases       every known name for a star, used to resolve user queries
-    measurements  long-format scalar values (parameter, value, error, unit) with provenance
+    stars           one row per astronomical object (canonical identity = SIMBAD oid)
+    aliases         every known name for a star, used to resolve user queries
+    catalog_fetches one row per (star, catalog) query: matched / no_match / error, plus crossmatch details
+    measurements    long-format scalar values (parameter, value, error, unit) with provenance
     photometry    long-format fluxes for SEDs (always Jy and microns)
     disks         disk properties, either fitted from the SED or taken from the literature
 """
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -44,6 +55,7 @@ class Star(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
     aliases: Mapped[list["Alias"]] = relationship(back_populates="star", cascade="all, delete-orphan")
+    fetches: Mapped[list["CatalogFetch"]] = relationship(back_populates="star", cascade="all, delete-orphan")
     measurements: Mapped[list["Measurement"]] = relationship(
         back_populates="star", cascade="all, delete-orphan"
     )
@@ -68,6 +80,33 @@ class Alias(Base):
         super().__init__(name=name, name_normalized=normalize_name(name), **kwargs)
 
 
+class CatalogFetch(Base):
+    """Result of querying one catalog for one star.
+
+    Distinguishes "never queried" (no row) from "queried, nothing found" (status="no_match"), and records
+    which catalog source was matched so wrong crossmatches can be spotted. Deleting a fetch (e.g. on refresh)
+    deletes the measurements and photometry it produced.
+    """
+
+    __tablename__ = "catalog_fetches"
+    __table_args__ = (UniqueConstraint("star_id", "catalog"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), index=True)
+    catalog: Mapped[str] = mapped_column(String(50))
+    status: Mapped[str] = mapped_column(String(20))  # "matched" / "no_match" / "error"
+    source_id: Mapped[str | None] = mapped_column(String(100))  # identifier of the matched catalog row
+    separation_arcsec: Mapped[float | None] = mapped_column(Float)
+    n_candidates: Mapped[int | None] = mapped_column(Integer)  # sources inside the match radius
+    error_message: Mapped[str | None] = mapped_column(String(500))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    star: Mapped[Star] = relationship(back_populates="fetches")
+    # "all" (not delete-orphan): rows are owned by the star; the fetch only deletes them along with itself.
+    measurements: Mapped[list["Measurement"]] = relationship(back_populates="fetch", cascade="all")
+    photometry: Mapped[list["Photometry"]] = relationship(back_populates="fetch", cascade="all")
+
+
 class Measurement(Base):
     """One value of one parameter for one star from one catalog."""
 
@@ -76,6 +115,10 @@ class Measurement(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), index=True)
+    # NULL for values not from a catalog query (derived or manually entered)
+    fetch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_fetches.id", ondelete="CASCADE"), index=True
+    )
     parameter: Mapped[str] = mapped_column(String(50), index=True)
     value: Mapped[float | None] = mapped_column(Float)
     error: Mapped[float | None] = mapped_column(Float)
@@ -85,6 +128,7 @@ class Measurement(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     star: Mapped[Star] = relationship(back_populates="measurements")
+    fetch: Mapped[CatalogFetch | None] = relationship(back_populates="measurements")
 
 
 class Photometry(Base):
@@ -95,6 +139,9 @@ class Photometry(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), index=True)
+    fetch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_fetches.id", ondelete="CASCADE"), index=True
+    )
     band: Mapped[str] = mapped_column(String(30))
     wavelength_um: Mapped[float] = mapped_column(Float)
     flux_jy: Mapped[float | None] = mapped_column(Float)
@@ -107,17 +154,30 @@ class Photometry(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     star: Mapped[Star] = relationship(back_populates="photometry")
+    fetch: Mapped[CatalogFetch | None] = relationship(back_populates="photometry")
 
 
 class Disk(Base):
     """Disk properties. A star may have several components (e.g. warm + cold belts) or sources."""
 
     __tablename__ = "disks"
+    __table_args__ = (
+        # At most one primary disk per star (partial unique index; supported by SQLite and PostgreSQL)
+        Index(
+            "uq_disks_one_primary_per_star",
+            "star_id",
+            unique=True,
+            sqlite_where=text("is_primary"),
+            postgresql_where=text("is_primary"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), index=True)
     component: Mapped[str] = mapped_column(String(30), default="single")  # single / warm / cold / ...
     method: Mapped[str] = mapped_column(String(30))  # "sed_fit" or "literature"
+    # The primary row's fields appear as disk_* columns in the group view; at most one per star.
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # SED / excess
     fractional_luminosity: Mapped[float | None] = mapped_column(Float)  # L_dust / L_star

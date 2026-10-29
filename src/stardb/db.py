@@ -6,9 +6,24 @@ import pandas as pd
 from sqlalchemy import Engine, create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from stardb.models import Alias, Base, Measurement, Star, normalize_name
+from stardb.catalogs import load_catalogs
+from stardb.models import Alias, Base, Disk, Measurement, Star, normalize_name
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "stardb.sqlite"
+
+# Disk fields exposed as disk_* columns in the group view
+PRIMARY_DISK_FIELDS = [
+    "component",
+    "method",
+    "fractional_luminosity",
+    "dust_temperature_k",
+    "blackbody_radius_au",
+    "dust_mass_mearth",
+    "radius_au",
+    "width_au",
+    "inclination_deg",
+    "position_angle_deg",
+]
 
 
 def make_engine(url: str | None = None) -> Engine:
@@ -42,27 +57,46 @@ def find_star_by_name(session: Session, name: str) -> Star | None:
     return session.scalars(query).first()
 
 
-def wide_measurements_table(session: Session) -> pd.DataFrame:
-    """Pivot `measurements` into one row per star and one column per parameter.
+def wide_table(session: Session, catalog_priority: list[str] | None = None) -> pd.DataFrame:
+    """One row per star: core fields, one column per measured parameter, and the primary disk's fields.
 
-    When several catalogs provide the same parameter, the most recently fetched value wins.
-    Used by the group view for filtering on any field.
+    When several catalogs provide the same parameter, the catalog earliest in `catalog_priority` wins
+    (default: order of config/catalogs.yaml). Catalogs not in the list rank last; ties go to the most
+    recent fetch. Disk fields are prefixed `disk_`. Used by the group view for filtering on any field.
     """
-    long = pd.DataFrame(
-        session.execute(
-            select(Measurement.star_id, Measurement.parameter, Measurement.value).order_by(
-                Measurement.fetched_at
-            )
-        ).all(),
-        columns=["star_id", "parameter", "value"],
-    )
+    if catalog_priority is None:
+        catalog_priority = [catalog.key for catalog in load_catalogs()]
+
     stars = pd.DataFrame(
         session.execute(select(Star.id, Star.main_id, Star.ra_deg, Star.dec_deg)).all(),
         columns=["star_id", "main_id", "ra_deg", "dec_deg"],
-    )
-    if long.empty:
-        return stars.set_index("star_id")
+    ).set_index("star_id")
 
-    wide = long.pivot_table(index="star_id", columns="parameter", values="value", aggfunc="last")
-    wide.columns.name = None
-    return stars.set_index("star_id").join(wide)
+    long = pd.DataFrame(
+        session.execute(
+            select(
+                Measurement.star_id,
+                Measurement.parameter,
+                Measurement.value,
+                Measurement.catalog,
+                Measurement.fetched_at,
+            )
+        ).all(),
+        columns=["star_id", "parameter", "value", "catalog", "fetched_at"],
+    )
+    if not long.empty:
+        rank = {key: position for position, key in enumerate(catalog_priority)}
+        long["rank"] = long["catalog"].map(rank).fillna(len(rank))
+        best = long.sort_values(["rank", "fetched_at"], ascending=[True, False]).drop_duplicates(
+            ["star_id", "parameter"]
+        )
+        measured = best.pivot(index="star_id", columns="parameter", values="value")
+        measured.columns.name = None
+        stars = stars.join(measured)
+
+    disk_columns = [getattr(Disk, name) for name in PRIMARY_DISK_FIELDS]
+    disks = pd.DataFrame(
+        session.execute(select(Disk.star_id, *disk_columns).where(Disk.is_primary)).all(),
+        columns=["star_id", *(f"disk_{name}" for name in PRIMARY_DISK_FIELDS)],
+    ).set_index("star_id")
+    return stars.join(disks)

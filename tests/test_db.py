@@ -4,8 +4,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from stardb.db import find_star_by_name, wide_measurements_table
-from stardb.models import Alias, Disk, Measurement, Photometry, Star, normalize_name
+from stardb.db import find_star_by_name, wide_table
+from stardb.models import Alias, CatalogFetch, Disk, Measurement, Photometry, Star, normalize_name
 
 
 def make_star(oid: int = 1, main_id: str = "HD 10647") -> Star:
@@ -73,26 +73,94 @@ def test_deleting_star_cascades_to_children(session) -> None:
         assert session.scalar(select(func.count()).select_from(table)) == 0
 
 
-def test_wide_table_pivots_and_keeps_latest_value(session) -> None:
+def test_fetch_records_no_match(session) -> None:
+    star = make_star()
+    star.fetches = [CatalogFetch(catalog="akari_irc", status="no_match", n_candidates=0)]
+    session.add(star)
+    session.commit()
+
+    assert session.scalars(select(CatalogFetch)).one().status == "no_match"
+
+
+def test_deleting_fetch_removes_its_rows_only(session) -> None:
+    star = make_star()
+    fetch = CatalogFetch(
+        catalog="allwise", status="matched", source_id="J014229.88-534427.0", separation_arcsec=0.3
+    )
+    star.fetches = [fetch]
+    star.photometry = [
+        Photometry(band="WISE.W4", wavelength_um=22.09, flux_jy=0.11, catalog="allwise", fetch=fetch)
+    ]
+    star.measurements = [Measurement(parameter="lum_star", value=1.5, unit="Lsun", catalog="derived")]
+    session.add(star)
+    session.commit()
+
+    session.delete(fetch)
+    session.commit()
+
+    assert session.scalar(select(func.count()).select_from(Photometry)) == 0
+    assert session.scalar(select(func.count()).select_from(Measurement)) == 1  # not from a fetch: kept
+
+
+def test_one_fetch_per_star_and_catalog(session) -> None:
+    star = make_star()
+    star.fetches = [
+        CatalogFetch(catalog="allwise", status="matched"),
+        CatalogFetch(catalog="allwise", status="error"),
+    ]
+    session.add(star)
+    with pytest.raises(IntegrityError):
+        session.commit()
+
+
+def test_only_one_primary_disk_per_star(session) -> None:
+    star = make_star()
+    star.disks = [
+        Disk(method="sed_fit", component="warm", is_primary=True),
+        Disk(method="sed_fit", component="cold", is_primary=False),
+    ]
+    session.add(star)
+    session.commit()  # one primary + one non-primary is fine
+
+    session.add(Disk(star_id=star.id, method="literature", is_primary=True))
+    with pytest.raises(IntegrityError):
+        session.commit()
+
+
+def test_wide_table_prefers_catalog_priority_over_recency(session) -> None:
     now = datetime.now(UTC)
     with_data, without_data = make_star(1, "HD 10647"), make_star(2, "HD 38858")
     with_data.measurements = [
-        Measurement(
-            parameter="parallax", value=57.0, catalog="hipparcos", fetched_at=now - timedelta(days=1)
-        ),
-        Measurement(parameter="parallax", value=57.6, catalog="gaia_dr3", fetched_at=now),
-        Measurement(parameter="teff_gspphot", value=6100.0, catalog="gaia_dr3", fetched_at=now),
+        Measurement(parameter="parallax", value=57.6, catalog="gaia_dr3", fetched_at=now - timedelta(days=1)),
+        Measurement(parameter="parallax", value=57.0, catalog="hipparcos", fetched_at=now),
+        Measurement(parameter="teff", value=6100.0, catalog="unlisted_a", fetched_at=now - timedelta(days=1)),
+        Measurement(parameter="teff", value=6150.0, catalog="unlisted_b", fetched_at=now),
     ]
     session.add_all([with_data, without_data])
     session.commit()
 
-    wide = wide_measurements_table(session)
+    wide = wide_table(session, catalog_priority=["gaia_dr3", "hipparcos"])
 
     assert len(wide) == 2  # stars without measurements are kept
-    assert wide.loc[with_data.id, "parallax"] == 57.6
-    assert wide.loc[with_data.id, "teff_gspphot"] == 6100.0
+    assert wide.loc[with_data.id, "parallax"] == 57.6  # Gaia wins although Hipparcos is newer
+    assert wide.loc[with_data.id, "teff"] == 6150.0  # neither listed: most recent wins
     assert wide.loc[without_data.id, "main_id"] == "HD 38858"
 
 
+def test_wide_table_includes_primary_disk_only(session) -> None:
+    star = make_star()
+    star.disks = [
+        Disk(method="sed_fit", component="cold", fractional_luminosity=3e-4, is_primary=True),
+        Disk(method="sed_fit", component="warm", fractional_luminosity=1e-5),
+    ]
+    session.add(star)
+    session.commit()
+
+    wide = wide_table(session, catalog_priority=[])
+
+    assert wide.loc[star.id, "disk_component"] == "cold"
+    assert wide.loc[star.id, "disk_fractional_luminosity"] == 3e-4
+
+
 def test_wide_table_empty_database(session) -> None:
-    assert wide_measurements_table(session).empty
+    assert wide_table(session).empty

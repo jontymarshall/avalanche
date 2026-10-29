@@ -22,7 +22,7 @@ uv was installed by winget. If `uv` is not on PATH, restart the shell.
 ## Architecture
 ```
 config/catalogs.yaml        catalog → VizieR ID, columns, units, parameter names
-src/stardb/models.py        SQLAlchemy schema (stars, aliases, measurements, photometry, disks)
+src/stardb/models.py        SQLAlchemy schema (stars, aliases, catalog_fetches, measurements, photometry, disks)
 src/stardb/db.py            engine/session factory, init_db()
 src/stardb/catalogs.py      load and validate catalogs.yaml
 src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py
@@ -38,8 +38,13 @@ tests/                      pytest; recorded/fixture API responses, no live netw
   catalog, bibcode and fetched_at. Never drop provenance.
 - `photometry` is a specialised long table (band, wavelength_um, flux_jy, error, upper limit) used for SEDs.
   Store fluxes in Jy and wavelengths in microns. Convert magnitudes at ingest using the zero point in the config.
+- `catalog_fetches`: one row per (star, catalog) query with status matched / no_match / error, matched
+  source_id, separation and candidate count. Catalog-derived rows link to it via `fetch_id`. A refresh deletes
+  the fetch, which cascades to its rows. Rows with `fetch_id = NULL` are derived or manual and survive a refresh.
 - `disks` holds derived and literature disk properties (f_d, T_dust, R_bb, dust mass, radius, inclination, PA).
-- The wide view used for filtering is built from `measurements` (pivot). It is not hand-maintained columns.
+  At most one row per star has `is_primary` (enforced by a partial unique index).
+- `db.wide_table()` builds the group-view table: a pivot of `measurements` plus the primary disk as `disk_*`
+  columns. When catalogs disagree, the one listed first in `catalogs.yaml` wins. No quality flags are stored (decided).
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.
