@@ -8,8 +8,10 @@ Tables:
     photometry      long-format fluxes for SEDs (always Jy and microns)
     disks           disk properties, either fitted from the SED or taken from the literature
 
-Convention: a value with an uncertainty has a matching `_err` column (1-sigma, same unit), e.g.
-`parallax_mas` / `parallax_err_mas`, `lstar` / `lstar_err`.
+Convention (stars, disks): a value with an uncertainty has separate lower and upper 1-sigma errors,
+stored as positive numbers in the same unit, so the interval is [value - err_lo, value + err_hi], e.g.
+`parallax_mas` / `parallax_err_lo_mas` / `parallax_err_hi_mas`, `lstar` / `lstar_err_lo` / `lstar_err_hi`.
+Catalog values in `measurements` and `photometry` keep a single symmetric error, as the catalogs supply.
 """
 
 from datetime import UTC, datetime
@@ -58,25 +60,33 @@ class Star(Base):
     # Adopted astrometry (raw per-catalog values stay in `measurements`).
     # Parallax from Gaia DR3, else Hipparcos; distance implied by the adopted parallax.
     parallax_mas: Mapped[float | None] = mapped_column(Float)
-    parallax_err_mas: Mapped[float | None] = mapped_column(Float)
+    parallax_err_lo_mas: Mapped[float | None] = mapped_column(Float)
+    parallax_err_hi_mas: Mapped[float | None] = mapped_column(Float)
     parallax_source: Mapped[str | None] = mapped_column(String(50))  # catalog key, e.g. "gaia_dr3"
     distance_pc: Mapped[float | None] = mapped_column(Float)
-    distance_err_pc: Mapped[float | None] = mapped_column(Float)
+    distance_err_lo_pc: Mapped[float | None] = mapped_column(Float)
+    distance_err_hi_pc: Mapped[float | None] = mapped_column(Float)
     # Proper motions from Gaia DR3 (pm_ra includes the cos(dec) factor)
     pm_ra_masyr: Mapped[float | None] = mapped_column(Float)
-    pm_ra_err_masyr: Mapped[float | None] = mapped_column(Float)
+    pm_ra_err_lo_masyr: Mapped[float | None] = mapped_column(Float)
+    pm_ra_err_hi_masyr: Mapped[float | None] = mapped_column(Float)
     pm_dec_masyr: Mapped[float | None] = mapped_column(Float)
-    pm_dec_err_masyr: Mapped[float | None] = mapped_column(Float)
+    pm_dec_err_lo_masyr: Mapped[float | None] = mapped_column(Float)
+    pm_dec_err_hi_masyr: Mapped[float | None] = mapped_column(Float)
 
     # Stellar parameters calculated internally (least-squares fit of photometry to stellar models)
     lstar: Mapped[float | None] = mapped_column(Float)  # L_sun
-    lstar_err: Mapped[float | None] = mapped_column(Float)
+    lstar_err_lo: Mapped[float | None] = mapped_column(Float)
+    lstar_err_hi: Mapped[float | None] = mapped_column(Float)
     rstar: Mapped[float | None] = mapped_column(Float)  # R_sun
-    rstar_err: Mapped[float | None] = mapped_column(Float)
+    rstar_err_lo: Mapped[float | None] = mapped_column(Float)
+    rstar_err_hi: Mapped[float | None] = mapped_column(Float)
     tstar: Mapped[float | None] = mapped_column(Float)  # K
-    tstar_err: Mapped[float | None] = mapped_column(Float)
+    tstar_err_lo: Mapped[float | None] = mapped_column(Float)
+    tstar_err_hi: Mapped[float | None] = mapped_column(Float)
     mstar: Mapped[float | None] = mapped_column(Float)  # M_sun
-    mstar_err: Mapped[float | None] = mapped_column(Float)
+    mstar_err_lo: Mapped[float | None] = mapped_column(Float)
+    mstar_err_hi: Mapped[float | None] = mapped_column(Float)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
@@ -208,19 +218,25 @@ class Disk(Base):
 
     # SED / excess. The dust temperature uncertainty propagates into the R_bb and f_d uncertainties.
     fractional_luminosity: Mapped[float | None] = mapped_column(Float)  # L_dust / L_star
-    fractional_luminosity_err: Mapped[float | None] = mapped_column(Float)
+    fractional_luminosity_err_lo: Mapped[float | None] = mapped_column(Float)
+    fractional_luminosity_err_hi: Mapped[float | None] = mapped_column(Float)
     dust_temperature_k: Mapped[float | None] = mapped_column(Float)
-    dust_temperature_err_k: Mapped[float | None] = mapped_column(Float)
+    dust_temperature_err_lo_k: Mapped[float | None] = mapped_column(Float)
+    dust_temperature_err_hi_k: Mapped[float | None] = mapped_column(Float)
     blackbody_radius_au: Mapped[float | None] = mapped_column(Float)
-    blackbody_radius_err_au: Mapped[float | None] = mapped_column(Float)
+    blackbody_radius_err_lo_au: Mapped[float | None] = mapped_column(Float)
+    blackbody_radius_err_hi_au: Mapped[float | None] = mapped_column(Float)
     # (sub)mm
     dust_mass_mearth: Mapped[float | None] = mapped_column(Float)
-    dust_mass_err_mearth: Mapped[float | None] = mapped_column(Float)
+    dust_mass_err_lo_mearth: Mapped[float | None] = mapped_column(Float)
+    dust_mass_err_hi_mearth: Mapped[float | None] = mapped_column(Float)
     # resolved geometry
     radius_au: Mapped[float | None] = mapped_column(Float)
-    radius_err_au: Mapped[float | None] = mapped_column(Float)
+    radius_err_lo_au: Mapped[float | None] = mapped_column(Float)
+    radius_err_hi_au: Mapped[float | None] = mapped_column(Float)
     width_au: Mapped[float | None] = mapped_column(Float)  # the limit itself when width_is_upper_limit
-    width_err_au: Mapped[float | None] = mapped_column(Float)
+    width_err_lo_au: Mapped[float | None] = mapped_column(Float)
+    width_err_hi_au: Mapped[float | None] = mapped_column(Float)
     width_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
     inclination_deg: Mapped[float | None] = mapped_column(Float)
     position_angle_deg: Mapped[float | None] = mapped_column(Float)

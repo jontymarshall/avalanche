@@ -169,11 +169,13 @@ def test_wide_table_empty_database(session) -> None:
 
 def test_wide_table_includes_star_parameters_and_astrometry(session) -> None:
     star = make_star()
-    star.parallax_mas, star.parallax_err_mas, star.parallax_source = 57.6, 0.03, "gaia_dr3"
-    star.distance_pc, star.distance_err_pc = 17.36, 0.01
-    star.pm_ra_masyr, star.pm_ra_err_masyr = 166.0, 0.02
-    star.lstar, star.lstar_err = 1.55, 0.05
-    star.tstar, star.tstar_err = 6150.0, 60.0
+    star.parallax_mas, star.parallax_source = 57.6, "gaia_dr3"
+    star.parallax_err_lo_mas = star.parallax_err_hi_mas = 0.03
+    star.distance_pc, star.distance_err_lo_pc, star.distance_err_hi_pc = 17.36, 0.009, 0.011
+    star.pm_ra_masyr = 166.0
+    star.pm_ra_err_lo_masyr = star.pm_ra_err_hi_masyr = 0.02
+    star.lstar, star.lstar_err_lo, star.lstar_err_hi = 1.55, 0.04, 0.06
+    star.tstar, star.tstar_err_lo, star.tstar_err_hi = 6150.0, 50.0, 70.0
     session.add(star)
     session.commit()
 
@@ -181,8 +183,9 @@ def test_wide_table_includes_star_parameters_and_astrometry(session) -> None:
 
     assert row["parallax_source"] == "gaia_dr3"
     assert row["distance_pc"] == 17.36
-    assert row["pm_ra_err_masyr"] == 0.02
-    assert row["lstar_err"] == 0.05
+    assert row["pm_ra_err_hi_masyr"] == 0.02
+    assert (row["lstar_err_lo"], row["lstar_err_hi"]) == (0.04, 0.06)
+    assert row["distance_err_hi_pc"] == 0.011
     assert row["tstar"] == 6150.0
 
 
@@ -193,11 +196,14 @@ def test_disk_width_upper_limit_and_uncertainties(session) -> None:
             method="sed_fit",
             is_primary=True,
             dust_temperature_k=50.0,
-            dust_temperature_err_k=5.0,
+            dust_temperature_err_lo_k=4.0,
+            dust_temperature_err_hi_k=6.0,
             blackbody_radius_au=40.0,
-            blackbody_radius_err_au=8.0,
+            blackbody_radius_err_lo_au=6.0,
+            blackbody_radius_err_hi_au=10.0,
             fractional_luminosity=3e-4,
-            fractional_luminosity_err=2e-5,
+            fractional_luminosity_err_lo=2e-5,
+            fractional_luminosity_err_hi=3e-5,
             width_au=20.0,
             width_is_upper_limit=True,
         )
@@ -207,7 +213,8 @@ def test_disk_width_upper_limit_and_uncertainties(session) -> None:
 
     row = wide_table(session, catalog_priority=[]).loc[star.id]
 
-    assert row["disk_dust_temperature_err_k"] == 5.0
-    assert row["disk_blackbody_radius_err_au"] == 8.0
+    assert (row["disk_dust_temperature_err_lo_k"], row["disk_dust_temperature_err_hi_k"]) == (4.0, 6.0)
+    assert row["disk_blackbody_radius_err_hi_au"] == 10.0
+    assert row["disk_fractional_luminosity_err_hi"] == 3e-5
     assert row["disk_width_is_upper_limit"]
-    assert pd.isna(row["disk_width_err_au"])
+    assert pd.isna(row["disk_width_err_lo_au"]) and pd.isna(row["disk_width_err_hi_au"])
