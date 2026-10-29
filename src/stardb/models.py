@@ -295,6 +295,7 @@ class DiskObservation(Base):
     radius_au: Mapped[float | None] = mapped_column(Float)
     radius_err_lo_au: Mapped[float | None] = mapped_column(Float)
     radius_err_hi_au: Mapped[float | None] = mapped_column(Float)
+    radius_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
     width_au: Mapped[float | None] = mapped_column(Float)
     width_err_lo_au: Mapped[float | None] = mapped_column(Float)
     width_err_hi_au: Mapped[float | None] = mapped_column(Float)

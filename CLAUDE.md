@@ -65,7 +65,8 @@ tests/                      pytest; recorded/fixture API responses, no live netw
 - `disk_observations`: resolved geometry (radius, width, aspect ratio, inclination, PA; for scattered light a peak
   radius and inner/outer power-law slopes, not a width). One row per instrument/source and `regime`
   (scattered_light, thermal_ir, far_ir, mm), because one disk can be resolved differently at different wavelengths.
-  The group view shows one row per regime as `disk_<regime>_*`: the `is_adopted` row if flagged (one per disk and
+  Each survey may add its own `disks` row; the group view uses the observations of all disk rows sharing the primary
+  disk's `component`. It shows one row per regime as `disk_<regime>_*`: the `is_adopted` row if flagged (one per disk and
   regime), else the `source` earliest in the catalog priority.
 - `db.wide_table()` builds the group-view table: a pivot of `measurements` plus the primary disk as `disk_*`
   columns. When catalogs disagree, the one listed first in `catalogs.yaml` wins. No quality flags are stored (decided).

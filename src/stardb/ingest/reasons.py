@@ -25,7 +25,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from stardb.db import update_disk_orientation
+from stardb.db import refresh_star_orientation
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, StarNotFoundError, resolve_name
 from stardb.models import CatalogFetch, Disk, DiskObservation, Measurement, Photometry, Star
@@ -137,7 +137,6 @@ def _disk_from_row(row: pd.Series) -> Disk:
     if inclination_limit is not None:
         observation.inclination_err_lo_deg = observation.inclination_err_hi_deg = None
     disk.observations.append(observation)
-    update_disk_orientation(disk)
     return disk
 
 
@@ -200,6 +199,7 @@ def store_reasons_row(session: Session, star: Star, row: pd.Series) -> None:
     disk = _disk_from_row(row)
     disk.is_primary = not any(d.is_primary for d in star.disks)
     star.disks.append(disk)
+    refresh_star_orientation(star)
 
 
 @dataclass

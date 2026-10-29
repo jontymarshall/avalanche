@@ -83,6 +83,7 @@ OBSERVATION_FIELDS = [
     "radius_au",
     "radius_err_lo_au",
     "radius_err_hi_au",
+    "radius_is_upper_limit",
     "width_au",
     "width_err_lo_au",
     "width_err_hi_au",
@@ -123,15 +124,18 @@ POSITION_ANGLE_FIELDS = ["position_angle_deg", "position_angle_err_lo_deg", "pos
 
 
 def update_disk_orientation(disk: Disk, catalog_priority: list[str] | None = None) -> None:
-    """Set the disk's inclination and position angle from its observations: mm first, then scattered light.
+    """Set the disk's inclination and position angle from observations: mm first, then scattered light.
 
-    Each quantity is taken from the first regime that has a value. Within a regime the adopted observation
-    wins, else the `source` earliest in `catalog_priority` (default: config/catalogs.yaml order), ties going
-    to the most recent. The fields are cleared when no observation has a value. Caller commits.
+    Observations of every disk of the star with the same `component` count, since each survey may store its
+    own disk row. Each quantity is taken from the first regime that has a value. Within a regime the adopted
+    observation wins, else the `source` earliest in `catalog_priority` (default: config/catalogs.yaml order),
+    ties going to the most recent. The fields are cleared when no observation has a value. Caller commits.
     """
     if catalog_priority is None:
         catalog_priority = [catalog.key for catalog in load_catalogs()]
     rank = {key: position for position, key in enumerate(catalog_priority)}
+    siblings = disk.star.disks if disk.star is not None else [disk]
+    observations = [o for d in siblings if d.component == disk.component for o in d.observations]
 
     def preference(observation: DiskObservation) -> tuple[bool, int, float]:
         updated = observation.updated_at.timestamp() if observation.updated_at else 0.0
@@ -144,7 +148,7 @@ def update_disk_orientation(disk: Disk, catalog_priority: list[str] | None = Non
         chosen = None
         for regime in ORIENTATION_REGIMES:
             candidates = [
-                o for o in disk.observations if o.regime == regime and getattr(o, value_field) is not None
+                o for o in observations if o.regime == regime and getattr(o, value_field) is not None
             ]
             if candidates:
                 chosen = min(candidates, key=preference)
@@ -152,6 +156,12 @@ def update_disk_orientation(disk: Disk, catalog_priority: list[str] | None = Non
         for name in fields:
             cleared = False if name.endswith("_limit") else None
             setattr(disk, name, getattr(chosen, name) if chosen else cleared)
+
+
+def refresh_star_orientation(star: Star, catalog_priority: list[str] | None = None) -> None:
+    """Recompute the adopted orientation of every disk of the star. Caller commits."""
+    for disk in star.disks:
+        update_disk_orientation(disk, catalog_priority)
 
 
 def make_engine(url: str | None = None) -> Engine:
@@ -232,7 +242,7 @@ def wide_table(session: Session, catalog_priority: list[str] | None = None) -> p
 
 
 def _observation_columns(session: Session, catalog_priority: list[str]) -> pd.DataFrame:
-    """Per star, the best observation of its primary disk in each wide regime, as disk_<regime>_* columns.
+    """Per star, the best observation of its primary disk's component in each wide regime (disk_<regime>_*).
 
     Best = the adopted observation if flagged, else the earliest `source` in `catalog_priority` (unlisted
     sources rank last), ties going to the most recently updated.
@@ -242,16 +252,22 @@ def _observation_columns(session: Session, catalog_priority: list[str]) -> pd.Da
         session.execute(
             select(
                 Disk.star_id,
+                Disk.component,
                 DiskObservation.regime,
                 DiskObservation.is_adopted,
                 DiskObservation.updated_at,
                 *columns,
             )
             .join(Disk, Disk.id == DiskObservation.disk_id)
-            .where(Disk.is_primary, DiskObservation.regime.in_(WIDE_REGIMES))
+            .where(DiskObservation.regime.in_(WIDE_REGIMES))
         ).all(),
-        columns=["star_id", "regime", "is_adopted", "updated_at", *OBSERVATION_FIELDS],
+        columns=["star_id", "component", "regime", "is_adopted", "updated_at", *OBSERVATION_FIELDS],
     )
+    # Several disk rows can belong to one star (one per survey); use those of the primary disk's component.
+    primary_component = dict(
+        session.execute(select(Disk.star_id, Disk.component).where(Disk.is_primary)).all()
+    )
+    long = long[long["component"] == long["star_id"].map(primary_component)]
     if long.empty:
         return pd.DataFrame(index=pd.Index([], name="star_id"))
     rank = {key: position for position, key in enumerate(catalog_priority)}
