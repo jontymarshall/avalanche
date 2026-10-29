@@ -24,6 +24,18 @@ catalogs:
       - {column: BPmag, error_column: e_BPmag, band: Gaia.BP, wavelength_um: 0.511, zero_point_jy: 3552.01, kind: photometry}
       - {column: RPmag, error_column: e_RPmag, band: Gaia.RP, wavelength_um: 0.777, zero_point_jy: 2554.95, kind: photometry}
 
+  # Parallax fallback when Gaia DR3 has none (new reduction, van Leeuwen 2007)
+  - key: hipparcos
+    name: Hipparcos (van Leeuwen 2007)
+    vizier_id: I/311/hip2
+    bibcode: 2007A&A...474..653V
+    match_radius_arcsec: 3.0
+    verified: false
+    columns:
+      - {column: Plx, error_column: e_Plx, parameter: parallax, unit: mas, kind: measurement}
+      - {column: pmRA, error_column: e_pmRA, parameter: pm_ra, unit: mas/yr, kind: measurement}
+      - {column: pmDE, error_column: e_pmDE, parameter: pm_dec, unit: mas/yr, kind: measurement}
+
   - key: tycho2
     name: Tycho-2
     vizier_id: I/259/tyc2

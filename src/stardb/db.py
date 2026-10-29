@@ -11,16 +11,48 @@ from stardb.models import Alias, Base, Disk, Measurement, Star, normalize_name
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "stardb.sqlite"
 
+# Star fields shown in the group view (adopted astrometry and fitted stellar parameters)
+STAR_FIELDS = [
+    "main_id",
+    "ra_deg",
+    "dec_deg",
+    "spectral_type",
+    "parallax_mas",
+    "parallax_err_mas",
+    "parallax_source",
+    "distance_pc",
+    "distance_err_pc",
+    "pm_ra_masyr",
+    "pm_ra_err_masyr",
+    "pm_dec_masyr",
+    "pm_dec_err_masyr",
+    "lstar",
+    "lstar_err",
+    "rstar",
+    "rstar_err",
+    "tstar",
+    "tstar_err",
+    "mstar",
+    "mstar_err",
+]
+
 # Disk fields exposed as disk_* columns in the group view
 PRIMARY_DISK_FIELDS = [
     "component",
     "method",
     "fractional_luminosity",
+    "fractional_luminosity_err",
     "dust_temperature_k",
+    "dust_temperature_err_k",
     "blackbody_radius_au",
+    "blackbody_radius_err_au",
     "dust_mass_mearth",
+    "dust_mass_err_mearth",
     "radius_au",
+    "radius_err_au",
     "width_au",
+    "width_err_au",
+    "width_is_upper_limit",
     "inclination_deg",
     "position_angle_deg",
 ]
@@ -58,7 +90,7 @@ def find_star_by_name(session: Session, name: str) -> Star | None:
 
 
 def wide_table(session: Session, catalog_priority: list[str] | None = None) -> pd.DataFrame:
-    """One row per star: core fields, one column per measured parameter, and the primary disk's fields.
+    """One row per star: star fields, one column per measured parameter, and the primary disk's fields.
 
     When several catalogs provide the same parameter, the catalog earliest in `catalog_priority` wins
     (default: order of config/catalogs.yaml). Catalogs not in the list rank last; ties go to the most
@@ -67,9 +99,10 @@ def wide_table(session: Session, catalog_priority: list[str] | None = None) -> p
     if catalog_priority is None:
         catalog_priority = [catalog.key for catalog in load_catalogs()]
 
+    star_columns = [getattr(Star, name) for name in STAR_FIELDS]
     stars = pd.DataFrame(
-        session.execute(select(Star.id, Star.main_id, Star.ra_deg, Star.dec_deg)).all(),
-        columns=["star_id", "main_id", "ra_deg", "dec_deg"],
+        session.execute(select(Star.id, *star_columns)).all(),
+        columns=["star_id", *STAR_FIELDS],
     ).set_index("star_id")
 
     long = pd.DataFrame(

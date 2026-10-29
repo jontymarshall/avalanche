@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pandas as pd
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -164,3 +165,49 @@ def test_wide_table_includes_primary_disk_only(session) -> None:
 
 def test_wide_table_empty_database(session) -> None:
     assert wide_table(session).empty
+
+
+def test_wide_table_includes_star_parameters_and_astrometry(session) -> None:
+    star = make_star()
+    star.parallax_mas, star.parallax_err_mas, star.parallax_source = 57.6, 0.03, "gaia_dr3"
+    star.distance_pc, star.distance_err_pc = 17.36, 0.01
+    star.pm_ra_masyr, star.pm_ra_err_masyr = 166.0, 0.02
+    star.lstar, star.lstar_err = 1.55, 0.05
+    star.tstar, star.tstar_err = 6150.0, 60.0
+    session.add(star)
+    session.commit()
+
+    row = wide_table(session, catalog_priority=[]).loc[star.id]
+
+    assert row["parallax_source"] == "gaia_dr3"
+    assert row["distance_pc"] == 17.36
+    assert row["pm_ra_err_masyr"] == 0.02
+    assert row["lstar_err"] == 0.05
+    assert row["tstar"] == 6150.0
+
+
+def test_disk_width_upper_limit_and_uncertainties(session) -> None:
+    star = make_star()
+    star.disks = [
+        Disk(
+            method="sed_fit",
+            is_primary=True,
+            dust_temperature_k=50.0,
+            dust_temperature_err_k=5.0,
+            blackbody_radius_au=40.0,
+            blackbody_radius_err_au=8.0,
+            fractional_luminosity=3e-4,
+            fractional_luminosity_err=2e-5,
+            width_au=20.0,
+            width_is_upper_limit=True,
+        )
+    ]
+    session.add(star)
+    session.commit()
+
+    row = wide_table(session, catalog_priority=[]).loc[star.id]
+
+    assert row["disk_dust_temperature_err_k"] == 5.0
+    assert row["disk_blackbody_radius_err_au"] == 8.0
+    assert row["disk_width_is_upper_limit"]
+    assert pd.isna(row["disk_width_err_au"])

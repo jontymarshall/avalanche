@@ -34,6 +34,13 @@ tests/                      pytest; recorded/fixture API responses, no live netw
 
 ## Data model rules
 - Canonical identity: SIMBAD `oid` (unique) + `main_id`. Every queried name is stored in `aliases`.
+- `stars` holds **adopted** values. Raw per-catalog values stay in `measurements`.
+  - Parallax: Gaia DR3, else Hipparcos (`parallax_source`). `distance_pc` is implied by the adopted parallax.
+  - Proper motions come from Gaia DR3.
+  - `lstar`, `rstar`, `tstar`, `mstar` (L_sun, R_sun, K, M_sun) are calculated internally by a least-squares fit
+    of the photometry to stellar models.
+- Uncertainties: each value has a matching `_err` column (1-sigma, same unit). On disks, the T_dust error propagates
+  into the R_bb and f_d errors. `width_is_upper_limit` marks `width_au` as a limit.
 - `measurements` is long format: one row = one value of one parameter from one catalog, with error, unit,
   catalog, bibcode and fetched_at. Never drop provenance.
 - `photometry` is a specialised long table (band, wavelength_um, flux_jy, error, upper limit) used for SEDs.

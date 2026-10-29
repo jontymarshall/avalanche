@@ -5,8 +5,11 @@ Tables:
     aliases         every known name for a star, used to resolve user queries
     catalog_fetches one row per (star, catalog) query: matched / no_match / error, plus crossmatch details
     measurements    long-format scalar values (parameter, value, error, unit) with provenance
-    photometry    long-format fluxes for SEDs (always Jy and microns)
-    disks         disk properties, either fitted from the SED or taken from the literature
+    photometry      long-format fluxes for SEDs (always Jy and microns)
+    disks           disk properties, either fitted from the SED or taken from the literature
+
+Convention: a value with an uncertainty has a matching `_err` column (1-sigma, same unit), e.g.
+`parallax_mas` / `parallax_err_mas`, `lstar` / `lstar_err`.
 """
 
 from datetime import UTC, datetime
@@ -51,6 +54,30 @@ class Star(Base):
     dec_deg: Mapped[float] = mapped_column(Float)
     object_type: Mapped[str | None] = mapped_column(String(50))
     spectral_type: Mapped[str | None] = mapped_column(String(50))
+
+    # Adopted astrometry (raw per-catalog values stay in `measurements`).
+    # Parallax from Gaia DR3, else Hipparcos; distance implied by the adopted parallax.
+    parallax_mas: Mapped[float | None] = mapped_column(Float)
+    parallax_err_mas: Mapped[float | None] = mapped_column(Float)
+    parallax_source: Mapped[str | None] = mapped_column(String(50))  # catalog key, e.g. "gaia_dr3"
+    distance_pc: Mapped[float | None] = mapped_column(Float)
+    distance_err_pc: Mapped[float | None] = mapped_column(Float)
+    # Proper motions from Gaia DR3 (pm_ra includes the cos(dec) factor)
+    pm_ra_masyr: Mapped[float | None] = mapped_column(Float)
+    pm_ra_err_masyr: Mapped[float | None] = mapped_column(Float)
+    pm_dec_masyr: Mapped[float | None] = mapped_column(Float)
+    pm_dec_err_masyr: Mapped[float | None] = mapped_column(Float)
+
+    # Stellar parameters calculated internally (least-squares fit of photometry to stellar models)
+    lstar: Mapped[float | None] = mapped_column(Float)  # L_sun
+    lstar_err: Mapped[float | None] = mapped_column(Float)
+    rstar: Mapped[float | None] = mapped_column(Float)  # R_sun
+    rstar_err: Mapped[float | None] = mapped_column(Float)
+    tstar: Mapped[float | None] = mapped_column(Float)  # K
+    tstar_err: Mapped[float | None] = mapped_column(Float)
+    mstar: Mapped[float | None] = mapped_column(Float)  # M_sun
+    mstar_err: Mapped[float | None] = mapped_column(Float)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
@@ -179,17 +206,22 @@ class Disk(Base):
     # The primary row's fields appear as disk_* columns in the group view; at most one per star.
     is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    # SED / excess
+    # SED / excess. The dust temperature uncertainty propagates into the R_bb and f_d uncertainties.
     fractional_luminosity: Mapped[float | None] = mapped_column(Float)  # L_dust / L_star
+    fractional_luminosity_err: Mapped[float | None] = mapped_column(Float)
     dust_temperature_k: Mapped[float | None] = mapped_column(Float)
+    dust_temperature_err_k: Mapped[float | None] = mapped_column(Float)
     blackbody_radius_au: Mapped[float | None] = mapped_column(Float)
+    blackbody_radius_err_au: Mapped[float | None] = mapped_column(Float)
     # (sub)mm
     dust_mass_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_mearth: Mapped[float | None] = mapped_column(Float)
     # resolved geometry
     radius_au: Mapped[float | None] = mapped_column(Float)
     radius_err_au: Mapped[float | None] = mapped_column(Float)
-    width_au: Mapped[float | None] = mapped_column(Float)
+    width_au: Mapped[float | None] = mapped_column(Float)  # the limit itself when width_is_upper_limit
+    width_err_au: Mapped[float | None] = mapped_column(Float)
+    width_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
     inclination_deg: Mapped[float | None] = mapped_column(Float)
     position_angle_deg: Mapped[float | None] = mapped_column(Float)
 
