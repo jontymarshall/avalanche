@@ -1,0 +1,88 @@
+# Project Context: Stars and Circumstellar Disks Database + Dashboard
+
+## Goal
+Build a Python application with a database of stars and circumstellar disks, served through an interactive web dashboard.
+
+- Data is assembled via API calls to SIMBAD and VizieR using `astroquery`, driven by a curated list of catalogs.
+- The user queries a star in the dashboard.
+  - If the star is in the database, show it.
+  - If not, fetch and assemble its data, append it to the database, and show it automatically.
+- The dashboard must support:
+  - Single-source view.
+  - Group view: sources from the database filtered by constraints on any field.
+
+## Role and Style Instructions for Claude
+- Act as an expert in Python, SQL, pandas, numpy, scikit-learn, web deployment (API ingest/serve), dashboard UI design, and interactive tables/graphs.
+- Be as concise as possible.
+- Code: follow standard formatting (ruff/black, type hints), use clear naming, keep it readable by a non-expert.
+- Ask clarifying questions when any design requirement is unclear.
+- Interview the user on use case, functionality, project structure, and design.
+- Follow a step-by-step decision process and summarize decisions with reasoning.
+
+## Key Decisions and Reasoning
+
+| Decision | Recommendation | Reasoning |
+|---|---|---|
+| Database | SQLite first, via SQLAlchemy | Zero setup. SQLAlchemy allows a later move to PostgreSQL without rewrites. |
+| Schema | Hybrid: `stars` (core fields), `disks` (disk properties), `measurements` (long format: star_id, parameter, value, error, unit, catalog, bibcode) | Catalogs differ widely. A long table keeps provenance and avoids hundreds of sparse columns. |
+| Filtering | Wide "view" (pivoted table or SQL view) built from `measurements` | Dashboard can filter on any field with simple queries. |
+| Identity | SIMBAD `main_id` and `oid` as canonical keys, plus an `aliases` table | The same star has many names. Prevents duplicates. |
+| Catalog config | YAML file mapping each catalog to its VizieR ID, columns, units, parameter names | New catalogs are added via config, not code. |
+| Backend | FastAPI (`/star/{name}`, `/stars?filters`) | Clean, testable API layer, deployable standalone. |
+| Dashboard | Plotly Dash (alternative: Streamlit) | Interactive tables and linked plots, deployable as a standalone service. |
+| Fetch-on-miss | Background job with a status indicator in the UI | SIMBAD/VizieR calls take seconds to minutes. Blocking the UI is poor UX. |
+| Deployment | Docker container, hosted DB if multi-user | Reproducible, works on any host. |
+
+## Proposed Project Structure
+
+```
+project/
+├── CLAUDE.md              # conventions, commands, architecture notes
+├── config/catalogs.yaml
+├── src/stardb/
+│   ├── models.py          # SQLAlchemy schema
+│   ├── ingest/            # simbad.py, vizier.py, pipeline.py
+│   ├── services.py        # get_or_fetch_star(), query_stars()
+│   ├── api.py             # FastAPI
+│   └── dashboard/         # Dash app
+├── tests/                 # recorded API responses
+└── pyproject.toml
+```
+
+## Development Plan (Claude Code workflow)
+
+1. Write `CLAUDE.md` first: goal, stack, naming/formatting rules (ruff, type hints), how to run tests.
+2. Use plan mode for each milestone and review the plan before code is written.
+3. Build in vertical milestones, each with tests and a git commit:
+   1. Schema and DB layer
+   2. SIMBAD resolver (name -> canonical star)
+   3. VizieR ingestion for one catalog, then the config-driven version
+   4. `get_or_fetch_star()` (DB-or-fetch logic)
+   5. API
+   6. Single-star dashboard page
+   7. Multi-source table, filters, and plots
+   8. Background fetching, caching, rate limiting
+   9. Docker and deployment
+4. Mock network calls in tests (`vcrpy` or fixtures) so tests run offline.
+5. Add hooks (ruff and pytest on edit). Use a subagent for catalog-mapping research if needed.
+
+## Main Risks
+- VizieR column names, units, and epochs are inconsistent across catalogs. The normalization layer is the hardest part.
+- Cone-search crossmatches can return the wrong object. Needs a match radius and proper-motion handling.
+- Services rate-limit and time out. Needs retries and caching.
+
+## Answered Questions (2026-10-29)
+
+| Question | Answer | Consequence |
+|---|---|---|
+| Users and scale | Research group, <100k stars | SQLite is fine. Keep the SQL portable to PostgreSQL. |
+| Stack | Dash + FastAPI | As proposed. |
+| Deployment | Local machine | No auth. Docker deferred to the last milestone (optional). Python via uv. |
+| Catalogs | Strömgren uvby (Paunzen 2015), Tycho-2 (Høg 2000), AKARI IRC (Ishihara 2010), IRAS (Beichman 1988), JCMT SCUBA/SCUBA-2 450/850 µm (e.g. SONS, Holland 2017), Gaia DR3, 2MASS, WISE, Herschel, Spitzer, ALMA/mm surveys | Mostly photometry, so a dedicated `photometry` table (flux in Jy, λ in µm) drives the SED. The list is config-driven and can grow. |
+| Disk parameters | IR/submm excess + SED fit, dust mass / flux, resolved geometry | `disks` table holds f_d, T_dust, R_bb, M_dust, R_disk, inclination, PA, with source (fit vs literature). |
+| Single-star view | Parameter table + refs, SED plot, aliases + SIMBAD link | No sky viewer. |
+| Group view | Any-vs-any scatter/histogram, CSV export | No HR diagram or sky map for now. |
+| Staleness | Manual refresh button | `fetched_at` stored on every measurement. |
+
+## Next Steps
+Milestone 1 (schema and DB layer), then milestone 2 (SIMBAD resolver).

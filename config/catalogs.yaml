@@ -1,0 +1,126 @@
+# Curated catalog list. Each entry maps VizieR columns to stardb parameters.
+#
+#   kind: photometry   -> stored in `photometry` (converted to Jy if `zero_point_jy` is set, i.e. column is a magnitude)
+#   kind: measurement  -> stored in `measurements` (long format)
+#
+# `verified: false` means the VizieR ID / column names have not yet been checked against the live service
+# (done in milestone 3). Entries with `columns: []` are placeholders to be filled in.
+
+catalogs:
+  - key: gaia_dr3
+    name: Gaia DR3
+    vizier_id: I/355/gaiadr3
+    bibcode: 2023A&A...674A...1G
+    match_radius_arcsec: 2.0
+    verified: false
+    columns:
+      - {column: Plx, error_column: e_Plx, parameter: parallax, unit: mas, kind: measurement}
+      - {column: pmRA, error_column: e_pmRA, parameter: pm_ra, unit: mas/yr, kind: measurement}
+      - {column: pmDE, error_column: e_pmDE, parameter: pm_dec, unit: mas/yr, kind: measurement}
+      - {column: Teff, parameter: teff_gspphot, unit: K, kind: measurement}
+      - {column: logg, parameter: logg_gspphot, unit: dex, kind: measurement}
+      - {column: Dist, parameter: distance_gspphot, unit: pc, kind: measurement}
+      - {column: Gmag, error_column: e_Gmag, band: Gaia.G, wavelength_um: 0.622, zero_point_jy: 3228.75, kind: photometry}
+      - {column: BPmag, error_column: e_BPmag, band: Gaia.BP, wavelength_um: 0.511, zero_point_jy: 3552.01, kind: photometry}
+      - {column: RPmag, error_column: e_RPmag, band: Gaia.RP, wavelength_um: 0.777, zero_point_jy: 2554.95, kind: photometry}
+
+  - key: tycho2
+    name: Tycho-2
+    vizier_id: I/259/tyc2
+    bibcode: 2000A&A...355L..27H
+    match_radius_arcsec: 3.0
+    verified: false
+    columns:
+      - {column: BTmag, error_column: e_BTmag, band: Tycho.BT, wavelength_um: 0.420, zero_point_jy: 3943.0, kind: photometry}
+      - {column: VTmag, error_column: e_VTmag, band: Tycho.VT, wavelength_um: 0.532, zero_point_jy: 3761.0, kind: photometry}
+
+  - key: stromgren_paunzen2015
+    name: Stromgren-Crawford uvby-beta (Paunzen 2015)
+    vizier_id: J/A+A/580/A23
+    bibcode: 2015A&A...580A..23P
+    match_radius_arcsec: 3.0
+    verified: false
+    # Catalogue gives V and colour indices (b-y, m1, c1, beta), not individual magnitudes.
+    columns:
+      - {column: Vmag, parameter: strom_v, unit: mag, kind: measurement}
+      - {column: b-y, parameter: strom_b_y, unit: mag, kind: measurement}
+      - {column: m1, parameter: strom_m1, unit: mag, kind: measurement}
+      - {column: c1, parameter: strom_c1, unit: mag, kind: measurement}
+      - {column: beta, parameter: strom_beta, unit: mag, kind: measurement}
+
+  - key: twomass
+    name: 2MASS PSC
+    vizier_id: II/246/out
+    bibcode: 2006AJ....131.1163S
+    match_radius_arcsec: 2.0
+    verified: false
+    columns:
+      - {column: Jmag, error_column: e_Jmag, band: 2MASS.J, wavelength_um: 1.235, zero_point_jy: 1594.0, kind: photometry}
+      - {column: Hmag, error_column: e_Hmag, band: 2MASS.H, wavelength_um: 1.662, zero_point_jy: 1024.0, kind: photometry}
+      - {column: Kmag, error_column: e_Kmag, band: 2MASS.Ks, wavelength_um: 2.159, zero_point_jy: 666.7, kind: photometry}
+
+  - key: allwise
+    name: AllWISE
+    vizier_id: II/328/allwise
+    bibcode: 2014yCat.2328....0C
+    match_radius_arcsec: 3.0
+    verified: false
+    columns:
+      - {column: W1mag, error_column: e_W1mag, band: WISE.W1, wavelength_um: 3.35, zero_point_jy: 309.54, kind: photometry}
+      - {column: W2mag, error_column: e_W2mag, band: WISE.W2, wavelength_um: 4.60, zero_point_jy: 171.787, kind: photometry}
+      - {column: W3mag, error_column: e_W3mag, band: WISE.W3, wavelength_um: 11.56, zero_point_jy: 31.674, kind: photometry}
+      - {column: W4mag, error_column: e_W4mag, band: WISE.W4, wavelength_um: 22.09, zero_point_jy: 8.363, kind: photometry}
+
+  - key: akari_irc
+    name: AKARI IRC PSC
+    vizier_id: II/297/irc
+    bibcode: 2010A&A...514A...1I
+    match_radius_arcsec: 5.0
+    verified: false
+    columns:
+      - {column: S09, error_column: e_S09, band: AKARI.S9W, wavelength_um: 9.0, kind: photometry}
+      - {column: S18, error_column: e_S18, band: AKARI.L18W, wavelength_um: 18.0, kind: photometry}
+
+  - key: iras_psc
+    name: IRAS PSC
+    vizier_id: II/125/main
+    bibcode: 1988iras....1.....B
+    match_radius_arcsec: 30.0
+    verified: false
+    columns:
+      - {column: Fnu_12, band: IRAS.12, wavelength_um: 12.0, kind: photometry}
+      - {column: Fnu_25, band: IRAS.25, wavelength_um: 25.0, kind: photometry}
+      - {column: Fnu_60, band: IRAS.60, wavelength_um: 60.0, kind: photometry}
+      - {column: Fnu_100, band: IRAS.100, wavelength_um: 100.0, kind: photometry}
+
+  - key: sons
+    name: JCMT SCUBA-2 SONS (Holland 2017)
+    vizier_id: J/MNRAS/470/3606
+    bibcode: 2017MNRAS.470.3606H
+    match_radius_arcsec: 10.0
+    verified: false
+    columns: []  # 450/850 um fluxes; column names to be confirmed
+
+  - key: herschel_pacs_psc
+    name: Herschel PACS Point Source Catalogue
+    vizier_id: VIII/106
+    bibcode: 2017arXiv170505693M
+    match_radius_arcsec: 5.0
+    verified: false
+    columns: []  # 70/100/160 um; ID and columns to be confirmed
+
+  - key: spitzer_mips
+    name: Spitzer MIPS 24 um
+    vizier_id: TBD
+    bibcode: TBD
+    match_radius_arcsec: 5.0
+    verified: false
+    columns: []
+
+  - key: alma_mm_surveys
+    name: ALMA / mm disk surveys
+    vizier_id: TBD
+    bibcode: TBD
+    match_radius_arcsec: 1.0
+    verified: false
+    columns: []  # one entry per survey (e.g. REASONS, Lupus, Taurus) once chosen
