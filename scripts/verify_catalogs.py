@@ -12,7 +12,7 @@ import os
 import sys
 
 from stardb.catalogs import load_catalogs
-from stardb.ingest.vizier import list_columns, missing_columns
+from stardb.ingest.vizier import catalog_columns, missing_columns
 
 
 def main() -> None:
@@ -24,7 +24,7 @@ def main() -> None:
             print(f"{catalog.key:22} skipped (no columns configured)")
             continue
         try:
-            available = list_columns(catalog.vizier_id)
+            available = catalog_columns(catalog)
         except Exception as error:  # noqa: BLE001 - report every failure, keep checking the rest
             print(f"{catalog.key:22} {catalog.vizier_id}: COULD NOT VERIFY - {error}"[:300], flush=True)
             continue

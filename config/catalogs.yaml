@@ -12,34 +12,47 @@
 # (https://github.com/jontymarshall/pysed). Its 3 arcsec query radius is used for those catalogs.
 #
 # `verified: true` means the VizieR ID and every configured column name were found on live VizieR
-# (scripts/verify_catalogs.py, 2026-10-30, via the NAOJ and China-VO mirrors). Gaia DR3, Pan-STARRS1 and GLIMPSE
-# could not be checked from this network (timeouts / not on the mirrors), so they stay false.
+# (scripts/verify_catalogs.py, 2026-10-30, via the NAOJ and China-VO mirrors; Gaia DR3 via the ESA archive).
+# Pan-STARRS1 and GLIMPSE could not be checked from this network (timeouts / not on the mirrors).
 # Not VizieR catalogs, read from local files instead: ALMA REASONS (stardb/ingest/reasons.py) and JCMT SONS
 # (stardb/ingest/sons.py, from Tables 2-4 of Holland et al. 2017).
 
 catalogs:
+  # Gaia DR3 from the ESA archive (ADQL over TAP): VizieR mirrors reachable from here do not serve it. Column names
+  # are the archive's. The archive has no magnitude errors, so they are computed from the flux-over-error columns
+  # (sigma_mag = 2.5/ln(10) / (flux/error)). Positions are epoch 2016.0 and moved back to J2000 for matching.
   - key: gaia_dr3
     name: Gaia DR3
     vizier_id: I/355/gaiadr3
     bibcode: 2023A&A...674A...1G
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
+    service: tap
+    tap_url: https://gea.esac.esa.int/tap-server/tap
+    tap_table: gaiadr3.gaia_source
+    epoch: 2016.0
+    id_column: source_id
+    tap_select:
+      - 1.0857362/phot_bp_mean_flux_over_error AS e_phot_bp_mag
+      - 1.0857362/phot_g_mean_flux_over_error AS e_phot_g_mag
+      - 1.0857362/phot_rp_mean_flux_over_error AS e_phot_rp_mag
     columns:
-      - {column: Plx, error_column: e_Plx, parameter: parallax, unit: mas, kind: measurement}
-      - {column: pmRA, error_column: e_pmRA, parameter: pm_ra, unit: mas/yr, kind: measurement}
-      - {column: pmDE, error_column: e_pmDE, parameter: pm_dec, unit: mas/yr, kind: measurement}
-      - {column: Teff, parameter: teff_gspphot, unit: K, kind: measurement}
-      - {column: logg, parameter: logg_gspphot, unit: dex, kind: measurement}
-      - {column: Dist, parameter: distance_gspphot, unit: pc, kind: measurement}
-      # photometry (pysed.py)
-      - {column: BPmag, error_column: e_BPmag, band: Gaia.BP, wavelength_um: 0.504, zero_point_jy: 3552.0, kind: photometry}
-      - {column: Gmag, error_column: e_Gmag, band: Gaia.G, wavelength_um: 0.637, zero_point_jy: 3296.0, kind: photometry}
-      - {column: RPmag, error_column: e_RPmag, band: Gaia.RP, wavelength_um: 0.762, zero_point_jy: 2555.0, kind: photometry}
+      - {column: parallax, error_column: parallax_error, parameter: parallax, unit: mas, kind: measurement}
+      - {column: pmra, error_column: pmra_error, parameter: pm_ra, unit: mas/yr, kind: measurement}
+      - {column: pmdec, error_column: pmdec_error, parameter: pm_dec, unit: mas/yr, kind: measurement}
+      - {column: teff_gspphot, parameter: teff_gspphot, unit: K, kind: measurement}
+      - {column: logg_gspphot, parameter: logg_gspphot, unit: dex, kind: measurement}
+      - {column: distance_gspphot, parameter: distance_gspphot, unit: pc, kind: measurement}
+      # photometry (zero points and wavelengths from pysed.py)
+      - {column: phot_bp_mean_mag, error_column: e_phot_bp_mag, band: Gaia.BP, wavelength_um: 0.504, zero_point_jy: 3552.0, kind: photometry}
+      - {column: phot_g_mean_mag, error_column: e_phot_g_mag, band: Gaia.G, wavelength_um: 0.637, zero_point_jy: 3296.0, kind: photometry}
+      - {column: phot_rp_mean_mag, error_column: e_phot_rp_mag, band: Gaia.RP, wavelength_um: 0.762, zero_point_jy: 2555.0, kind: photometry}
 
   # Parallax fallback when Gaia DR3 has none (new reduction, van Leeuwen 2007)
   - key: hipparcos
     name: Hipparcos (van Leeuwen 2007)
     vizier_id: I/311/hip2
+    id_column: HIP
     bibcode: 2007A&A...474..653V
     match_radius_arcsec: 3.0
     verified: true

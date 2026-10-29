@@ -59,6 +59,13 @@ class ColumnMapping(BaseModel):
 
 
 class Catalog(BaseModel):
+    """One catalog and how to read it.
+
+    Most catalogs come from VizieR (`vizier_id`). A catalog with `service: tap` is queried by ADQL from a TAP
+    service instead (used for Gaia DR3, which VizieR mirrors here cannot serve): `vizier_id` then holds the
+    catalog's name, `tap_table` the table, and `column` names are that service's column names.
+    """
+
     key: str
     name: str
     vizier_id: str
@@ -66,6 +73,23 @@ class Catalog(BaseModel):
     match_radius_arcsec: float
     verified: bool = False
     columns: list[ColumnMapping] = []
+    id_column: str | None = (
+        None  # column holding the source's own identifier, stored as the fetch's source_id
+    )
+    service: Literal["vizier", "tap"] = "vizier"
+    tap_url: str | None = None
+    tap_table: str | None = None
+    # Extra ADQL select expressions, e.g. "1.0857362/phot_g_mean_flux_over_error AS e_phot_g_mag"
+    tap_select: list[str] = []
+    # Epoch (decimal year) of the catalog positions. Candidates are moved back to J2000 with their own proper
+    # motion before being compared with the star's J2000 position, so fast movers still match.
+    epoch: float | None = None
+
+    @model_validator(mode="after")
+    def check_tap_fields(self) -> "Catalog":
+        if self.service == "tap" and not (self.tap_url and self.tap_table):
+            raise ValueError(f"catalog {self.key!r} uses service 'tap' and needs 'tap_url' and 'tap_table'")
+        return self
 
 
 def load_catalogs(path: Path = DEFAULT_CATALOGS_PATH) -> list[Catalog]:

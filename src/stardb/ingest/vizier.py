@@ -3,9 +3,10 @@
 Every (star, catalog) query leaves one `catalog_fetches` row: matched, no_match (nothing within the match
 radius) or error. Catalog-derived rows link to it, so a refresh is "delete the fetch, query again".
 
-Column names in config/catalogs.yaml are astroquery's (sanitised) names, e.g. `F_3.6_` for VizieR's `F(3.6)`.
-Known limit: the cone is centred on SIMBAD's J2000 position and the match radius is small, so fast-moving
-stars may miss catalogs observed many years from J2000 (Gaia DR3 is epoch 2016).
+Column names in config/catalogs.yaml are the names astroquery returns (VizieR's own, e.g. `<Vmag>`).
+Catalogs with `service: tap` (Gaia DR3) are read by ADQL from a TAP service, with candidates moved back to
+J2000 by their proper motion before matching. VizieR cones use the catalogs' own J2000 positions, so only a
+catalog without those could miss a fast-moving star.
 """
 
 import logging
@@ -90,7 +91,10 @@ def _on_each_server(action: Callable[[str], Table | None]) -> Table | None:
 
 
 def _run_cone_query(catalog: Catalog, ra_deg: float, dec_deg: float) -> Table | None:
-    """The only place in this module that touches the network (with `list_columns`)."""
+    """The only place in this module that touches the network (with the column-listing helpers)."""
+    if catalog.service == "tap":
+        return _run_tap_query(catalog, ra_deg, dec_deg)
+
     import astropy.units as u
     from astropy.coordinates import SkyCoord
 
@@ -108,6 +112,77 @@ def _run_cone_query(catalog: Catalog, ra_deg: float, dec_deg: float) -> Table | 
         return result[catalog.vizier_id] if catalog.vizier_id in result else result[0]
 
     return _on_each_server(on_server)
+
+
+# Gaia and similar archives: search this much wider than the match radius, then match after epoch propagation.
+TAP_SEARCH_PADDING_ARCSEC = 30.0
+TAP_MAX_ROWS = 200
+J2000 = 2000.0
+
+
+def build_adql(catalog: Catalog, ra_deg: float, dec_deg: float) -> str:
+    """ADQL cone search around (ra, dec). Selects position and proper motion too, needed for matching."""
+    aliases = {s.rsplit(" AS ", 1)[1].strip() for s in catalog.tap_select if " AS " in s}
+    names = ["ra", "dec", "pmra", "pmdec"]
+    if catalog.id_column:
+        names.append(catalog.id_column)
+    for column in catalog.columns:
+        names += [c for c in (column.column, column.error_column, column.limit_column) if c]
+    selected = [n for n in dict.fromkeys(names) if n not in aliases] + catalog.tap_select
+    radius_deg = (catalog.match_radius_arcsec + TAP_SEARCH_PADDING_ARCSEC) / 3600.0
+    return (
+        f"SELECT TOP {TAP_MAX_ROWS} {', '.join(selected)} FROM {catalog.tap_table} "
+        f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
+        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius_deg:.8f}))"
+    )
+
+
+def match_at_j2000(table: Table, catalog: Catalog, ra_deg: float, dec_deg: float) -> Table | None:
+    """Add `_r` (arcsec from the star's J2000 position, after moving each source back to J2000) and keep the
+    sources inside the match radius. Sources without a proper motion are not moved."""
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+
+    if len(table) == 0:
+        return None
+    years = J2000 - (catalog.epoch or J2000)  # negative: back in time
+    cos_dec = np.cos(np.radians(np.asarray(table["dec"], dtype=float)))
+    pm_ra = np.ma.filled(np.ma.asarray(table["pmra"], dtype=float), 0.0)  # mas/yr, includes cos(dec)
+    pm_dec = np.ma.filled(np.ma.asarray(table["pmdec"], dtype=float), 0.0)
+    ra = np.asarray(table["ra"], dtype=float) + pm_ra * years / 3.6e6 / cos_dec
+    dec = np.asarray(table["dec"], dtype=float) + pm_dec * years / 3.6e6
+    star = SkyCoord(ra_deg * u.deg, dec_deg * u.deg)
+    separation = star.separation(SkyCoord(ra * u.deg, dec * u.deg)).arcsec
+    keep = separation <= catalog.match_radius_arcsec
+    if not keep.any():
+        return None
+    matched = table[keep]
+    matched["_r"] = separation[keep]
+    return matched
+
+
+def _run_tap_query(catalog: Catalog, ra_deg: float, dec_deg: float) -> Table | None:
+    import pyvo
+
+    adql = build_adql(catalog, ra_deg, dec_deg)
+    service = pyvo.dal.TAPService(str(catalog.tap_url))
+    table = service.run_sync(adql, maxrec=TAP_MAX_ROWS).to_table()
+    return match_at_j2000(table, catalog, ra_deg, dec_deg)
+
+
+def list_tap_columns(catalog: Catalog) -> list[str]:
+    """Column names the TAP table offers, plus the aliases of the configured extra select expressions."""
+    import pyvo
+
+    service = pyvo.dal.TAPService(str(catalog.tap_url))
+    table = service.run_sync(f"SELECT TOP 1 * FROM {catalog.tap_table}", maxrec=1).to_table()
+    aliases = [s.rsplit(" AS ", 1)[1].strip() for s in catalog.tap_select if " AS " in s]
+    return [*table.colnames, *aliases]
+
+
+def catalog_columns(catalog: Catalog) -> list[str]:
+    """Columns available for a catalog from its own service (VizieR or TAP)."""
+    return list_tap_columns(catalog) if catalog.service == "tap" else list_columns(catalog.vizier_id)
 
 
 def list_columns(vizier_id: str) -> list[str]:
@@ -221,10 +296,18 @@ def store_catalog_result(session: Session, star: Star, catalog: Catalog, table: 
         return fetch
 
     row = table[int(np.argmin(table["_r"]))] if "_r" in table.colnames else table[0]
+    source_id = None
+    if (
+        catalog.id_column
+        and catalog.id_column in table.colnames
+        and not np.ma.is_masked(row[catalog.id_column])
+    ):
+        source_id = str(row[catalog.id_column])
     fetch = CatalogFetch(
         star=star,
         catalog=catalog.key,
         status="matched",
+        source_id=source_id,
         n_candidates=len(table),
         separation_arcsec=_number(row["_r"]) if "_r" in table.colnames else None,
     )

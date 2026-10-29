@@ -6,8 +6,10 @@ from sqlalchemy import select
 
 from stardb.catalogs import Catalog, ColumnMapping, load_catalogs
 from stardb.ingest.vizier import (
+    build_adql,
     fetch_all_catalogs,
     fetch_catalog,
+    match_at_j2000,
     missing_columns,
     photometry_point,
     tycho2_to_johnson,
@@ -232,3 +234,59 @@ def test_servers_are_tried_in_turn(monkeypatch) -> None:
 
     with pytest.raises(VizierError, match="down.example.*up.example"):
         _on_each_server(always_down)
+
+
+def gaia() -> Catalog:
+    return next(c for c in load_catalogs() if c.key == "gaia_dr3")
+
+
+def test_gaia_is_a_tap_catalog() -> None:
+    cat = gaia()
+    assert cat.service == "tap" and cat.tap_table == "gaiadr3.gaia_source" and cat.epoch == 2016.0
+    with pytest.raises(ValueError, match="tap_url"):
+        Catalog(key="x", name="X", vizier_id="X", bibcode="B", match_radius_arcsec=1.0, service="tap")
+
+
+def test_build_adql_selects_everything_needed_once() -> None:
+    adql = build_adql(gaia(), 25.62214382, -53.74083096)
+    assert adql.startswith("SELECT TOP 200 ra, dec, pmra, pmdec, source_id, parallax, parallax_error")
+    assert (
+        "FROM gaiadr3.gaia_source" in adql and "CIRCLE('ICRS', 25.62214382, -53.74083096, 0.00916667)" in adql
+    )
+    assert "1.0857362/phot_g_mean_flux_over_error AS e_phot_g_mag" in adql
+    assert adql.count("pmra,") == 1 and ", e_phot_g_mag," not in adql  # aliases are not selected as columns
+
+
+def test_match_moves_candidates_back_to_j2000() -> None:
+    cat = gaia()
+    # A star at J2000 (10, -20) moving 1"/yr in dec: in 2016 it sits 16" north. Unmoved, it is far outside 3".
+    moved = Table(
+        {"ra": [10.0], "dec": [-20.0 + 16 / 3600], "pmra": [0.0], "pmdec": [1000.0], "source_id": [1]}
+    )
+    still = Table({"ra": [10.0], "dec": [-20.0 + 16 / 3600], "pmra": [0.0], "pmdec": [0.0], "source_id": [2]})
+    hit = match_at_j2000(moved, cat, 10.0, -20.0)
+    assert hit is not None and hit["_r"][0] < 0.01
+    assert match_at_j2000(still, cat, 10.0, -20.0) is None
+
+
+def test_match_without_proper_motion_and_empty_input() -> None:
+    cat = gaia()
+    table = Table(
+        {
+            "ra": [10.0],
+            "dec": [-20.0],
+            "pmra": MaskedColumn([0.0], mask=[True]),
+            "pmdec": MaskedColumn([0.0], mask=[True]),
+        }
+    )
+    assert match_at_j2000(table, cat, 10.0, -20.0 + 1 / 3600)["_r"][0] == pytest.approx(1.0, abs=0.01)
+    assert match_at_j2000(table[:0], cat, 10.0, -20.0) is None
+
+
+def test_source_id_is_stored_from_id_column(session) -> None:
+    cat = catalog(
+        [ColumnMapping(column="Plx", parameter="parallax", unit="mas", kind="measurement")], key="hipparcos"
+    ).model_copy(update={"id_column": "HIP"})
+    star = make_star(session)
+    fetch = fetch_catalog(session, star, cat, query=lambda *_: result(_r=[1.0], Plx=[20.0], HIP=[7978]))
+    assert fetch.source_id == "7978"
