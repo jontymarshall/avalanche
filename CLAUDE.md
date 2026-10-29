@@ -21,6 +21,11 @@ uv was installed by winget. If `uv` is not on PATH, restart the shell.
 
 Network: this machine cannot reach the CDS (Strasbourg) servers, but the Harvard SIMBAD mirror works. Set
 `STARDB_SIMBAD_SERVER=simbad.harvard.edu` before live SIMBAD calls (default is `simbad.cds.unistra.fr`).
+VizieR: CDS is unreachable here too, and HTTPS to the mirrors is blocked, but plain HTTP to two mirrors works:
+`STARDB_VIZIER_SERVER=vizier.nao.ac.jp,vizier.china-vo.org STARDB_VIZIER_SCHEME=http` (servers are tried in turn).
+Mirrors hold different catalogs and report a down database as an empty table with an error inside, which
+`ingest/vizier.py` records as a fetch with status "error", never "no_match". Gaia DR3, Pan-STARRS1 and GLIMPSE could
+not be reached on them. `scripts/verify_catalogs.py <mirrors>` checks catalogs.yaml against live VizieR (2026-10-30).
 SIMBAD matches names case- and whitespace-insensitively, but only registered identifiers: `HD 10647` works,
 `q1 Eri` does not (SIMBAD calls it `* q01 Eri`). Live-verified for the resolver on 2026-10-29.
 

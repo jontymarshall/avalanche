@@ -11,10 +11,11 @@
 # Spitzer, AllWISE, AKARI and Herschel PACS are taken from sed_catalog_search() in pysed.py
 # (https://github.com/jontymarshall/pysed). Its 3 arcsec query radius is used for those catalogs.
 #
-# `verified: false` means the VizieR ID / column names have not yet been checked against the live service
-# (done in milestone 3). Entries with `columns: []` are placeholders to be filled in.
+# `verified: true` means the VizieR ID and every configured column name were found on live VizieR
+# (scripts/verify_catalogs.py, 2026-10-30, via the NAOJ and China-VO mirrors). Gaia DR3, Pan-STARRS1 and GLIMPSE
+# could not be checked from this network (timeouts / not on the mirrors), so they stay false.
 # Not VizieR catalogs, read from local files instead: ALMA REASONS (stardb/ingest/reasons.py) and JCMT SONS
-# (stardb/ingest/sons.py, from Table 2 of Holland et al. 2017).
+# (stardb/ingest/sons.py, from Tables 2-4 of Holland et al. 2017).
 
 catalogs:
   - key: gaia_dr3
@@ -41,7 +42,7 @@ catalogs:
     vizier_id: I/311/hip2
     bibcode: 2007A&A...474..653V
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: Plx, error_column: e_Plx, parameter: parallax, unit: mas, kind: measurement}
       - {column: pmRA, error_column: e_pmRA, parameter: pm_ra, unit: mas/yr, kind: measurement}
@@ -52,7 +53,7 @@ catalogs:
     vizier_id: I/259/tyc2
     bibcode: 2000A&A...355L..27H
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     # pysed.py converts Tycho BT/VT to Johnson B/V before the flux conversion:
     #   BmV = BT - VT;  V = VT - 0.090 * BmV;  B = V + 0.850 * BmV   (BmV from the original BT, VT)
     # so both columns are stored as Johnson bands. Needs both columns, hence the shared transform.
@@ -60,24 +61,24 @@ catalogs:
       - {column: BTmag, error_column: e_BTmag, band: Johnson.B, wavelength_um: 0.44, zero_point_jy: 4130.0, transform: tycho2_to_johnson, kind: photometry}
       - {column: VTmag, error_column: e_VTmag, band: Johnson.V, wavelength_um: 0.55, zero_point_jy: 3781.0, transform: tycho2_to_johnson, kind: photometry}
 
-  # ASAS photometry of ROSAT sources (Kiraga 2012; pysed.py calls it "ASAS"). The column names are astroquery's
-  # sanitised forms of VizieR's "<Vmag>" / "<Imag>"; the error columns are the standard deviations.
+  # ASAS photometry of ROSAT sources (Kiraga 2012; pysed.py calls it "ASAS"). The columns are VizieR's "<Vmag>" / "<Imag>"
+  # (as astroquery 0.4.11 returns them); the error columns are the standard deviations.
   - key: asas_kiraga2012
     name: ASAS photometry of ROSAT sources (Kiraga 2012)
     vizier_id: J/AcA/62/67
     bibcode: 2012AcA....62...67K
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
-      - {column: __Vmag_, error_column: sVmag, band: ASAS.V, wavelength_um: 0.55, zero_point_jy: 3781.0, kind: photometry}
-      - {column: __Imag_, error_column: sImag, band: ASAS.I, wavelength_um: 0.97, zero_point_jy: 2635.0, kind: photometry}
+      - {column: "<Vmag>", error_column: sVmag, band: ASAS.V, wavelength_um: 0.55, zero_point_jy: 3781.0, kind: photometry}
+      - {column: "<Imag>", error_column: sImag, band: ASAS.I, wavelength_um: 0.97, zero_point_jy: 2635.0, kind: photometry}
 
   - key: stromgren_paunzen2015
     name: Stromgren-Crawford uvby-beta (Paunzen 2015)
     vizier_id: J/A+A/580/A23
     bibcode: 2015A&A...580A..23P
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     # Catalogue gives V and colour indices (b-y, m1, c1, beta), not individual magnitudes.
     columns:
       - {column: Vmag, parameter: strom_v, unit: mag, kind: measurement}
@@ -91,7 +92,7 @@ catalogs:
     vizier_id: II/246/out
     bibcode: 2006AJ....131.1163S
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: Jmag, error_column: e_Jmag, band: 2MASS.J, wavelength_um: 1.235, zero_point_jy: 1594.0, kind: photometry}
       - {column: Hmag, error_column: e_Hmag, band: 2MASS.H, wavelength_um: 1.662, zero_point_jy: 1024.0, kind: photometry}
@@ -102,7 +103,7 @@ catalogs:
     vizier_id: II/328/allwise
     bibcode: 2014yCat.2328....0C
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: W1mag, error_column: e_W1mag, band: WISE.W1, wavelength_um: 3.3526, zero_point_jy: 309.540, kind: photometry}
       - {column: W2mag, error_column: e_W2mag, band: WISE.W2, wavelength_um: 4.6028, zero_point_jy: 171.787, kind: photometry}
@@ -114,7 +115,7 @@ catalogs:
     vizier_id: II/297/irc
     bibcode: 2010A&A...514A...1I
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     # Fluxes are in Jy. pysed.py keeps a band only if both its flux and error are > 0.
     columns:
       - {column: S09, error_column: e_S09, band: AKARI.S9W, wavelength_um: 8.61, flux_unit: Jy, require_positive: true, kind: photometry}
@@ -125,7 +126,7 @@ catalogs:
     vizier_id: II/125/main
     bibcode: 1988iras....1.....B
     match_radius_arcsec: 30.0
-    verified: false
+    verified: true
     columns:
       - {column: Fnu_12, band: IRAS.12, wavelength_um: 12.0, kind: photometry}
       - {column: Fnu_25, band: IRAS.25, wavelength_um: 25.0, kind: photometry}
@@ -139,7 +140,7 @@ catalogs:
     vizier_id: VIII/106/hppsc070
     bibcode: 2017arXiv170505693M
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: Flux, error_column: rms, band: PACS.70, wavelength_um: 70.0, flux_unit: mJy, kind: photometry}
 
@@ -148,7 +149,7 @@ catalogs:
     vizier_id: VIII/106/hppsc100
     bibcode: 2017arXiv170505693M
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: Flux, error_column: rms, band: PACS.100, wavelength_um: 100.0, flux_unit: mJy, kind: photometry}
 
@@ -157,7 +158,7 @@ catalogs:
     vizier_id: VIII/106/hppsc160
     bibcode: 2017arXiv170505693M
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: Flux, error_column: rms, band: PACS.160, wavelength_um: 160.0, flux_unit: mJy, kind: photometry}
 
@@ -168,7 +169,7 @@ catalogs:
     vizier_id: J/ApJS/211/25/catalog
     bibcode: 2014ApJS..211...25C
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: F13, error_column: e_F13, band: Spitzer.IRS13, wavelength_um: 10.75, flux_unit: mJy, kind: photometry}
       - {column: F24, error_column: e_F24, band: Spitzer.MIPS24, wavelength_um: 24.0, flux_unit: mJy, kind: photometry}
@@ -215,7 +216,7 @@ catalogs:
     vizier_id: II/59B
     bibcode: 1978csuf.book.....T
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: F2740, error_column: e_F2740, band: TD1.2740, wavelength_um: 0.2740, flux_unit: cW/m2/nm, kind: photometry}
       - {column: F2365, error_column: e_F2365, band: TD1.2365, wavelength_um: 0.2365, flux_unit: cW/m2/nm, kind: photometry}
