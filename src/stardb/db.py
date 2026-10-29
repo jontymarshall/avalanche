@@ -42,6 +42,10 @@ STAR_FIELDS = [
     "mstar",
     "mstar_err_lo",
     "mstar_err_hi",
+    "age_myr",
+    "age_err_lo_myr",
+    "age_err_hi_myr",
+    "age_source",
 ]
 
 # Disk fields exposed as disk_* columns in the group view

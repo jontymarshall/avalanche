@@ -87,6 +87,11 @@ class Star(Base):
     mstar: Mapped[float | None] = mapped_column(Float)  # M_sun
     mstar_err_lo: Mapped[float | None] = mapped_column(Float)
     mstar_err_hi: Mapped[float | None] = mapped_column(Float)
+    # Age, e.g. from Gaia DR3 stellar models (GSP-Phot) or cluster/moving-group membership
+    age_myr: Mapped[float | None] = mapped_column(Float)
+    age_err_lo_myr: Mapped[float | None] = mapped_column(Float)
+    age_err_hi_myr: Mapped[float | None] = mapped_column(Float)
+    age_source: Mapped[str | None] = mapped_column(String(50))  # catalog key or reference
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
