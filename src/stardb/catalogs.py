@@ -8,6 +8,22 @@ from pydantic import BaseModel, model_validator
 
 DEFAULT_CATALOGS_PATH = Path(__file__).resolve().parents[2] / "config" / "catalogs.yaml"
 
+SPEED_OF_LIGHT = 2.99792458e8  # m/s
+
+FluxUnit = Literal["Jy", "mJy", "uJy", "cW/m2/nm"]
+# Multiplier to Jy for units that do not depend on wavelength.
+FLUX_UNIT_TO_JY = {"Jy": 1.0, "mJy": 1e-3, "uJy": 1e-6}
+
+
+def flux_to_jy(value: float, unit: FluxUnit, wavelength_um: float) -> float:
+    """Convert a flux density to Jy. "cW/m2/nm" (TD-1) is 1e-2 W/m^2/nm, a per-wavelength unit, so it needs
+    the wavelength: F_nu = F_lambda * lambda^2 / c."""
+    if unit == "cW/m2/nm":
+        f_lambda = value * 1e-2 * 1e9  # W / m^2 / m
+        wavelength_m = wavelength_um * 1e-6
+        return f_lambda * wavelength_m**2 / SPEED_OF_LIGHT * 1e26
+    return value * FLUX_UNIT_TO_JY[unit]
+
 
 class ColumnMapping(BaseModel):
     """How one VizieR column maps into stardb."""
@@ -22,7 +38,9 @@ class ColumnMapping(BaseModel):
     band: str | None = None
     wavelength_um: float | None = None
     zero_point_jy: float | None = None  # set => column is a magnitude, convert to Jy
-    flux_unit: Literal["Jy", "mJy"] = "Jy"  # unit of a flux column (not used for magnitudes)
+    flux_unit: FluxUnit = "Jy"  # unit of a flux column (not used for magnitudes)
+    # Column holding a limit flag per row ("<" = the value is an upper limit), e.g. in JCMT/SONS tables
+    limit_column: str | None = None
     # Named conversion applied to the raw values before the flux conversion (implemented in ingest),
     # e.g. "tycho2_to_johnson".
     transform: str | None = None

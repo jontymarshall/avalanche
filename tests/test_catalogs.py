@@ -1,7 +1,9 @@
+from typing import get_args
+
 import pytest
 from pydantic import ValidationError
 
-from stardb.catalogs import ColumnMapping, load_catalogs
+from stardb.catalogs import ColumnMapping, FluxUnit, load_catalogs
 
 
 def test_shipped_config_is_valid() -> None:
@@ -75,7 +77,7 @@ def test_every_photometry_column_has_a_flux_conversion() -> None:
     for catalog in load_catalogs():
         for column in catalog.columns:
             if column.kind == "photometry" and column.zero_point_jy is None:
-                assert column.flux_unit in ("Jy", "mJy"), (catalog.key, column.column)
+                assert column.flux_unit in get_args(FluxUnit), (catalog.key, column.column)
 
 
 def test_flux_unit_rejected_on_magnitude_column() -> None:
@@ -88,3 +90,21 @@ def test_flux_unit_rejected_on_magnitude_column() -> None:
             zero_point_jy=1594.0,
             flux_unit="mJy",
         )
+
+
+def test_ps1_glimpse_td1_are_defined() -> None:
+    assert {"panstarrs1", "glimpse", "td1"} <= {c.key for c in load_catalogs()}
+    assert set(photometry_columns("panstarrs1")) == {"PS1.g", "PS1.r", "PS1.i", "PS1.z", "PS1.y"}
+    assert all(c.zero_point_jy == 3631.0 for c in photometry_columns("panstarrs1").values())
+    assert all(c.flux_unit == "mJy" for c in photometry_columns("glimpse").values())
+    assert all(c.flux_unit == "cW/m2/nm" for c in photometry_columns("td1").values())
+
+
+def test_flux_to_jy() -> None:
+    from stardb.catalogs import flux_to_jy
+
+    assert flux_to_jy(2.0, "mJy", 24.0) == pytest.approx(2e-3)
+    assert flux_to_jy(5.0, "uJy", 1300.0) == pytest.approx(5e-6)
+    # 1 cW/m2/nm = 1e7 W/m3 at 0.3 um: F_nu = 1e7 * (3e-7)^2 / c in W/m2/Hz -> Jy
+    expected = 1e7 * (0.3e-6) ** 2 / 2.99792458e8 * 1e26
+    assert flux_to_jy(1.0, "cW/m2/nm", 0.3) == pytest.approx(expected)

@@ -5,6 +5,7 @@
 #   kind: measurement  -> stored in `measurements` (long format)
 #   transform          -> named conversion applied to the raw values first (see ingest)
 #   require_positive   -> drop the point if flux or error is <= 0
+#   limit_column       -> flag column; '<' marks the value as an upper limit (stored with is_upper_limit)
 #
 # Photometry definitions (columns, wavelengths, zero points, units) for Gaia DR3, Tycho-2, ASAS, 2MASS, Chen 2014
 # Spitzer, AllWISE, AKARI and Herschel PACS are taken from sed_catalog_search() in pysed.py
@@ -12,6 +13,7 @@
 #
 # `verified: false` means the VizieR ID / column names have not yet been checked against the live service
 # (done in milestone 3). Entries with `columns: []` are placeholders to be filled in.
+# ALMA data (REASONS) is not a VizieR catalog: it is read from a local file, see stardb/ingest/reasons.py.
 
 catalogs:
   - key: gaia_dr3
@@ -135,7 +137,12 @@ catalogs:
     bibcode: 2017MNRAS.470.3606H
     match_radius_arcsec: 10.0
     verified: false
-    columns: []  # 450/850 um fluxes; column names to be confirmed
+    # TODO: 450/850 um fluxes, errors and the '<' upper-limit flag columns (use limit_column). The table and
+    # column names of J/MNRAS/470/3606 could not be read from this machine (CDS unreachable); copy them from
+    # the VizieR page, then fill in e.g.
+    #   - {column: <S850 column>, error_column: <err column>, limit_column: <flag column>, band: SCUBA2.850,
+    #      wavelength_um: 850.0, flux_unit: mJy, kind: photometry}
+    columns: []
 
   # Herschel PACS Point Source Catalogue (Marton et al. 2017): one VizieR table per band, each with
   # columns Flux (mJy) and rms (mJy), so one entry per band.
@@ -180,10 +187,49 @@ catalogs:
       - {column: F31, error_column: e_F31, band: Spitzer.IRS31, wavelength_um: 32.0, flux_unit: mJy, kind: photometry}
       - {column: F70, error_column: e_F70, band: Spitzer.MIPS70, wavelength_um: 70.0, flux_unit: mJy, kind: photometry}
 
-  - key: alma_mm_surveys
-    name: ALMA / mm disk surveys
-    vizier_id: TBD
-    bibcode: TBD
-    match_radius_arcsec: 1.0
+  # --- Added from the pysed master list. Columns below are not verified against live VizieR. ---
+
+  # Pan-STARRS1 DR1 mean PSF AB magnitudes. pysed.py lists II/349/ps1 but has no handler for it, so column
+  # names (VizieR's gmag/e_gmag...), effective wavelengths (Tonry 2012) and the AB zero point are mine.
+  - key: panstarrs1
+    name: Pan-STARRS1 DR1
+    vizier_id: II/349/ps1
+    bibcode: 2016arXiv161205560C
+    match_radius_arcsec: 3.0
     verified: false
-    columns: []  # one entry per survey (e.g. REASONS, Lupus, Taurus) once chosen
+    columns:
+      - {column: gmag, error_column: e_gmag, band: PS1.g, wavelength_um: 0.481, zero_point_jy: 3631.0, kind: photometry}
+      - {column: rmag, error_column: e_rmag, band: PS1.r, wavelength_um: 0.617, zero_point_jy: 3631.0, kind: photometry}
+      - {column: imag, error_column: e_imag, band: PS1.i, wavelength_um: 0.752, zero_point_jy: 3631.0, kind: photometry}
+      - {column: zmag, error_column: e_zmag, band: PS1.z, wavelength_um: 0.866, zero_point_jy: 3631.0, kind: photometry}
+      - {column: ymag, error_column: e_ymag, band: PS1.y, wavelength_um: 0.962, zero_point_jy: 3631.0, kind: photometry}
+
+  # Spitzer GLIMPSE (IRAC) point sources, fluxes in mJy. Column names are astroquery's sanitised forms of
+  # VizieR's "F(3.6)" etc., as read by pysed.py. Bibcode (Churchwell 2009) is from memory.
+  - key: glimpse
+    name: Spitzer GLIMPSE I/II/3D
+    vizier_id: II/293/glimpse
+    bibcode: 2009PASP..121..213C
+    match_radius_arcsec: 3.0
+    verified: false
+    columns:
+      - {column: F_3.6_, error_column: e_F_3.6_, band: IRAC.3.6, wavelength_um: 3.6, flux_unit: mJy, kind: photometry}
+      - {column: F_4.5_, error_column: e_F_4.5_, band: IRAC.4.5, wavelength_um: 4.5, flux_unit: mJy, kind: photometry}
+      - {column: F_5.8_, error_column: e_F_5.8_, band: IRAC.5.8, wavelength_um: 5.8, flux_unit: mJy, kind: photometry}
+      - {column: F_8.0_, error_column: e_F_8.0_, band: IRAC.8.0, wavelength_um: 8.0, flux_unit: mJy, kind: photometry}
+
+  # TD-1 ultraviolet fluxes. pysed.py multiplies the catalogue values by 1e-2 to get W/m^2/nm ("centiWatts to
+  # Watts"), then converts to flux density at the band wavelength; flux_unit cW/m2/nm does the same.
+  # That unit is copied from pysed and should be sanity-checked against a bright star in milestone 3.
+  # Bibcode is from memory.
+  - key: td1
+    name: TD-1 stellar ultraviolet fluxes (Thompson 1978)
+    vizier_id: II/59B
+    bibcode: 1978csuf.book.....T
+    match_radius_arcsec: 3.0
+    verified: false
+    columns:
+      - {column: F2740, error_column: e_F2740, band: TD1.2740, wavelength_um: 0.2740, flux_unit: cW/m2/nm, kind: photometry}
+      - {column: F2365, error_column: e_F2365, band: TD1.2365, wavelength_um: 0.2365, flux_unit: cW/m2/nm, kind: photometry}
+      - {column: F1965, error_column: e_F1965, band: TD1.1965, wavelength_um: 0.1965, flux_unit: cW/m2/nm, kind: photometry}
+      - {column: F1565, error_column: e_F1565, band: TD1.1565, wavelength_um: 0.1565, flux_unit: cW/m2/nm, kind: photometry}
