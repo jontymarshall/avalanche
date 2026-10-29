@@ -47,7 +47,7 @@ tests/                      pytest; recorded/fixture API responses, no live netw
 - Uncertainties on stars and disks are asymmetric: `_err_lo` and `_err_hi` columns hold positive 1-sigma values in
   the same unit, so the interval is [value - err_lo, value + err_hi]. Symmetric catalog errors are stored with lo = hi.
   `measurements` and `photometry` keep a single `error` / `flux_err_jy`.
-- On disks, the T_dust errors propagate into the R_bb and f_d errors. `width_is_upper_limit`, `aspect_ratio_is_upper_limit` and `inclination_is_upper_limit` mark the value as a
+- On disks, the T_dust errors propagate into the R_bb and f_d errors. `width_is_upper_limit`, `aspect_ratio_is_upper_limit`, `inclination_is_upper_limit` and `inclination_is_lower_limit` mark the value as a
   limit.
 - `measurements` is long format: one row = one value of one parameter from one catalog, with error, unit,
   catalog, bibcode and fetched_at. Never drop provenance.

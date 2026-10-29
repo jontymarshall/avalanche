@@ -75,7 +75,10 @@ PRIMARY_DISK_FIELDS = [
     "inclination_err_lo_deg",
     "inclination_err_hi_deg",
     "inclination_is_upper_limit",
+    "inclination_is_lower_limit",
     "position_angle_deg",
+    "position_angle_err_lo_deg",
+    "position_angle_err_hi_deg",
 ]
 
 

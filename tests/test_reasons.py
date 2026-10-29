@@ -107,7 +107,7 @@ def test_ingest_stores_disk_photometry_and_star(session) -> None:
 def test_limits_and_unknown_values(session) -> None:
     ingest_reasons(session, make_frame(), resolver=fake_resolver)
     star = session.scalars(select(Star).where(Star.simbad_oid == 2)).one()
-    assert star.disks[0].inclination_deg is None  # only a lower limit
+    assert star.disks[0].inclination_deg == 64.0 and star.disks[0].inclination_is_lower_limit
     star_flux = next(p for p in star.photometry if p.band.startswith("ALMA.star"))
     assert star_flux.is_upper_limit and star_flux.flux_jy == pytest.approx(40e-6)
 
@@ -129,3 +129,14 @@ def test_upper_limits_on_aspect_ratio_and_inclination(session) -> None:
     assert disk.aspect_ratio == 0.2 and disk.aspect_ratio_is_upper_limit
     assert disk.inclination_deg == 49.0 and disk.inclination_is_upper_limit
     assert disk.inclination_err_lo_deg is None
+
+
+def test_inclination_lower_limit_and_position_angle_errors(session) -> None:
+    row = make_frame().iloc[0].copy()
+    row["inc_lims"] = "l"
+    row["PA_1sigdwn"], row["PA_1sigup"] = -3.0, 4.0
+    ingest_reasons(session, pd.DataFrame([row]), resolver=fake_resolver)
+    disk = session.scalars(select(Disk)).one()
+    assert disk.inclination_deg == 49.0 and disk.inclination_is_lower_limit
+    assert not disk.inclination_is_upper_limit and disk.inclination_err_hi_deg is None
+    assert (disk.position_angle_err_lo_deg, disk.position_angle_err_hi_deg) == (3.0, 4.0)

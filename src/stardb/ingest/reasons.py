@@ -11,7 +11,7 @@ REASONS is not a VizieR catalog, so it has no entry in config/catalogs.yaml. The
     *_1sigdwn/_1sigup   asymmetric errors (the file stores the lower error as a negative number)
 
 Units are not recorded in the file; the ones assumed here (UNITS below) follow the values' typical ranges.
-Not stored: Sigmatot, fracwidth, group flags, and inclinations that are lower limits.
+Not stored: Sigmatot, fracwidth and the group flags.
 """
 
 import logging
@@ -93,6 +93,7 @@ def _disk_from_row(row: pd.Series) -> Disk:
         ("width", "width"),
         ("h", "aspect_ratio"),
         ("inc", "inclination"),
+        ("PA", "position_angle"),
     ]:
         unit = {
             "Tcold": "_k",
@@ -101,6 +102,7 @@ def _disk_from_row(row: pd.Series) -> Disk:
             "R": "_au",
             "width": "_au",
             "inc": "_deg",
+            "PA": "_deg",
         }.get(column, "")
         lo, hi = _errors(row, column)
         setattr(disk, f"{field_name}{unit}", _value(row, column))
@@ -118,9 +120,9 @@ def _disk_from_row(row: pd.Series) -> Disk:
     disk.inclination_is_upper_limit = inclination_limit == "u"
     if disk.inclination_is_upper_limit:
         disk.inclination_err_lo_deg = disk.inclination_err_hi_deg = None
-    elif inclination_limit == "l":  # lower limits have no column: leave the inclination empty
-        disk.inclination_deg = disk.inclination_err_lo_deg = disk.inclination_err_hi_deg = None
-    disk.position_angle_deg = _value(row, "PA")
+    disk.inclination_is_lower_limit = inclination_limit == "l"
+    if disk.inclination_is_lower_limit:
+        disk.inclination_err_lo_deg = disk.inclination_err_hi_deg = None
     return disk
 
 

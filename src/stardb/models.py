@@ -183,7 +183,8 @@ class Photometry(Base):
     wavelength_um: Mapped[float] = mapped_column(Float)
     flux_jy: Mapped[float | None] = mapped_column(Float)
     flux_err_jy: Mapped[float | None] = mapped_column(Float)
-    is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)  # flux_jy is then the limit itself
+    upper_limit_sigma: Mapped[float | None] = mapped_column(Float)  # significance of the limit, e.g. 3
     magnitude: Mapped[float | None] = mapped_column(Float)
     magnitude_err: Mapped[float | None] = mapped_column(Float)
     catalog: Mapped[str] = mapped_column(String(50))
@@ -248,7 +249,10 @@ class Disk(Base):
     inclination_err_lo_deg: Mapped[float | None] = mapped_column(Float)
     inclination_err_hi_deg: Mapped[float | None] = mapped_column(Float)
     inclination_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
+    inclination_is_lower_limit: Mapped[bool] = mapped_column(Boolean, default=False)
     position_angle_deg: Mapped[float | None] = mapped_column(Float)
+    position_angle_err_lo_deg: Mapped[float | None] = mapped_column(Float)
+    position_angle_err_hi_deg: Mapped[float | None] = mapped_column(Float)
 
     bibcode: Mapped[str | None] = mapped_column(String(30))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

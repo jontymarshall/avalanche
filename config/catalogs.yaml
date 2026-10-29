@@ -13,7 +13,8 @@
 #
 # `verified: false` means the VizieR ID / column names have not yet been checked against the live service
 # (done in milestone 3). Entries with `columns: []` are placeholders to be filled in.
-# ALMA data (REASONS) is not a VizieR catalog: it is read from a local file, see stardb/ingest/reasons.py.
+# Not VizieR catalogs, read from local files instead: ALMA REASONS (stardb/ingest/reasons.py) and JCMT SONS
+# (stardb/ingest/sons.py, from Table 2 of Holland et al. 2017).
 
 catalogs:
   - key: gaia_dr3
@@ -130,19 +131,6 @@ catalogs:
       - {column: Fnu_25, band: IRAS.25, wavelength_um: 25.0, kind: photometry}
       - {column: Fnu_60, band: IRAS.60, wavelength_um: 60.0, kind: photometry}
       - {column: Fnu_100, band: IRAS.100, wavelength_um: 100.0, kind: photometry}
-
-  - key: sons
-    name: JCMT SCUBA-2 SONS (Holland 2017)
-    vizier_id: J/MNRAS/470/3606
-    bibcode: 2017MNRAS.470.3606H
-    match_radius_arcsec: 10.0
-    verified: false
-    # TODO: 450/850 um fluxes, errors and the '<' upper-limit flag columns (use limit_column). The table and
-    # column names of J/MNRAS/470/3606 could not be read from this machine (CDS unreachable); copy them from
-    # the VizieR page, then fill in e.g.
-    #   - {column: <S850 column>, error_column: <err column>, limit_column: <flag column>, band: SCUBA2.850,
-    #      wavelength_um: 850.0, flux_unit: mJy, kind: photometry}
-    columns: []
 
   # Herschel PACS Point Source Catalogue (Marton et al. 2017): one VizieR table per band, each with
   # columns Flux (mJy) and rms (mJy), so one entry per band.
