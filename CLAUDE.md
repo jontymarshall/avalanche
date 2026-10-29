@@ -51,6 +51,9 @@ tests/                      pytest; recorded/fixture API responses, no live netw
   limit.
 - `measurements` is long format: one row = one value of one parameter from one catalog, with error, unit,
   catalog, bibcode and fetched_at. Never drop provenance.
+- Photometry columns in `catalogs.yaml` are either magnitudes (`zero_point_jy`) or fluxes (`flux_unit`: Jy or mJy).
+  Optional `transform` (e.g. `tycho2_to_johnson`) and `require_positive` (AKARI) are applied at ingest. Photometry
+  definitions come from `sed_catalog_search()` in pysed.py (github.com/jontymarshall/pysed).
 - `photometry` is a specialised long table (band, wavelength_um, flux_jy, error, upper limit) used for SEDs.
   Store fluxes in Jy and wavelengths in microns. Convert magnitudes at ingest using the zero point in the config.
 - `catalog_fetches`: one row per (star, catalog) query with status matched / no_match / error, matched

@@ -22,9 +22,17 @@ class ColumnMapping(BaseModel):
     band: str | None = None
     wavelength_um: float | None = None
     zero_point_jy: float | None = None  # set => column is a magnitude, convert to Jy
+    flux_unit: Literal["Jy", "mJy"] = "Jy"  # unit of a flux column (not used for magnitudes)
+    # Named conversion applied to the raw values before the flux conversion (implemented in ingest),
+    # e.g. "tycho2_to_johnson".
+    transform: str | None = None
+    # Drop the point when flux or error is <= 0 (some catalogs store non-detections that way)
+    require_positive: bool = False
 
     @model_validator(mode="after")
     def check_required_fields(self) -> "ColumnMapping":
+        if self.zero_point_jy is not None and self.flux_unit != "Jy":
+            raise ValueError(f"column {self.column!r} is a magnitude; flux_unit does not apply")
         if self.kind == "measurement" and not self.parameter:
             raise ValueError(f"measurement column {self.column!r} needs a 'parameter'")
         if self.kind == "photometry" and (not self.band or self.wavelength_um is None):

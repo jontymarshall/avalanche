@@ -1,7 +1,14 @@
 # Curated catalog list. Each entry maps VizieR columns to stardb parameters.
 #
-#   kind: photometry   -> stored in `photometry` (converted to Jy if `zero_point_jy` is set, i.e. column is a magnitude)
+#   kind: photometry   -> stored in `photometry`, always as Jy. Either a magnitude (`zero_point_jy` set) or a flux
+#                         in `flux_unit` (Jy by default, or mJy).
 #   kind: measurement  -> stored in `measurements` (long format)
+#   transform          -> named conversion applied to the raw values first (see ingest)
+#   require_positive   -> drop the point if flux or error is <= 0
+#
+# Photometry definitions (columns, wavelengths, zero points, units) for Gaia DR3, Tycho-2, ASAS, 2MASS, Chen 2014
+# Spitzer, AllWISE, AKARI and Herschel PACS are taken from sed_catalog_search() in pysed.py
+# (https://github.com/jontymarshall/pysed). Its 3 arcsec query radius is used for those catalogs.
 #
 # `verified: false` means the VizieR ID / column names have not yet been checked against the live service
 # (done in milestone 3). Entries with `columns: []` are placeholders to be filled in.
@@ -11,7 +18,7 @@ catalogs:
     name: Gaia DR3
     vizier_id: I/355/gaiadr3
     bibcode: 2023A&A...674A...1G
-    match_radius_arcsec: 2.0
+    match_radius_arcsec: 3.0
     verified: false
     columns:
       - {column: Plx, error_column: e_Plx, parameter: parallax, unit: mas, kind: measurement}
@@ -20,9 +27,10 @@ catalogs:
       - {column: Teff, parameter: teff_gspphot, unit: K, kind: measurement}
       - {column: logg, parameter: logg_gspphot, unit: dex, kind: measurement}
       - {column: Dist, parameter: distance_gspphot, unit: pc, kind: measurement}
-      - {column: Gmag, error_column: e_Gmag, band: Gaia.G, wavelength_um: 0.622, zero_point_jy: 3228.75, kind: photometry}
-      - {column: BPmag, error_column: e_BPmag, band: Gaia.BP, wavelength_um: 0.511, zero_point_jy: 3552.01, kind: photometry}
-      - {column: RPmag, error_column: e_RPmag, band: Gaia.RP, wavelength_um: 0.777, zero_point_jy: 2554.95, kind: photometry}
+      # photometry (pysed.py)
+      - {column: BPmag, error_column: e_BPmag, band: Gaia.BP, wavelength_um: 0.504, zero_point_jy: 3552.0, kind: photometry}
+      - {column: Gmag, error_column: e_Gmag, band: Gaia.G, wavelength_um: 0.637, zero_point_jy: 3296.0, kind: photometry}
+      - {column: RPmag, error_column: e_RPmag, band: Gaia.RP, wavelength_um: 0.762, zero_point_jy: 2555.0, kind: photometry}
 
   # Parallax fallback when Gaia DR3 has none (new reduction, van Leeuwen 2007)
   - key: hipparcos
@@ -42,9 +50,24 @@ catalogs:
     bibcode: 2000A&A...355L..27H
     match_radius_arcsec: 3.0
     verified: false
+    # pysed.py converts Tycho BT/VT to Johnson B/V before the flux conversion:
+    #   BmV = BT - VT;  V = VT - 0.090 * BmV;  B = V + 0.850 * BmV   (BmV from the original BT, VT)
+    # so both columns are stored as Johnson bands. Needs both columns, hence the shared transform.
     columns:
-      - {column: BTmag, error_column: e_BTmag, band: Tycho.BT, wavelength_um: 0.420, zero_point_jy: 3943.0, kind: photometry}
-      - {column: VTmag, error_column: e_VTmag, band: Tycho.VT, wavelength_um: 0.532, zero_point_jy: 3761.0, kind: photometry}
+      - {column: BTmag, error_column: e_BTmag, band: Johnson.B, wavelength_um: 0.44, zero_point_jy: 4130.0, transform: tycho2_to_johnson, kind: photometry}
+      - {column: VTmag, error_column: e_VTmag, band: Johnson.V, wavelength_um: 0.55, zero_point_jy: 3781.0, transform: tycho2_to_johnson, kind: photometry}
+
+  # ASAS photometry of ROSAT sources (Kiraga 2012; pysed.py calls it "ASAS"). The column names are astroquery's
+  # sanitised forms of VizieR's "<Vmag>" / "<Imag>"; the error columns are the standard deviations.
+  - key: asas_kiraga2012
+    name: ASAS photometry of ROSAT sources (Kiraga 2012)
+    vizier_id: J/AcA/62/67
+    bibcode: 2012AcA....62...67K
+    match_radius_arcsec: 3.0
+    verified: false
+    columns:
+      - {column: __Vmag_, error_column: sVmag, band: ASAS.V, wavelength_um: 0.55, zero_point_jy: 3781.0, kind: photometry}
+      - {column: __Imag_, error_column: sImag, band: ASAS.I, wavelength_um: 0.97, zero_point_jy: 2635.0, kind: photometry}
 
   - key: stromgren_paunzen2015
     name: Stromgren-Crawford uvby-beta (Paunzen 2015)
@@ -64,7 +87,7 @@ catalogs:
     name: 2MASS PSC
     vizier_id: II/246/out
     bibcode: 2006AJ....131.1163S
-    match_radius_arcsec: 2.0
+    match_radius_arcsec: 3.0
     verified: false
     columns:
       - {column: Jmag, error_column: e_Jmag, band: 2MASS.J, wavelength_um: 1.235, zero_point_jy: 1594.0, kind: photometry}
@@ -78,20 +101,21 @@ catalogs:
     match_radius_arcsec: 3.0
     verified: false
     columns:
-      - {column: W1mag, error_column: e_W1mag, band: WISE.W1, wavelength_um: 3.35, zero_point_jy: 309.54, kind: photometry}
-      - {column: W2mag, error_column: e_W2mag, band: WISE.W2, wavelength_um: 4.60, zero_point_jy: 171.787, kind: photometry}
-      - {column: W3mag, error_column: e_W3mag, band: WISE.W3, wavelength_um: 11.56, zero_point_jy: 31.674, kind: photometry}
-      - {column: W4mag, error_column: e_W4mag, band: WISE.W4, wavelength_um: 22.09, zero_point_jy: 8.363, kind: photometry}
+      - {column: W1mag, error_column: e_W1mag, band: WISE.W1, wavelength_um: 3.3526, zero_point_jy: 309.540, kind: photometry}
+      - {column: W2mag, error_column: e_W2mag, band: WISE.W2, wavelength_um: 4.6028, zero_point_jy: 171.787, kind: photometry}
+      - {column: W3mag, error_column: e_W3mag, band: WISE.W3, wavelength_um: 11.5608, zero_point_jy: 31.674, kind: photometry}
+      - {column: W4mag, error_column: e_W4mag, band: WISE.W4, wavelength_um: 22.0883, zero_point_jy: 8.363, kind: photometry}
 
   - key: akari_irc
     name: AKARI IRC PSC
     vizier_id: II/297/irc
     bibcode: 2010A&A...514A...1I
-    match_radius_arcsec: 5.0
+    match_radius_arcsec: 3.0
     verified: false
+    # Fluxes are in Jy. pysed.py keeps a band only if both its flux and error are > 0.
     columns:
-      - {column: S09, error_column: e_S09, band: AKARI.S9W, wavelength_um: 9.0, kind: photometry}
-      - {column: S18, error_column: e_S18, band: AKARI.L18W, wavelength_um: 18.0, kind: photometry}
+      - {column: S09, error_column: e_S09, band: AKARI.S9W, wavelength_um: 8.61, flux_unit: Jy, require_positive: true, kind: photometry}
+      - {column: S18, error_column: e_S18, band: AKARI.L18W, wavelength_um: 18.39, flux_unit: Jy, require_positive: true, kind: photometry}
 
   - key: iras_psc
     name: IRAS PSC
@@ -113,21 +137,48 @@ catalogs:
     verified: false
     columns: []  # 450/850 um fluxes; column names to be confirmed
 
-  - key: herschel_pacs_psc
-    name: Herschel PACS Point Source Catalogue
-    vizier_id: VIII/106
+  # Herschel PACS Point Source Catalogue (Marton et al. 2017): one VizieR table per band, each with
+  # columns Flux (mJy) and rms (mJy), so one entry per band.
+  - key: herschel_pacs70
+    name: Herschel PACS Point Source Catalogue, 70 um
+    vizier_id: VIII/106/hppsc070
     bibcode: 2017arXiv170505693M
-    match_radius_arcsec: 5.0
+    match_radius_arcsec: 3.0
     verified: false
-    columns: []  # 70/100/160 um; ID and columns to be confirmed
+    columns:
+      - {column: Flux, error_column: rms, band: PACS.70, wavelength_um: 70.0, flux_unit: mJy, kind: photometry}
 
-  - key: spitzer_mips
-    name: Spitzer MIPS 24 um
-    vizier_id: TBD
-    bibcode: TBD
-    match_radius_arcsec: 5.0
+  - key: herschel_pacs100
+    name: Herschel PACS Point Source Catalogue, 100 um
+    vizier_id: VIII/106/hppsc100
+    bibcode: 2017arXiv170505693M
+    match_radius_arcsec: 3.0
     verified: false
-    columns: []
+    columns:
+      - {column: Flux, error_column: rms, band: PACS.100, wavelength_um: 100.0, flux_unit: mJy, kind: photometry}
+
+  - key: herschel_pacs160
+    name: Herschel PACS Point Source Catalogue, 160 um
+    vizier_id: VIII/106/hppsc160
+    bibcode: 2017arXiv170505693M
+    match_radius_arcsec: 3.0
+    verified: false
+    columns:
+      - {column: Flux, error_column: rms, band: PACS.160, wavelength_um: 160.0, flux_unit: mJy, kind: photometry}
+
+  # Spitzer IRS and MIPS photometry of debris disk hosts (Chen et al. 2014). Fluxes in mJy.
+  # pysed.py labels the first band "IRS 13" but places it at 10.75 um, and "IRS 31" at 32 um; kept as is.
+  - key: spitzer_chen2014
+    name: Spitzer IRS/MIPS debris disk survey (Chen 2014)
+    vizier_id: J/ApJS/211/25/catalog
+    bibcode: 2014ApJS..211...25C
+    match_radius_arcsec: 3.0
+    verified: false
+    columns:
+      - {column: F13, error_column: e_F13, band: Spitzer.IRS13, wavelength_um: 10.75, flux_unit: mJy, kind: photometry}
+      - {column: F24, error_column: e_F24, band: Spitzer.MIPS24, wavelength_um: 24.0, flux_unit: mJy, kind: photometry}
+      - {column: F31, error_column: e_F31, band: Spitzer.IRS31, wavelength_um: 32.0, flux_unit: mJy, kind: photometry}
+      - {column: F70, error_column: e_F70, band: Spitzer.MIPS70, wavelength_um: 70.0, flux_unit: mJy, kind: photometry}
 
   - key: alma_mm_surveys
     name: ALMA / mm disk surveys
