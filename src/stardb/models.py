@@ -6,7 +6,8 @@ Tables:
     catalog_fetches one row per (star, catalog) query: matched / no_match / error, plus crossmatch details
     measurements    long-format scalar values (parameter, value, error, unit) with provenance
     photometry      long-format fluxes for SEDs (always Jy and microns)
-    disks           disk properties, either fitted from the SED or taken from the literature
+    disks           disk properties from SED fits or the literature (f_d, T_dust, R_bb, dust mass)
+    disk_observations resolved sizes and orientation: one row per instrument/source and regime
 
 Convention (stars, disks): a value with an uncertainty has separate lower and upper 1-sigma errors,
 stored as positive numbers in the same unit, so the interval is [value - err_lo, value + err_hi], e.g.
@@ -236,21 +237,72 @@ class Disk(Base):
     dust_mass_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_lo_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_hi_mearth: Mapped[float | None] = mapped_column(Float)
-    # resolved geometry
+    bibcode: Mapped[str | None] = mapped_column(String(30))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+    star: Mapped[Star] = relationship(back_populates="disks")
+    observations: Mapped[list["DiskObservation"]] = relationship(
+        back_populates="disk", cascade="all, delete-orphan"
+    )
+
+
+class DiskObservation(Base):
+    """One resolved measurement of a disk's geometry: one instrument/wavelength from one source.
+
+    A disk can be resolved several times with different results (e.g. Herschel and SONS sizes, scattered light
+    versus millimetre), so sizes live here, not on `disks`. "Best" for a regime is not stored as a
+    judgement: the group view takes the adopted row if one is flagged, else the highest-priority `source`.
+
+    `regime`: "scattered_light", "thermal_ir", "far_ir" or "mm". A scattered-light profile has no width: it is
+    described by `peak_radius_au` and the inner/outer power-law slopes (surface brightness ~ r**slope, so
+    inner_slope > 0 and outer_slope < 0). Resolved mm/far-IR belts use `radius_au` and `width_au`. A value
+    flagged as a limit holds the limit itself, with no errors.
+    """
+
+    __tablename__ = "disk_observations"
+    __table_args__ = (
+        # At most one adopted observation per disk and regime
+        Index(
+            "uq_disk_observations_one_adopted",
+            "disk_id",
+            "regime",
+            unique=True,
+            sqlite_where=text("is_adopted"),
+            postgresql_where=text("is_adopted"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    disk_id: Mapped[int] = mapped_column(ForeignKey("disks.id", ondelete="CASCADE"), index=True)
+    regime: Mapped[str] = mapped_column(String(20), index=True)
+    instrument: Mapped[str | None] = mapped_column(String(50))  # e.g. "ALMA", "SCUBA-2", "SPHERE"
+    wavelength_um: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(50))  # catalog / dataset key, ranked like catalogs
+    bibcode: Mapped[str | None] = mapped_column(String(30))
+    is_adopted: Mapped[bool] = mapped_column(Boolean, default=False)  # manual override of the ranking
+
     radius_au: Mapped[float | None] = mapped_column(Float)
     radius_err_lo_au: Mapped[float | None] = mapped_column(Float)
     radius_err_hi_au: Mapped[float | None] = mapped_column(Float)
-    width_au: Mapped[float | None] = mapped_column(Float)  # the limit itself when width_is_upper_limit
+    width_au: Mapped[float | None] = mapped_column(Float)
     width_err_lo_au: Mapped[float | None] = mapped_column(Float)
     width_err_hi_au: Mapped[float | None] = mapped_column(Float)
     width_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
-    aspect_ratio: Mapped[float | None] = mapped_column(
-        Float
-    )  # scale height / radius; limit itself if flagged
+    # scattered-light surface brightness profile (broken power law)
+    peak_radius_au: Mapped[float | None] = mapped_column(Float)
+    peak_radius_err_lo_au: Mapped[float | None] = mapped_column(Float)
+    peak_radius_err_hi_au: Mapped[float | None] = mapped_column(Float)
+    inner_slope: Mapped[float | None] = mapped_column(Float)
+    inner_slope_err_lo: Mapped[float | None] = mapped_column(Float)
+    inner_slope_err_hi: Mapped[float | None] = mapped_column(Float)
+    outer_slope: Mapped[float | None] = mapped_column(Float)
+    outer_slope_err_lo: Mapped[float | None] = mapped_column(Float)
+    outer_slope_err_hi: Mapped[float | None] = mapped_column(Float)
+    aspect_ratio: Mapped[float | None] = mapped_column(Float)  # scale height / radius
     aspect_ratio_err_lo: Mapped[float | None] = mapped_column(Float)
     aspect_ratio_err_hi: Mapped[float | None] = mapped_column(Float)
     aspect_ratio_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
-    inclination_deg: Mapped[float | None] = mapped_column(Float)  # the limit itself when flagged
+    inclination_deg: Mapped[float | None] = mapped_column(Float)
     inclination_err_lo_deg: Mapped[float | None] = mapped_column(Float)
     inclination_err_hi_deg: Mapped[float | None] = mapped_column(Float)
     inclination_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -259,7 +311,6 @@ class Disk(Base):
     position_angle_err_lo_deg: Mapped[float | None] = mapped_column(Float)
     position_angle_err_hi_deg: Mapped[float | None] = mapped_column(Float)
 
-    bibcode: Mapped[str | None] = mapped_column(String(30))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
-    star: Mapped[Star] = relationship(back_populates="disks")
+    disk: Mapped[Disk] = relationship(back_populates="observations")

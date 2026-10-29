@@ -3,7 +3,7 @@
 REASONS is not a VizieR catalog, so it has no entry in config/catalogs.yaml. The columns map as follows:
 
     Fbelt, Fstar        ALMA flux of the belt / the star at `wavelength` -> `photometry`
-    R, width, inc, PA   resolved geometry                               -> primary `disks` row
+    R, width, h, inc, PA resolved geometry (one ALMA mm row)           -> `disk_observations`
     f, rbb, Tcold       fractional luminosity, blackbody radius, dust T  -> primary `disks` row
     Massmm              mm dust mass                                     -> primary `disks` row
     Lstar, Rstar, Tstar fitted stellar parameters (only if still empty)  -> `stars`
@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, StarNotFoundError, resolve_name
-from stardb.models import CatalogFetch, Disk, Measurement, Photometry, Star
+from stardb.models import CatalogFetch, Disk, DiskObservation, Measurement, Photometry, Star
 
 logger = logging.getLogger(__name__)
 
@@ -82,47 +82,60 @@ def _flag(row: pd.Series, column: str) -> str | None:
     return None if value is None or pd.isna(value) else str(value)
 
 
-def _disk_from_row(row: pd.Series) -> Disk:
-    disk = Disk(component="cold", method="literature", bibcode=REASONS_BIBCODE)
-    for column, field_name in [
-        ("f", "fractional_luminosity"),
-        ("Tcold", "dust_temperature"),
-        ("rbb", "blackbody_radius"),
-        ("Massmm", "dust_mass"),
-        ("R", "radius"),
-        ("width", "width"),
-        ("h", "aspect_ratio"),
-        ("inc", "inclination"),
-        ("PA", "position_angle"),
-    ]:
-        unit = {
-            "Tcold": "_k",
-            "rbb": "_au",
-            "Massmm": "_mearth",
-            "R": "_au",
-            "width": "_au",
-            "inc": "_deg",
-            "PA": "_deg",
-        }.get(column, "")
+def _fill(target: object, row: pd.Series, columns: list[tuple[str, str, str]]) -> None:
+    """Set `<name><unit>` and its lower/upper errors on `target` from the file's value and 1-sigma columns."""
+    for column, name, unit in columns:
         lo, hi = _errors(row, column)
-        setattr(disk, f"{field_name}{unit}", _value(row, column))
-        # attribute order in models.py: <name>_err_lo<unit>
-        setattr(disk, f"{field_name}_err_lo{unit}", lo)
-        setattr(disk, f"{field_name}_err_hi{unit}", hi)
+        setattr(target, f"{name}{unit}", _value(row, column))
+        setattr(target, f"{name}_err_lo{unit}", lo)  # models.py order: <name>_err_lo<unit>
+        setattr(target, f"{name}_err_hi{unit}", hi)
+
+
+def _disk_from_row(row: pd.Series) -> Disk:
+    """The disk's SED values, plus one mm observation (ALMA) holding its resolved geometry."""
+    disk = Disk(component="cold", method="literature", bibcode=REASONS_BIBCODE)
+    _fill(
+        disk,
+        row,
+        [
+            ("f", "fractional_luminosity", ""),
+            ("Tcold", "dust_temperature", "_k"),
+            ("rbb", "blackbody_radius", "_au"),
+            ("Massmm", "dust_mass", "_mearth"),
+        ],
+    )
+
+    observation = DiskObservation(
+        regime="mm",
+        instrument="ALMA",
+        wavelength_um=float(row["wavelength"]) * 1000.0,
+        source=CATALOG_KEY,
+        bibcode=REASONS_BIBCODE,
+    )
+    _fill(
+        observation,
+        row,
+        [
+            ("R", "radius", "_au"),
+            ("width", "width", "_au"),
+            ("h", "aspect_ratio", ""),
+            ("inc", "inclination", "_deg"),
+            ("PA", "position_angle", "_deg"),
+        ],
+    )
     # A limit is stored as the value itself, flagged, with no errors.
-    disk.width_is_upper_limit = _flag(row, "width_lims") == "u"
-    if disk.width_is_upper_limit:
-        disk.width_err_lo_au = disk.width_err_hi_au = None
-    disk.aspect_ratio_is_upper_limit = _flag(row, "h_lims") == "u"
-    if disk.aspect_ratio_is_upper_limit:
-        disk.aspect_ratio_err_lo = disk.aspect_ratio_err_hi = None
+    observation.width_is_upper_limit = _flag(row, "width_lims") == "u"
+    if observation.width_is_upper_limit:
+        observation.width_err_lo_au = observation.width_err_hi_au = None
+    observation.aspect_ratio_is_upper_limit = _flag(row, "h_lims") == "u"
+    if observation.aspect_ratio_is_upper_limit:
+        observation.aspect_ratio_err_lo = observation.aspect_ratio_err_hi = None
     inclination_limit = _flag(row, "inc_lims")
-    disk.inclination_is_upper_limit = inclination_limit == "u"
-    if disk.inclination_is_upper_limit:
-        disk.inclination_err_lo_deg = disk.inclination_err_hi_deg = None
-    disk.inclination_is_lower_limit = inclination_limit == "l"
-    if disk.inclination_is_lower_limit:
-        disk.inclination_err_lo_deg = disk.inclination_err_hi_deg = None
+    observation.inclination_is_upper_limit = inclination_limit == "u"
+    observation.inclination_is_lower_limit = inclination_limit == "l"
+    if inclination_limit is not None:
+        observation.inclination_err_lo_deg = observation.inclination_err_hi_deg = None
+    disk.observations.append(observation)
     return disk
 
 

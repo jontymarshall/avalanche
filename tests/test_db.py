@@ -6,7 +6,16 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from stardb.db import find_star_by_name, wide_table
-from stardb.models import Alias, CatalogFetch, Disk, Measurement, Photometry, Star, normalize_name
+from stardb.models import (
+    Alias,
+    CatalogFetch,
+    Disk,
+    DiskObservation,
+    Measurement,
+    Photometry,
+    Star,
+    normalize_name,
+)
 
 
 def make_star(oid: int = 1, main_id: str = "HD 10647") -> Star:
@@ -189,7 +198,7 @@ def test_wide_table_includes_star_parameters_and_astrometry(session) -> None:
     assert row["tstar"] == 6150.0
 
 
-def test_disk_width_upper_limit_and_uncertainties(session) -> None:
+def test_disk_uncertainties(session) -> None:
     star = make_star()
     star.disks = [
         Disk(
@@ -204,8 +213,6 @@ def test_disk_width_upper_limit_and_uncertainties(session) -> None:
             fractional_luminosity=3e-4,
             fractional_luminosity_err_lo=2e-5,
             fractional_luminosity_err_hi=3e-5,
-            width_au=20.0,
-            width_is_upper_limit=True,
         )
     ]
     session.add(star)
@@ -216,5 +223,72 @@ def test_disk_width_upper_limit_and_uncertainties(session) -> None:
     assert (row["disk_dust_temperature_err_lo_k"], row["disk_dust_temperature_err_hi_k"]) == (4.0, 6.0)
     assert row["disk_blackbody_radius_err_hi_au"] == 10.0
     assert row["disk_fractional_luminosity_err_hi"] == 3e-5
-    assert row["disk_width_is_upper_limit"]
-    assert pd.isna(row["disk_width_err_lo_au"]) and pd.isna(row["disk_width_err_hi_au"])
+
+
+def make_disk_with_observations(session, observations: list[DiskObservation]) -> Star:
+    star = make_star()
+    star.disks = [Disk(method="literature", is_primary=True, observations=observations)]
+    session.add(star)
+    session.commit()
+    return star
+
+
+def test_wide_table_has_one_column_set_per_regime(session) -> None:
+    star = make_disk_with_observations(
+        session,
+        [
+            DiskObservation(regime="mm", source="reasons", instrument="ALMA", radius_au=85.0, width_au=30.0),
+            DiskObservation(regime="far_ir", source="dunes", instrument="PACS", radius_au=120.0),
+            DiskObservation(
+                regime="scattered_light",
+                source="sphere",
+                peak_radius_au=90.0,
+                inner_slope=5.0,
+                outer_slope=-3.0,
+            ),
+        ],
+    )
+    row = wide_table(session, catalog_priority=[]).loc[star.id]
+    assert (row["disk_mm_radius_au"], row["disk_far_ir_radius_au"]) == (85.0, 120.0)
+    assert row["disk_scattered_light_peak_radius_au"] == 90.0
+    assert (row["disk_scattered_light_inner_slope"], row["disk_scattered_light_outer_slope"]) == (5.0, -3.0)
+    assert pd.isna(
+        row["disk_scattered_light_radius_au"]
+    )  # scattered light has no width/radius from a belt fit
+
+
+def test_best_observation_follows_priority_then_adopted_flag(session) -> None:
+    star = make_disk_with_observations(
+        session,
+        [
+            DiskObservation(regime="mm", source="sons", radius_au=100.0),
+            DiskObservation(regime="mm", source="reasons", radius_au=85.0),
+        ],
+    )
+    assert wide_table(session, catalog_priority=["reasons", "sons"]).loc[star.id, "disk_mm_radius_au"] == 85.0
+    assert (
+        wide_table(session, catalog_priority=["sons", "reasons"]).loc[star.id, "disk_mm_radius_au"] == 100.0
+    )
+
+    reasons = next(o for o in star.disks[0].observations if o.source == "reasons")
+    reasons.is_adopted = True  # manual override beats the ranking
+    session.commit()
+    assert wide_table(session, catalog_priority=["sons", "reasons"]).loc[star.id, "disk_mm_radius_au"] == 85.0
+
+
+def test_only_one_adopted_observation_per_regime(session) -> None:
+    with pytest.raises(IntegrityError):
+        make_disk_with_observations(
+            session,
+            [
+                DiskObservation(regime="mm", source="a", is_adopted=True),
+                DiskObservation(regime="mm", source="b", is_adopted=True),
+            ],
+        )
+
+
+def test_deleting_a_disk_deletes_its_observations(session) -> None:
+    star = make_disk_with_observations(session, [DiskObservation(regime="mm", source="a")])
+    session.delete(star.disks[0])
+    session.commit()
+    assert session.scalars(select(DiskObservation)).all() == []

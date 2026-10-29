@@ -7,7 +7,7 @@ from sqlalchemy import Engine, create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from stardb.catalogs import load_catalogs
-from stardb.models import Alias, Base, Disk, Measurement, Star, normalize_name
+from stardb.models import Alias, Base, Disk, DiskObservation, Measurement, Star, normalize_name
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "stardb.sqlite"
 
@@ -64,6 +64,14 @@ PRIMARY_DISK_FIELDS = [
     "dust_mass_mearth",
     "dust_mass_err_lo_mearth",
     "dust_mass_err_hi_mearth",
+]
+
+# Resolved-geometry fields of a disk observation, exposed per regime as disk_<regime>_* columns
+OBSERVATION_FIELDS = [
+    "instrument",
+    "wavelength_um",
+    "source",
+    "bibcode",
     "radius_au",
     "radius_err_lo_au",
     "radius_err_hi_au",
@@ -71,6 +79,15 @@ PRIMARY_DISK_FIELDS = [
     "width_err_lo_au",
     "width_err_hi_au",
     "width_is_upper_limit",
+    "peak_radius_au",
+    "peak_radius_err_lo_au",
+    "peak_radius_err_hi_au",
+    "inner_slope",
+    "inner_slope_err_lo",
+    "inner_slope_err_hi",
+    "outer_slope",
+    "outer_slope_err_lo",
+    "outer_slope_err_hi",
     "aspect_ratio",
     "aspect_ratio_err_lo",
     "aspect_ratio_err_hi",
@@ -84,6 +101,7 @@ PRIMARY_DISK_FIELDS = [
     "position_angle_err_lo_deg",
     "position_angle_err_hi_deg",
 ]
+WIDE_REGIMES = ["scattered_light", "far_ir", "mm"]  # thermal_ir observations stay in the table only
 
 
 def make_engine(url: str | None = None) -> Engine:
@@ -160,4 +178,37 @@ def wide_table(session: Session, catalog_priority: list[str] | None = None) -> p
         session.execute(select(Disk.star_id, *disk_columns).where(Disk.is_primary)).all(),
         columns=["star_id", *(f"disk_{name}" for name in PRIMARY_DISK_FIELDS)],
     ).set_index("star_id")
-    return stars.join(disks)
+    return stars.join(disks).join(_observation_columns(session, catalog_priority))
+
+
+def _observation_columns(session: Session, catalog_priority: list[str]) -> pd.DataFrame:
+    """Per star, the best observation of its primary disk in each wide regime, as disk_<regime>_* columns.
+
+    Best = the adopted observation if flagged, else the earliest `source` in `catalog_priority` (unlisted
+    sources rank last), ties going to the most recently updated.
+    """
+    columns = [getattr(DiskObservation, name) for name in OBSERVATION_FIELDS]
+    long = pd.DataFrame(
+        session.execute(
+            select(
+                Disk.star_id,
+                DiskObservation.regime,
+                DiskObservation.is_adopted,
+                DiskObservation.updated_at,
+                *columns,
+            )
+            .join(Disk, Disk.id == DiskObservation.disk_id)
+            .where(Disk.is_primary, DiskObservation.regime.in_(WIDE_REGIMES))
+        ).all(),
+        columns=["star_id", "regime", "is_adopted", "updated_at", *OBSERVATION_FIELDS],
+    )
+    if long.empty:
+        return pd.DataFrame(index=pd.Index([], name="star_id"))
+    rank = {key: position for position, key in enumerate(catalog_priority)}
+    long["rank"] = long["source"].map(rank).fillna(len(rank))
+    best = long.sort_values(
+        ["is_adopted", "rank", "updated_at"], ascending=[False, True, False]
+    ).drop_duplicates(["star_id", "regime"])
+    wide = best.pivot(index="star_id", columns="regime", values=OBSERVATION_FIELDS)
+    wide.columns = [f"disk_{regime}_{field}" for field, regime in wide.columns]
+    return wide

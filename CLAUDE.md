@@ -59,8 +59,13 @@ tests/                      pytest; recorded/fixture API responses, no live netw
 - `catalog_fetches`: one row per (star, catalog) query with status matched / no_match / error, matched
   source_id, separation and candidate count. Catalog-derived rows link to it via `fetch_id`. A refresh deletes
   the fetch, which cascades to its rows. Rows with `fetch_id = NULL` are derived or manual and survive a refresh.
-- `disks` holds derived and literature disk properties (f_d, T_dust, R_bb, dust mass, radius, inclination, PA).
+- `disks` holds derived and literature disk properties (f_d, T_dust, R_bb, dust mass).
   At most one row per star has `is_primary` (enforced by a partial unique index).
+- `disk_observations`: resolved geometry (radius, width, aspect ratio, inclination, PA; for scattered light a peak
+  radius and inner/outer power-law slopes, not a width). One row per instrument/source and `regime`
+  (scattered_light, thermal_ir, far_ir, mm), because one disk can be resolved differently at different wavelengths.
+  The group view shows one row per regime as `disk_<regime>_*`: the `is_adopted` row if flagged (one per disk and
+  regime), else the `source` earliest in the catalog priority.
 - `db.wide_table()` builds the group-view table: a pivot of `measurements` plus the primary disk as `disk_*`
   columns. When catalogs disagree, the one listed first in `catalogs.yaml` wins. No quality flags are stored (decided).
 

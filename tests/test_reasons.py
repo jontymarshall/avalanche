@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from stardb.ingest.reasons import ingest_reasons, simbad_name
 from stardb.ingest.simbad import SimbadStar, StarNotFoundError
-from stardb.models import Disk, Photometry, Star
+from stardb.models import Disk, DiskObservation, Photometry, Star
 
 
 def make_frame() -> pd.DataFrame:
@@ -87,15 +87,18 @@ def test_ingest_stores_disk_photometry_and_star(session) -> None:
     star = session.scalars(select(Star).where(Star.simbad_oid == 1)).one()
     disk = star.disks[0]
     assert disk.is_primary and disk.component == "cold"
-    assert (disk.radius_au, disk.radius_err_lo_au, disk.radius_err_hi_au) == (85.0, 2.0, 2.5)
+    obs = disk.observations[0]
+    assert (obs.regime, obs.instrument, obs.source) == ("mm", "ALMA", "reasons")
+    assert obs.wavelength_um == pytest.approx(1350.0)
+    assert (obs.radius_au, obs.radius_err_lo_au, obs.radius_err_hi_au) == (85.0, 2.0, 2.5)
     assert disk.dust_temperature_k == 47.9 and disk.dust_temperature_err_lo_k == 2.8
-    assert disk.width_au == 30.0 and disk.width_is_upper_limit and disk.width_err_lo_au is None
+    assert obs.width_au == 30.0 and obs.width_is_upper_limit and obs.width_err_lo_au is None
     assert (
-        disk.inclination_deg == 49.0
-        and disk.inclination_err_hi_deg == 3.0
-        and not disk.inclination_is_upper_limit
+        obs.inclination_deg == 49.0
+        and obs.inclination_err_hi_deg == 3.0
+        and not obs.inclination_is_upper_limit
     )
-    assert disk.position_angle_deg == 14.0
+    assert obs.position_angle_deg == 14.0
     assert star.lstar == 1.2 and star.lstar_err_lo == 0.1 and star.tstar == 6000.0 and star.rstar is None
 
     belt = star.photometry[0]
@@ -107,7 +110,8 @@ def test_ingest_stores_disk_photometry_and_star(session) -> None:
 def test_limits_and_unknown_values(session) -> None:
     ingest_reasons(session, make_frame(), resolver=fake_resolver)
     star = session.scalars(select(Star).where(Star.simbad_oid == 2)).one()
-    assert star.disks[0].inclination_deg == 64.0 and star.disks[0].inclination_is_lower_limit
+    obs = star.disks[0].observations[0]
+    assert obs.inclination_deg == 64.0 and obs.inclination_is_lower_limit
     star_flux = next(p for p in star.photometry if p.band.startswith("ALMA.star"))
     assert star_flux.is_upper_limit and star_flux.flux_jy == pytest.approx(40e-6)
 
@@ -116,6 +120,7 @@ def test_reingest_does_not_duplicate(session) -> None:
     for _ in range(2):
         ingest_reasons(session, make_frame(), resolver=fake_resolver)
     assert len(session.scalars(select(Disk)).all()) == 2
+    assert len(session.scalars(select(DiskObservation)).all()) == 2
     assert len(session.scalars(select(Photometry)).all()) == 3
 
 
@@ -125,10 +130,10 @@ def test_upper_limits_on_aspect_ratio_and_inclination(session) -> None:
     row["inc_lims"] = "u"
     frame = pd.DataFrame([row])
     ingest_reasons(session, frame, resolver=fake_resolver)
-    disk = session.scalars(select(Disk)).one()
-    assert disk.aspect_ratio == 0.2 and disk.aspect_ratio_is_upper_limit
-    assert disk.inclination_deg == 49.0 and disk.inclination_is_upper_limit
-    assert disk.inclination_err_lo_deg is None
+    obs = session.scalars(select(DiskObservation)).one()
+    assert obs.aspect_ratio == 0.2 and obs.aspect_ratio_is_upper_limit
+    assert obs.inclination_deg == 49.0 and obs.inclination_is_upper_limit
+    assert obs.inclination_err_lo_deg is None
 
 
 def test_inclination_lower_limit_and_position_angle_errors(session) -> None:
@@ -136,7 +141,7 @@ def test_inclination_lower_limit_and_position_angle_errors(session) -> None:
     row["inc_lims"] = "l"
     row["PA_1sigdwn"], row["PA_1sigup"] = -3.0, 4.0
     ingest_reasons(session, pd.DataFrame([row]), resolver=fake_resolver)
-    disk = session.scalars(select(Disk)).one()
-    assert disk.inclination_deg == 49.0 and disk.inclination_is_lower_limit
-    assert not disk.inclination_is_upper_limit and disk.inclination_err_hi_deg is None
-    assert (disk.position_angle_err_lo_deg, disk.position_angle_err_hi_deg) == (3.0, 4.0)
+    obs = session.scalars(select(DiskObservation)).one()
+    assert obs.inclination_deg == 49.0 and obs.inclination_is_lower_limit
+    assert not obs.inclination_is_upper_limit and obs.inclination_err_hi_deg is None
+    assert (obs.position_angle_err_lo_deg, obs.position_angle_err_hi_deg) == (3.0, 4.0)
