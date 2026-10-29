@@ -1,6 +1,7 @@
 """SIMBAD name resolver: any identifier -> canonical star (oid, main_id, position, types, all names)."""
 
 import logging
+import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,6 +20,10 @@ ADQL_TEMPLATE = (
     "JOIN ids ON ids.oidref = basic.oid "
     "WHERE query_ident.id = '{name}'"
 )
+
+# SIMBAD mirror to query: "simbad.cds.unistra.fr" (Strasbourg) or "simbad.harvard.edu" (Harvard).
+# Same data; use the other one if your network blocks CDS. Override with STARDB_SIMBAD_SERVER.
+DEFAULT_SIMBAD_SERVER = "simbad.cds.unistra.fr"
 
 QueryFunction = Callable[[str], Table]
 
@@ -46,7 +51,9 @@ def _run_tap_query(adql: str) -> Table:
     """Send an ADQL query to SIMBAD. The only place in this module that touches the network."""
     from astroquery.simbad import Simbad
 
-    return Simbad().query_tap(adql)
+    client = Simbad()
+    client.server = os.environ.get("STARDB_SIMBAD_SERVER", DEFAULT_SIMBAD_SERVER)
+    return client.query_tap(adql)
 
 
 def _query_with_retries(adql: str, *, attempts: int, backoff_seconds: float) -> Table:

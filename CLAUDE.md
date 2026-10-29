@@ -19,6 +19,11 @@ uv run ruff format .         # format
 ```
 uv was installed by winget. If `uv` is not on PATH, restart the shell.
 
+Network: this machine cannot reach the CDS (Strasbourg) servers, but the Harvard SIMBAD mirror works. Set
+`STARDB_SIMBAD_SERVER=simbad.harvard.edu` before live SIMBAD calls (default is `simbad.cds.unistra.fr`).
+SIMBAD matches names case- and whitespace-insensitively, but only registered identifiers: `HD 10647` works,
+`q1 Eri` does not (SIMBAD calls it `* q01 Eri`). Live-verified for the resolver on 2026-10-29.
+
 ## Architecture
 ```
 config/catalogs.yaml        catalog → VizieR ID, columns, units, parameter names
