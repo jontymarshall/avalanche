@@ -237,6 +237,17 @@ class Disk(Base):
     dust_mass_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_lo_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_hi_mearth: Mapped[float | None] = mapped_column(Float)
+    # Adopted orientation, copied from the observations by `db.update_disk_orientation` (mm first, then
+    # scattered light). A limit is the value itself, flagged, with no errors.
+    inclination_deg: Mapped[float | None] = mapped_column(Float)
+    inclination_err_lo_deg: Mapped[float | None] = mapped_column(Float)
+    inclination_err_hi_deg: Mapped[float | None] = mapped_column(Float)
+    inclination_is_upper_limit: Mapped[bool] = mapped_column(Boolean, default=False)
+    inclination_is_lower_limit: Mapped[bool] = mapped_column(Boolean, default=False)
+    position_angle_deg: Mapped[float | None] = mapped_column(Float)
+    position_angle_err_lo_deg: Mapped[float | None] = mapped_column(Float)
+    position_angle_err_hi_deg: Mapped[float | None] = mapped_column(Float)
+
     bibcode: Mapped[str | None] = mapped_column(String(30))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 

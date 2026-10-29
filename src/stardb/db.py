@@ -64,6 +64,14 @@ PRIMARY_DISK_FIELDS = [
     "dust_mass_mearth",
     "dust_mass_err_lo_mearth",
     "dust_mass_err_hi_mearth",
+    "inclination_deg",
+    "inclination_err_lo_deg",
+    "inclination_err_hi_deg",
+    "inclination_is_upper_limit",
+    "inclination_is_lower_limit",
+    "position_angle_deg",
+    "position_angle_err_lo_deg",
+    "position_angle_err_hi_deg",
 ]
 
 # Resolved-geometry fields of a disk observation, exposed per regime as disk_<regime>_* columns
@@ -102,6 +110,48 @@ OBSERVATION_FIELDS = [
     "position_angle_err_hi_deg",
 ]
 WIDE_REGIMES = ["scattered_light", "far_ir", "mm"]  # thermal_ir observations stay in the table only
+# Regimes tried in order when choosing the disk's adopted inclination and position angle
+ORIENTATION_REGIMES = ["mm", "scattered_light"]
+INCLINATION_FIELDS = [
+    "inclination_deg",
+    "inclination_err_lo_deg",
+    "inclination_err_hi_deg",
+    "inclination_is_upper_limit",
+    "inclination_is_lower_limit",
+]
+POSITION_ANGLE_FIELDS = ["position_angle_deg", "position_angle_err_lo_deg", "position_angle_err_hi_deg"]
+
+
+def update_disk_orientation(disk: Disk, catalog_priority: list[str] | None = None) -> None:
+    """Set the disk's inclination and position angle from its observations: mm first, then scattered light.
+
+    Each quantity is taken from the first regime that has a value. Within a regime the adopted observation
+    wins, else the `source` earliest in `catalog_priority` (default: config/catalogs.yaml order), ties going
+    to the most recent. The fields are cleared when no observation has a value. Caller commits.
+    """
+    if catalog_priority is None:
+        catalog_priority = [catalog.key for catalog in load_catalogs()]
+    rank = {key: position for position, key in enumerate(catalog_priority)}
+
+    def preference(observation: DiskObservation) -> tuple[bool, int, float]:
+        updated = observation.updated_at.timestamp() if observation.updated_at else 0.0
+        return (not observation.is_adopted, rank.get(observation.source, len(rank)), -updated)
+
+    for value_field, fields in [
+        ("inclination_deg", INCLINATION_FIELDS),
+        ("position_angle_deg", POSITION_ANGLE_FIELDS),
+    ]:
+        chosen = None
+        for regime in ORIENTATION_REGIMES:
+            candidates = [
+                o for o in disk.observations if o.regime == regime and getattr(o, value_field) is not None
+            ]
+            if candidates:
+                chosen = min(candidates, key=preference)
+                break
+        for name in fields:
+            cleared = False if name.endswith("_limit") else None
+            setattr(disk, name, getattr(chosen, name) if chosen else cleared)
 
 
 def make_engine(url: str | None = None) -> Engine:

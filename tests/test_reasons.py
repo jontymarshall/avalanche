@@ -145,3 +145,11 @@ def test_inclination_lower_limit_and_position_angle_errors(session) -> None:
     assert obs.inclination_deg == 49.0 and obs.inclination_is_lower_limit
     assert not obs.inclination_is_upper_limit and obs.inclination_err_hi_deg is None
     assert (obs.position_angle_err_lo_deg, obs.position_angle_err_hi_deg) == (3.0, 4.0)
+
+
+def test_reasons_sets_disk_orientation(session) -> None:
+    ingest_reasons(session, make_frame(), resolver=fake_resolver)
+    disk = session.scalars(select(Star).where(Star.simbad_oid == 1)).one().disks[0]
+    assert disk.inclination_deg == 49.0 and disk.position_angle_deg == 14.0
+    lower = session.scalars(select(Star).where(Star.simbad_oid == 2)).one().disks[0]
+    assert lower.inclination_deg == 64.0 and lower.inclination_is_lower_limit

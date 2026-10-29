@@ -59,7 +59,8 @@ tests/                      pytest; recorded/fixture API responses, no live netw
 - `catalog_fetches`: one row per (star, catalog) query with status matched / no_match / error, matched
   source_id, separation and candidate count. Catalog-derived rows link to it via `fetch_id`. A refresh deletes
   the fetch, which cascades to its rows. Rows with `fetch_id = NULL` are derived or manual and survive a refresh.
-- `disks` holds derived and literature disk properties (f_d, T_dust, R_bb, dust mass).
+- `disks` holds derived and literature disk properties (f_d, T_dust, R_bb, dust mass) and the adopted inclination and
+  position angle, set by `db.update_disk_orientation` from the observations: mm first, then scattered light.
   At most one row per star has `is_primary` (enforced by a partial unique index).
 - `disk_observations`: resolved geometry (radius, width, aspect ratio, inclination, PA; for scattered light a peak
   radius and inner/outer power-law slopes, not a width). One row per instrument/source and `regime`

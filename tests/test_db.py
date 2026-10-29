@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from stardb.db import find_star_by_name, wide_table
+from stardb.db import find_star_by_name, update_disk_orientation, wide_table
 from stardb.models import (
     Alias,
     CatalogFetch,
@@ -292,3 +292,45 @@ def test_deleting_a_disk_deletes_its_observations(session) -> None:
     session.delete(star.disks[0])
     session.commit()
     assert session.scalars(select(DiskObservation)).all() == []
+
+
+def test_disk_orientation_prefers_mm_then_scattered_light(session) -> None:
+    star = make_disk_with_observations(
+        session,
+        [
+            DiskObservation(
+                regime="scattered_light", source="sphere", inclination_deg=80.0, position_angle_deg=10.0
+            ),
+            DiskObservation(regime="mm", source="reasons", inclination_deg=70.0, inclination_err_lo_deg=2.0),
+        ],
+    )
+    disk = star.disks[0]
+    update_disk_orientation(disk, catalog_priority=[])
+    # inclination from mm; the mm row has no position angle, so that comes from scattered light
+    assert (disk.inclination_deg, disk.inclination_err_lo_deg) == (70.0, 2.0)
+    assert disk.position_angle_deg == 10.0
+
+
+def test_disk_orientation_carries_limit_flags_and_clears(session) -> None:
+    star = make_disk_with_observations(
+        session,
+        [DiskObservation(regime="mm", source="a", inclination_deg=60.0, inclination_is_lower_limit=True)],
+    )
+    disk = star.disks[0]
+    update_disk_orientation(disk, catalog_priority=[])
+    assert disk.inclination_deg == 60.0 and disk.inclination_is_lower_limit
+    disk.observations.clear()
+    update_disk_orientation(disk, catalog_priority=[])
+    assert disk.inclination_deg is None and not disk.inclination_is_lower_limit
+
+
+def test_disk_orientation_uses_source_priority_within_regime(session) -> None:
+    star = make_disk_with_observations(
+        session,
+        [
+            DiskObservation(regime="mm", source="sons", inclination_deg=50.0),
+            DiskObservation(regime="mm", source="reasons", inclination_deg=55.0),
+        ],
+    )
+    update_disk_orientation(star.disks[0], catalog_priority=["reasons", "sons"])
+    assert star.disks[0].inclination_deg == 55.0
