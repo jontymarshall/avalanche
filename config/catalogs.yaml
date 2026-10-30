@@ -5,6 +5,8 @@
 #   kind: measurement  -> stored in `measurements` (long format)
 #   transform          -> named conversion applied to the raw values first (see ingest)
 #   require_positive   -> drop the point if flux or error is <= 0
+#   epoch              -> approximate epoch (decimal year) of the catalog's positions: the search position is
+#                         moved there with the star's Gaia proper motion, so fast movers still match
 #   limit_column       -> flag column; '<' marks the value as an upper limit (stored with is_upper_limit)
 #
 # Photometry definitions (columns, wavelengths, zero points, units) for Gaia DR3, Tycho-2, ASAS, 2MASS, Chen 2014
@@ -54,6 +56,7 @@ catalogs:
     vizier_id: I/311/hip2
     id_column: HIP
     bibcode: 2007A&A...474..653V
+    epoch: 1991.25
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -104,6 +107,7 @@ catalogs:
     name: 2MASS PSC
     vizier_id: II/246/out
     bibcode: 2006AJ....131.1163S
+    epoch: 1999.5
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -115,6 +119,7 @@ catalogs:
     name: AllWISE
     vizier_id: II/328/allwise
     bibcode: 2014yCat.2328....0C
+    epoch: 2010.5
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -127,6 +132,7 @@ catalogs:
     name: AKARI IRC PSC
     vizier_id: II/297/irc
     bibcode: 2010A&A...514A...1I
+    epoch: 2006.5
     match_radius_arcsec: 3.0
     verified: true
     # Fluxes are in Jy. pysed.py keeps a band only if both its flux and error are > 0.
@@ -138,6 +144,7 @@ catalogs:
     name: IRAS PSC
     vizier_id: II/125/main
     bibcode: 1988iras....1.....B
+    epoch: 1983.5
     match_radius_arcsec: 30.0
     verified: true
     columns:
@@ -152,6 +159,7 @@ catalogs:
     name: Herschel PACS Point Source Catalogue, 70 um
     vizier_id: VIII/106/hppsc070
     bibcode: 2017arXiv170505693M
+    epoch: 2011.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -161,6 +169,7 @@ catalogs:
     name: Herschel PACS Point Source Catalogue, 100 um
     vizier_id: VIII/106/hppsc100
     bibcode: 2017arXiv170505693M
+    epoch: 2011.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -170,6 +179,7 @@ catalogs:
     name: Herschel PACS Point Source Catalogue, 160 um
     vizier_id: VIII/106/hppsc160
     bibcode: 2017arXiv170505693M
+    epoch: 2011.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -181,6 +191,7 @@ catalogs:
     name: Spitzer IRS/MIPS debris disk survey (Chen 2014)
     vizier_id: J/ApJS/211/25/catalog
     bibcode: 2014ApJS..211...25C
+    epoch: 2006.0
     match_radius_arcsec: 3.0
     verified: true
     columns:

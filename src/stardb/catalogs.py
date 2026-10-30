@@ -81,8 +81,9 @@ class Catalog(BaseModel):
     tap_table: str | None = None
     # Extra ADQL select expressions, e.g. "1.0857362/phot_g_mean_flux_over_error AS e_phot_g_mag"
     tap_select: list[str] = []
-    # Epoch (decimal year) of the catalog positions. Candidates are moved back to J2000 with their own proper
-    # motion before being compared with the star's J2000 position, so fast movers still match.
+    # Approximate epoch (decimal year) of the catalog positions; none means J2000. VizieR catalogs: the
+    # search position is moved to this epoch with the star's proper motion. TAP catalogs: each candidate is
+    # moved back to J2000 with its own proper motion before matching. Either way fast movers still match.
     epoch: float | None = None
 
     @model_validator(mode="after")

@@ -37,7 +37,7 @@ src/stardb/models.py        SQLAlchemy schema (stars, aliases, catalog_fetches, 
 src/stardb/db.py            engine/session factory, init_db()
 src/stardb/catalogs.py      load and validate catalogs.yaml
 src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py
-src/stardb/services.py      get_or_fetch_star(), query_stars(), refresh_star()
+src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry() (query_stars: with the API)
 src/stardb/api.py           FastAPI: /star/{name}, /stars?filters, /jobs/{id}
 src/stardb/dashboard/       Dash app: single-star page, group page
 tests/                      pytest; recorded/fixture API responses, no live network
@@ -45,6 +45,9 @@ tests/                      pytest; recorded/fixture API responses, no live netw
 
 ## Data model rules
 - Canonical identity: SIMBAD `oid` (unique) + `main_id`. Every queried name is stored in `aliases`.
+- Fetching a star (`services.py`): Gaia DR3 first (it gives the proper motion), then the other verified catalogs, each
+  searched at its `epoch` (the star's J2000 position moved by its proper motion) so fast movers still match.
+  `adopt_astrometry` then sets the adopted parallax, distance (1000/parallax, asymmetric errors) and proper motions.
 - `stars` holds **adopted** values. Raw per-catalog values stay in `measurements`.
   - Parallax: Gaia DR3, else Hipparcos (`parallax_source`). `distance_pc` is implied by the adopted parallax.
   - Proper motions come from Gaia DR3.

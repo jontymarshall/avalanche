@@ -12,6 +12,7 @@ from stardb.ingest.vizier import (
     match_at_j2000,
     missing_columns,
     photometry_point,
+    position_at_epoch,
     tycho2_to_johnson,
 )
 from stardb.models import CatalogFetch, Measurement, Photometry, Star
@@ -290,3 +291,25 @@ def test_source_id_is_stored_from_id_column(session) -> None:
     star = make_star(session)
     fetch = fetch_catalog(session, star, cat, query=lambda *_: result(_r=[1.0], Plx=[20.0], HIP=[7978]))
     assert fetch.source_id == "7978"
+
+
+def test_position_at_epoch_follows_proper_motion() -> None:
+    star = Star(simbad_oid=1, main_id="X", ra_deg=10.0, dec_deg=0.0, pm_ra_masyr=1000.0, pm_dec_masyr=-500.0)
+    ra, dec = position_at_epoch(star, 1990.0)  # ten years before J2000: 10" west, 5" north
+    assert ra == pytest.approx(10.0 - 10 / 3600) and dec == pytest.approx(5 / 3600)
+    assert position_at_epoch(star, None) == (10.0, 0.0)
+    assert position_at_epoch(Star(simbad_oid=2, main_id="Y", ra_deg=1.0, dec_deg=2.0), 1990.0) == (1.0, 2.0)
+
+
+def test_vizier_search_is_centred_at_the_catalog_epoch(session) -> None:
+    star = Star(simbad_oid=1, main_id="HD 1", ra_deg=10.0, dec_deg=0.0, pm_ra_masyr=0.0, pm_dec_masyr=2000.0)
+    session.add(star)
+    session.flush()
+    seen = []
+
+    def query(cat, ra, dec):
+        seen.append((ra, dec))
+
+    old_catalog = twomass_like().model_copy(update={"epoch": 1990.0})
+    fetch_catalog(session, star, old_catalog, query=query)
+    assert seen[0][1] == pytest.approx(-20 / 3600)  # moving north at 2"/yr, so it was 20" south in 1990

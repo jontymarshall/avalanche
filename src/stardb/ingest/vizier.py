@@ -353,6 +353,19 @@ def store_catalog_result(session: Session, star: Star, catalog: Catalog, table: 
     return fetch
 
 
+def position_at_epoch(star: Star, epoch: float | None) -> tuple[float, float]:
+    """The star's (ra, dec) in degrees moved from J2000 to `epoch` with its adopted proper motion.
+
+    Without a proper motion or an epoch the J2000 position is returned. `pm_ra_masyr` includes cos(dec).
+    """
+    if epoch is None or star.pm_ra_masyr is None or star.pm_dec_masyr is None:
+        return star.ra_deg, star.dec_deg
+    years = epoch - J2000
+    ra = star.ra_deg + star.pm_ra_masyr * years / 3.6e6 / math.cos(math.radians(star.dec_deg))
+    dec = star.dec_deg + star.pm_dec_masyr * years / 3.6e6
+    return ra, dec
+
+
 def fetch_catalog(
     session: Session,
     star: Star,
@@ -367,13 +380,13 @@ def fetch_catalog(
     `query` replaces the network call; tests use it to run offline. Caller commits.
     """
     try:
+        # TAP catalogs match by moving each candidate to J2000, so they are searched at J2000
+        if catalog.service == "tap":
+            ra, dec = star.ra_deg, star.dec_deg
+        else:
+            ra, dec = position_at_epoch(star, catalog.epoch)
         table = _query_with_retries(
-            query or _run_cone_query,
-            catalog,
-            star.ra_deg,
-            star.dec_deg,
-            attempts=attempts,
-            backoff=backoff_seconds,
+            query or _run_cone_query, catalog, ra, dec, attempts=attempts, backoff=backoff_seconds
         )
     except VizierError as error:
         old = session.scalars(
