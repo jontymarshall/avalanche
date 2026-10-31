@@ -85,3 +85,15 @@ def test_every_curated_paper_csv_is_valid() -> None:
     for path in CURATED_DIR.glob("*.csv"):
         rows, problems = read_paper_csv(path)
         assert rows and not problems, (path.name, problems)
+
+
+def test_reasons_table_gives_q1_eri_its_resolved_belt(session) -> None:
+    from stardb.models import DiskObservation
+
+    star = make_star(session, names=("HD 10647", "q01 Eri"))
+    star.main_id = "* q01 Eri"
+    applied = apply_stored_sources(session, star)
+    assert "2025A&A...693A.151M" in applied
+    belt = session.scalars(select(DiskObservation).where(DiskObservation.source == "reasons")).one()
+    assert (belt.regime, belt.radius_au, belt.width_au) == ("mm", 100.0, 70.0)
+    assert not belt.radius_is_upper_limit

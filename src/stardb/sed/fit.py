@@ -52,12 +52,18 @@ class SedReport:
 # --- inputs ---
 
 
+# bands that hold only the star's own flux at a wavelength where the belt is measured separately
+STAR_ONLY_BAND_PREFIXES = ("ALMA.star",)
+
+
 def photometer_for(star: Star) -> Photometer:
     """The star's photometry as arrays: positive fluxes only.
 
     Points of low-resolution catalogs (IRAS) are dropped where another catalog covers the band. A magnitude
     with no error is left out: catalogs leave the error empty for saturated sources and
     limits (e.g. AllWISE W1/W2 of a bright star), and such fluxes can be wrong by large factors.
+    Star-only fluxes (the ALMA stellar point source of REASONS) are left out: the belt flux is a separate
+    component, and as a total flux the star's would pin the model to almost nothing at that wavelength.
     """
     rows = [
         p
@@ -65,6 +71,7 @@ def photometer_for(star: Star) -> Photometer:
         if p.flux_jy is not None
         and p.flux_jy > 0
         and not (p.magnitude is not None and p.magnitude_err is None)
+        and not p.band.startswith(STAR_ONLY_BAND_PREFIXES)
     ]
     others = [p.wavelength_um for p in rows if p.catalog not in LOW_RESOLUTION_CATALOGS]
     rows = [

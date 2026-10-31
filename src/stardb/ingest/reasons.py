@@ -23,6 +23,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from stardb.catalogs import DEFAULT_CATALOGS_PATH
 from stardb.db import refresh_star_orientation
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, StarNotFoundError, resolve_name
@@ -44,12 +45,33 @@ UNITS = {
     "Age": "Myr",
 }
 
+DEFAULT_REASONS_PATH = DEFAULT_CATALOGS_PATH.parent / "reasons_table.csv"
+
+# The columns this module stores, with their limit flags and 1-sigma errors. The CSV holds only these, so
+# the survey values live in the repository; the pickle (outside it) is needed just to regenerate the CSV.
+_BASE_COLUMNS = ["Fstar", "Fbelt", "R", "width", "h", "inc", "PA", "d", "Age"]
+STORED_COLUMNS = [
+    "Target",
+    "wavelength",
+    *[name for base in _BASE_COLUMNS for name in (base, f"{base}_lims", f"{base}_1sigdwn", f"{base}_1sigup")],
+]
+
 Resolver = Callable[[str], SimbadStar]
 
 
 def read_reasons(path: str | Path) -> pd.DataFrame:
     """Load the pickled DataFrame. Only open files you trust: unpickling can run code."""
     return pd.read_pickle(path)
+
+
+def write_reasons_csv(frame: pd.DataFrame, path: Path = DEFAULT_REASONS_PATH) -> None:
+    """Save the columns this module stores (those present in `frame`) to a CSV that is committed."""
+    frame[[c for c in STORED_COLUMNS if c in frame.columns]].to_csv(path, index=False)
+
+
+def read_reasons_csv(path: Path = DEFAULT_REASONS_PATH) -> pd.DataFrame:
+    """The committed REASONS table, in the same layout as the pickled DataFrame."""
+    return pd.read_csv(path)
 
 
 def simbad_name(target: str) -> str:

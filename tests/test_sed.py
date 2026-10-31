@@ -423,3 +423,10 @@ def test_best_log_omega_recovers_the_amplitude() -> None:
     wave = np.array([70.0, 160.0, 850.0])
     flux = modified_blackbody_jy(wave, 40.0, -12.0, 100.0, 1.0)
     assert disk_module.best_log_omega(wave, flux, 0.1 * flux, 40.0, 100.0, 1.0) == pytest.approx(-12.0)
+
+
+def test_star_only_alma_point_is_not_a_total_flux() -> None:
+    star = Star(simbad_oid=1, main_id="HD 1", ra_deg=0.0, dec_deg=0.0)
+    for band, flux in [("ALMA.1.26mm", 5e-3), ("ALMA.star.1.26mm", 4e-5)]:
+        star.photometry.append(Photometry(band=band, wavelength_um=1260.0, flux_jy=flux, catalog="reasons"))
+    assert photometer_for(star).flux_jy.tolist() == [5e-3]

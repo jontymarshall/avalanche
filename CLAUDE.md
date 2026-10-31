@@ -114,6 +114,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
 - The fit reads only the database. `get_or_fetch_star` / `refresh_star` fill it from the catalogs and then apply
   the curated files (`config/papers/*.csv`, SONS tables) via `ingest/stored_sources.py`, so no separate load is needed.
   A new paper CSV is picked up on the next refresh of each star it mentions.
+  REASONS is stored in `config/reasons_table.csv` (written from the survey pickle by `scripts/export_reasons.py`);
+  its star-only ALMA flux (`ALMA.star`) is kept in the database but not fitted.
 - Not done: MIST isochrones, colour corrections, robust handling of cirrus-contaminated IRAS 100 micron points.
 
 ## Conventions

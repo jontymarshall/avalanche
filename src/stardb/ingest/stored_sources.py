@@ -5,6 +5,7 @@ everything the SED fit needs is in the database after one call and the fit never
 
     config/papers/<bibcode>.csv     standard paper CSVs (see `stardb.ingest.papers`)
     config/sons_*.csv               SONS survey tables 2-4 (see `stardb.ingest.sons`)
+    config/reasons_table.csv        REASONS (ALMA) survey table (see `stardb.ingest.reasons`)
 
 No network is used. A star is matched by any of its stored names.
 """
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from stardb.ingest import papers, sons
+from stardb.ingest import papers, reasons, sons
 from stardb.models import Star, normalize_name
 
 logger = logging.getLogger(__name__)
@@ -68,9 +69,22 @@ def apply_sons_tables(
     return bool(photometry or geometry)
 
 
+def apply_reasons_table(session: Session, star: Star, path: Path = reasons.DEFAULT_REASONS_PATH) -> bool:
+    """Store the star's REASONS fluxes, geometry, distance and age from the survey table; True if found."""
+    names = star_names(star)
+    frame = reasons.read_reasons_csv(path)
+    for _, row in frame.iterrows():
+        if normalize_name(reasons.simbad_name(str(row["Target"]))) in names:
+            reasons.store_reasons_row(session, star, row)
+            return True
+    return False
+
+
 def apply_stored_sources(session: Session, star: Star) -> list[str]:
     """Apply every stored source that mentions `star`; return their bibcodes. Caller commits."""
     applied = apply_paper_csvs(session, star)
     if sons.SONS_BIBCODE not in applied and apply_sons_tables(session, star):
         applied.append(sons.SONS_BIBCODE)
+    if apply_reasons_table(session, star):
+        applied.append(reasons.REASONS_BIBCODE)
     return applied
