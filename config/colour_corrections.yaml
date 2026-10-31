@@ -4,10 +4,19 @@
 #     apply: divide    true flux = catalog flux / factor    (WISE, AKARI, IRAC, MIPS, IRAS, PACS)
 #     apply: multiply  true flux = catalog flux x factor    (SPIRE, K_ColP for a point source)
 # `power_law` factors are for F_nu ~ nu^index, `blackbody` factors for a Planck spectrum of the given temperature.
-# `already_corrected_in` lists catalogs whose published fluxes already include the correction.
+# Whether a flux still needs the correction depends on where it came from (`sources` below): by default fluxes
+# from papers are assumed to be colour corrected and fluxes from catalogs are not; `overrides` lists exceptions.
 # Read by stardb.sed.colour. The numbers were taken from the tables named under `source`; the AKARI, IRAS, IRAC,
 # MIPS and SPIRE rows were parsed from the downloaded pages and the WISE rows read from the table image. Only
 # bands named here are corrected; fluxes taken from papers are used as published and never corrected.
+
+sources:
+  papers: corrected        # fluxes taken from papers (the standard paper CSVs, REASONS, SONS) are used as published
+  catalogs: uncorrected    # fluxes from catalogs (VizieR, TAP) get the correction
+  paper_key_prefix: paper_ # a source key starting with this is a paper
+  paper_keys: [reasons, sons]
+  overrides:               # source key -> corrected | uncorrected
+    spitzer_chen2014: corrected  # Chen+2014 published colour-corrected MIPS fluxes
 
 instruments:
   wise:
@@ -63,8 +72,6 @@ instruments:
     source: Spitzer MIPS Instrument Handbook, Tables 4.16 (black body) and 4.17 (power law)
     url: https://irsa.ipac.caltech.edu/data/SPITZER/docs/mips/mipsinstrumenthandbook/51/
     apply: divide
-    # Chen+2014 (VizieR J/ApJS/211/25) published colour-corrected MIPS fluxes: not corrected again
-    already_corrected_in: [spitzer_chen2014]
     power_law:
       index: [-3, -2, -1, 0, 1, 2, 3]
       values:

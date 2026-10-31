@@ -6,8 +6,9 @@ density at the band's reference wavelength that differs by a few to tens of perc
 sources in short bands.
 
 The tables are in `config/colour_corrections.yaml`, with their sources and how each is applied (divide or
-multiply). This module turns them into one number per band: `correction_for_band` returns the factor to DIVIDE
-a catalog flux by. The factor depends on the source's own spectrum, so it is applied after a first fit:
+multiply). Fluxes taken from papers are assumed to be colour corrected already and catalog fluxes are not;
+the YAML lists exceptions. This module turns them into one number per band: `correction_for_band` returns
+the factor to DIVIDE a flux by. The factor depends on the source's own spectrum, so it is applied after a first fit:
 `local_index` reads the slope of the fitted model at the band, and `stardb.sed.fit` fits again with the
 corrected fluxes.
 
@@ -43,13 +44,33 @@ class Instrument:
     temperature_k: np.ndarray | None = None  # ascending
     blackbody: dict[str, np.ndarray] = field(default_factory=dict)  # NaN where the table has no entry
     reference_um: dict[str, float] = field(default_factory=dict)
-    already_corrected_in: tuple[str, ...] = ()  # catalogs whose fluxes already include the correction
+
+
+@dataclass(frozen=True)
+class SourceRules:
+    """Which sources of photometry are assumed to be colour corrected already."""
+
+    papers_corrected: bool = True
+    catalogs_corrected: bool = False
+    paper_key_prefix: str = "paper_"
+    paper_keys: tuple[str, ...] = ()
+    overrides: dict[str, bool] = field(default_factory=dict)  # source key -> already corrected
+
+    def already_corrected(self, source: str | None) -> bool:
+        """True if the fluxes filed under `source` (a catalog or paper key) include the correction."""
+        if source in self.overrides:
+            return self.overrides[source]
+        is_paper = source is not None and (
+            source.startswith(self.paper_key_prefix) or source in self.paper_keys
+        )
+        return self.papers_corrected if is_paper else self.catalogs_corrected
 
 
 @dataclass(frozen=True)
 class ColourTables:
     instruments: dict[str, Instrument]
     instrument_of_band: dict[str, str]
+    sources: SourceRules = field(default_factory=SourceRules)
 
 
 def _array(values: list[float | None], order: np.ndarray) -> np.ndarray:
@@ -59,15 +80,20 @@ def _array(values: list[float | None], order: np.ndarray) -> np.ndarray:
 @cache
 def load_tables(path: Path = DEFAULT_COLOUR_PATH) -> ColourTables:
     """Read the correction tables (cached)."""
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))["instruments"]
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw = document["instruments"]
+    rules = document.get("sources", {})
+    sources = SourceRules(
+        papers_corrected=rules.get("papers", "corrected") == "corrected",
+        catalogs_corrected=rules.get("catalogs", "uncorrected") == "corrected",
+        paper_key_prefix=rules.get("paper_key_prefix", "paper_"),
+        paper_keys=tuple(rules.get("paper_keys", [])),
+        overrides={key: value == "corrected" for key, value in rules.get("overrides", {}).items()},
+    )
     instruments: dict[str, Instrument] = {}
     owner: dict[str, str] = {}
     for key, entry in raw.items():
-        kwargs: dict[str, object] = {
-            "apply": entry["apply"],
-            "reference_um": entry.get("reference_um", {}),
-            "already_corrected_in": tuple(entry.get("already_corrected_in", [])),
-        }
+        kwargs: dict[str, object] = {"apply": entry["apply"], "reference_um": entry.get("reference_um", {})}
         bands: list[str] = []
         if "power_law" in entry:
             order = np.argsort(entry["power_law"]["index"])
@@ -81,7 +107,7 @@ def load_tables(path: Path = DEFAULT_COLOUR_PATH) -> ColourTables:
             bands += list(entry["blackbody"]["values"])
         instruments[key] = Instrument(**kwargs)  # type: ignore[arg-type]
         owner.update({band: key for band in bands})
-    return ColourTables(instruments, owner)
+    return ColourTables(instruments, owner, sources)
 
 
 # photometry band names that have a table; the fit only looks at these
@@ -117,14 +143,15 @@ def correction_for_band(
 ) -> float:
     """The factor to divide a catalog flux of `band` by, for a source with spectral slope `index`.
 
-    Returns 1.0 for a band without a table, and for a `catalog` whose fluxes are already corrected.
+    Returns 1.0 for a band without a table, and for a `catalog` (the source key of the flux) whose fluxes are
+    assumed to be corrected already: papers by default, catalogs not (see `SourceRules`).
     """
     tables = tables or load_tables()
     key = tables.instrument_of_band.get(band)
     if key is None:
         return 1.0
     instrument = tables.instruments[key]
-    if catalog in instrument.already_corrected_in:
+    if tables.sources.already_corrected(catalog):
         return 1.0
     value = None
     if band in instrument.blackbody:

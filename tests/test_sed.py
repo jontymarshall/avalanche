@@ -534,11 +534,18 @@ def test_every_instrument_has_a_table_and_the_right_direction() -> None:
     )
 
 
-def test_catalog_that_already_corrected_its_fluxes_is_left_alone() -> None:
-    from stardb.sed.colour import correction_for_band
+def test_papers_are_assumed_corrected_and_catalogs_not() -> None:
+    from stardb.sed.colour import correction_for_band, load_tables
 
+    rules = load_tables().sources
+    assert rules.already_corrected("paper_2018MNRAS.475.3046S") and rules.already_corrected("reasons")
+    assert rules.already_corrected("sons")
+    assert not rules.already_corrected("herschel_pacs70") and not rules.already_corrected(None)
+    assert rules.already_corrected("spitzer_chen2014")  # override: Chen+2014 published corrected MIPS fluxes
+    # the same band: a catalog flux is corrected, a paper flux (even with a catalog band name) is not
+    assert correction_for_band("PACS.70", 0.0, catalog="herschel_pacs70") != 1.0
+    assert correction_for_band("PACS.70", 0.0, catalog="paper_2018MNRAS.475.3046S") == 1.0
     assert correction_for_band("Spitzer.MIPS70", 2.0, catalog="spitzer_chen2014") == 1.0
-    assert correction_for_band("Spitzer.MIPS70", 2.0, catalog="some_other_catalog") == pytest.approx(1.001)
 
 
 def test_paper_photometry_names_are_not_corrected() -> None:
