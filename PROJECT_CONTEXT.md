@@ -90,3 +90,16 @@ project/
 
 ## Next Steps
 Milestone 1 (schema and DB layer), then milestone 2 (SIMBAD resolver).
+
+## Before finalizing (reminder, added 2026-10-31)
+Live-test the three external services on the machine and network the project will actually run on, using the real
+default servers (unset the mirror overrides first):
+
+- [ ] **SIMBAD**: `uv run python -c "from stardb.ingest.simbad import resolve_name; print(resolve_name('HD 10647'))"`
+  with `STARDB_SIMBAD_SERVER` unset (default CDS Strasbourg). Also try `tau Cet` and a name that does not exist.
+- [ ] **VizieR**: `uv run python scripts/verify_catalogs.py` with the mirror variables unset, then
+  `get_or_fetch_star(session, "tau Cet")`. Check Pan-STARRS1 and GLIMPSE (never reached so far; `verified: false`),
+  and that no catalog reports status "error".
+- [ ] **ADS**: set `ADS_API_TOKEN`, then run `get_data_from_pdf(session, ["HD 10647"], "2017MNRAS.470.3606H")`
+  without `pdf_path` (the download step has only been tested with stand-ins).
+- [ ] Re-check the TD-1 flux unit (`cW/m2/nm`, copied from pysed.py) against a bright star.
