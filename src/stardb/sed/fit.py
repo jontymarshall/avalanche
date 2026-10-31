@@ -93,7 +93,7 @@ def photometer_for(star: Star, model_flux_at: Callable[[np.ndarray], np.ndarray]
         [
             1.0
             if model_flux_at is None
-            else correction_for_band(p.band, local_index(p.wavelength_um, model_flux_at))
+            else correction_for_band(p.band, local_index(p.wavelength_um, model_flux_at), catalog=p.catalog)
             for p in rows
         ],
         dtype=float,

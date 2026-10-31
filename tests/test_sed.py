@@ -534,6 +534,13 @@ def test_every_instrument_has_a_table_and_the_right_direction() -> None:
     )
 
 
+def test_catalog_that_already_corrected_its_fluxes_is_left_alone() -> None:
+    from stardb.sed.colour import correction_for_band
+
+    assert correction_for_band("Spitzer.MIPS70", 2.0, catalog="spitzer_chen2014") == 1.0
+    assert correction_for_band("Spitzer.MIPS70", 2.0, catalog="some_other_catalog") == pytest.approx(1.001)
+
+
 def test_paper_photometry_names_are_not_corrected() -> None:
     from stardb.sed.colour import CORRECTED_BANDS
 

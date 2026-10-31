@@ -120,7 +120,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   to divide or multiply): WISE, AKARI, Spitzer IRAC and MIPS, IRAS, Herschel PACS and SPIRE catalog bands. The factor
   comes from the slope of a first-pass fit at the band (black-body tables where the slope is inside their range, else
   power-law tables); `fit_star_sed` fits once, corrects, fits again. Fluxes loaded from papers are used as published.
-  Unchecked: whether the Chen+2014 Spitzer MIPS fluxes are already colour-corrected, and PACS/SPIRE catalog values.
+  PACS/SPIRE catalog fluxes are uncorrected (confirmed); Chen+2014 MIPS fluxes are already corrected, so catalogs listed
+  under `already_corrected_in` in the YAML are skipped.
 - **Second component**: every disk fit may add a warmer blackbody (`sed_fits` row with component `warm`), kept only if
   the BIC improves by 10 and it is at least 1.3x the cold temperature. In the fixed-radius fits it mostly absorbs warm
   small-grain emission that a blackbody at the belt radius cannot reach, so it is not evidence of an inner belt.

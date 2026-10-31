@@ -43,6 +43,7 @@ class Instrument:
     temperature_k: np.ndarray | None = None  # ascending
     blackbody: dict[str, np.ndarray] = field(default_factory=dict)  # NaN where the table has no entry
     reference_um: dict[str, float] = field(default_factory=dict)
+    already_corrected_in: tuple[str, ...] = ()  # catalogs whose fluxes already include the correction
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,11 @@ def load_tables(path: Path = DEFAULT_COLOUR_PATH) -> ColourTables:
     instruments: dict[str, Instrument] = {}
     owner: dict[str, str] = {}
     for key, entry in raw.items():
-        kwargs: dict[str, object] = {"apply": entry["apply"], "reference_um": entry.get("reference_um", {})}
+        kwargs: dict[str, object] = {
+            "apply": entry["apply"],
+            "reference_um": entry.get("reference_um", {}),
+            "already_corrected_in": tuple(entry.get("already_corrected_in", [])),
+        }
         bands: list[str] = []
         if "power_law" in entry:
             order = np.argsort(entry["power_law"]["index"])
@@ -107,16 +112,20 @@ def _blackbody_value(instrument: Instrument, band: str, index: float) -> tuple[f
     return float(np.interp(index, slope, values[known])), inside  # slope rises with temperature
 
 
-def correction_for_band(band: str, index: float, tables: ColourTables | None = None) -> float:
+def correction_for_band(
+    band: str, index: float, tables: ColourTables | None = None, catalog: str | None = None
+) -> float:
     """The factor to divide a catalog flux of `band` by, for a source with spectral slope `index`.
 
-    Returns 1.0 for a band without a table.
+    Returns 1.0 for a band without a table, and for a `catalog` whose fluxes are already corrected.
     """
     tables = tables or load_tables()
     key = tables.instrument_of_band.get(band)
     if key is None:
         return 1.0
     instrument = tables.instruments[key]
+    if catalog in instrument.already_corrected_in:
+        return 1.0
     value = None
     if band in instrument.blackbody:
         value, inside = _blackbody_value(instrument, band, index)
