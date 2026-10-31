@@ -8,6 +8,7 @@ parameters come only from this code (see CLAUDE.md).
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from stardb.models import Disk, Measurement, SedFit, Star
 from stardb.models import StellarFit as StellarFitRow
+from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, local_index
 from stardb.sed.disk import KINDS, DiskFit, DiskInputs, fit_disk
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.sed.stellar import (
@@ -56,8 +58,12 @@ class SedReport:
 STAR_ONLY_BAND_PREFIXES = ("ALMA.star",)
 
 
-def photometer_for(star: Star) -> Photometer:
+def photometer_for(star: Star, model_flux_at: Callable[[np.ndarray], np.ndarray] | None = None) -> Photometer:
     """The star's photometry as arrays: positive fluxes only.
+
+    With `model_flux_at` (the fitted star + disk spectrum, wavelength in micron -> Jy), WISE and AKARI fluxes
+    are colour-corrected for that spectrum's slope at each band (`stardb.sed.colour`); other bands are
+    unchanged.
 
     Points of low-resolution catalogs (IRAS) are dropped where another catalog covers the band. A magnitude
     with no error is left out: catalogs leave the error empty for saturated sources and
@@ -83,10 +89,20 @@ def photometer_for(star: Star) -> Photometer:
             for w in others
         )
     ]
+    factors = np.array(
+        [
+            1.0
+            if model_flux_at is None
+            else correction_for_band(p.band, local_index(p.wavelength_um, model_flux_at))
+            for p in rows
+        ],
+        dtype=float,
+    )
     return Photometer(
         wave_um=np.array([p.wavelength_um for p in rows], dtype=float),
-        flux_jy=np.array([p.flux_jy for p in rows], dtype=float),
-        err_jy=np.array([p.flux_err_jy if p.flux_err_jy is not None else np.nan for p in rows], dtype=float),
+        flux_jy=np.array([p.flux_jy for p in rows], dtype=float) / factors,
+        err_jy=np.array([p.flux_err_jy if p.flux_err_jy is not None else np.nan for p in rows], dtype=float)
+        / factors,
         is_limit=np.array([bool(p.is_upper_limit) for p in rows], dtype=bool),
     )
 
@@ -164,8 +180,11 @@ def _stellar_row(session: Session, star: Star) -> StellarFitRow:
     return row
 
 
-def fit_stellar(session: Session, star: Star, grid: PhoenixGrid) -> StellarFit | None:
-    """Fit the star, store Teff / R / L / mass and a `stellar_fits` row. None if it cannot be fitted."""
+def fit_stellar(
+    session: Session, star: Star, grid: PhoenixGrid, phot: Photometer | None = None
+) -> StellarFit | None:
+    """Fit the star (to `phot`, default the star's photometry), store Teff / R / L / mass and a `stellar_fits`
+    row. None if it cannot be fitted."""
     row = _stellar_row(session, star)
     if star.distance_pc is None:
         row.status, row.message = (
@@ -178,7 +197,7 @@ def fit_stellar(session: Session, star: Star, grid: PhoenixGrid) -> StellarFit |
     err = max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None
     try:
         fit = fit_star(
-            photometer_for(star),
+            photometer_for(star) if phot is None else phot,
             star.distance_pc,
             grid,
             distance_err_pc=err,
@@ -249,16 +268,22 @@ def _write_sed_fit_disk(session: Session, star: Star, fit: DiskFit | None) -> No
     star.disks.append(disk)
 
 
-def fit_disks(session: Session, star: Star, fit: StellarFit) -> dict[str, DiskFit]:
-    """The three disk fits for a star with a stellar fit; stores the results."""
-    inputs = DiskInputs(
-        phot=photometer_for(star),
+def _disk_inputs(star: Star, fit: StellarFit, phot: Photometer | None) -> DiskInputs:
+    return DiskInputs(
+        phot=photometer_for(star) if phot is None else phot,
         star_flux_at=fit.flux_at,
         distance_pc=float(star.distance_pc),  # type: ignore[arg-type]
         distance_err_pc=max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None,
         luminosity_lsun=fit.luminosity_lsun.value,
         luminosity_samples=fit.luminosity_samples,
     )
+
+
+def fit_disks(
+    session: Session, star: Star, fit: StellarFit, phot: Photometer | None = None
+) -> dict[str, DiskFit]:
+    """The three disk fits for a star with a stellar fit; stores the results."""
+    inputs = _disk_inputs(star, fit, phot)
     radius = resolved_radius(star)
     fits: dict[str, DiskFit] = {}
     for kind in KINDS:
@@ -273,10 +298,38 @@ def fit_disks(session: Session, star: Star, fit: StellarFit) -> dict[str, DiskFi
     return fits
 
 
+def _model_flux_at(star_fit: StellarFit, disk_fit: DiskFit | None) -> Callable[[np.ndarray], np.ndarray]:
+    """The fitted star plus (when there is one) the free-fit disk, as a function of wavelength in micron."""
+
+    def flux_at(wave_um: np.ndarray) -> np.ndarray:
+        wave = np.asarray(wave_um, dtype=float)
+        total = np.asarray(star_fit.flux_at(wave), dtype=float)  # type: ignore[misc]
+        if disk_fit is not None and disk_fit.status == "ok" and len(disk_fit.model_wave_um):
+            total = total + np.interp(
+                np.log(wave), np.log(disk_fit.model_wave_um), disk_fit.model_flux_jy, left=0.0, right=0.0
+            )
+        return total
+
+    return flux_at
+
+
 def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = None) -> SedReport:
     """Fit the star and its disk, store everything, and report the outcome of each step. Caller commits."""
     report = SedReport(star=star.main_id)
-    stellar = fit_stellar(session, star, grid or load_grid())
+    grid = grid or load_grid()
+    phot = None  # the star's photometry as catalogs quote it
+    if any(p.band in CORRECTED_BANDS for p in star.photometry):
+        # WISE and AKARI fluxes need a colour correction that depends on the source spectrum: fit once
+        # without it, then correct each band for the slope of that fit and fit again.
+        first = fit_stellar(session, star, grid)
+        if first is not None:
+            try:
+                free = fit_disk(_disk_inputs(star, first, None), "free")
+            except Exception:  # noqa: BLE001 - fall back to the star's own spectrum
+                logger.exception("first-pass disk fit failed for %s", star.main_id)
+                free = None
+            phot = photometer_for(star, _model_flux_at(first, free))
+    stellar = fit_stellar(session, star, grid, phot)
     row = _stellar_row(session, star)
     report.stellar_status, report.stellar_message = row.status, row.message or ""
     report.mass_source = star.mstar_source if stellar else None
@@ -284,7 +337,7 @@ def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = Non
         for disk in [d for d in star.disks if d.method == "sed_fit"]:
             star.disks.remove(disk)
         return report
-    report.disk_status = {kind: fit.status for kind, fit in fit_disks(session, star, stellar).items()}
+    report.disk_status = {kind: fit.status for kind, fit in fit_disks(session, star, stellar, phot).items()}
     return report
 
 

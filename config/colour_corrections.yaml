@@ -1,0 +1,25 @@
+# Colour corrections for mid-infrared catalog photometry. A catalog flux is quoted for a reference spectrum;
+# for a source with another spectrum the flux density at the band's reference wavelength is
+#     true flux = quoted flux / correction
+# (WISE: f_c, Wright et al. 2010; AKARI: K, IRC Data User Manual v2.2 section 4.8, where quoted = K x actual).
+# Read by stardb.sed.colour. Numbers transcribed from the tables named under `source`; the AKARI rows were
+# parsed from the PDF text, the WISE rows read from the table image.
+
+wise:
+  source: WISE Explanatory Supplement section 4.4h, Table 2 (power laws F_nu ~ nu^index; unity for nu^-2)
+  url: https://irsa.ipac.caltech.edu/data/WISE/docs/release/All-Sky/expsup/sec4_4h.html
+  power_law_index: [3, 2, 1, 0, -1, -2, -3, -4]
+  bands:
+    W1: [1.0283, 1.0084, 0.9961, 0.9907, 0.9921, 1.0, 1.0142, 1.0347]
+    W2: [1.0206, 1.0066, 0.9976, 0.9935, 0.9943, 1.0, 1.0107, 1.0265]
+    W3: [1.1344, 1.0088, 0.9393, 0.9169, 0.9373, 1.0, 1.1081, 1.2687]
+    W4: [1.0142, 1.0013, 0.9934, 0.9905, 0.9926, 1.0, 1.013, 1.0319]
+
+akari:
+  source: AKARI IRC Data User Manual v2.2, Table 4.8.12 (MIR channels, black body, alpha = 0)
+  url: https://data.darts.isas.jaxa.jp/pub/akari/AKARI_Documents/AKARI-IRC/DataUserManual/IRC_DUM_v2.2_20160706.pdf
+  reference_wavelength_um: {S9W: 9.0, L18W: 18.0}
+  temperature_k: [40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000, 10000, 20000, 30000, 40000, 50000, 60000]
+  bands:
+    S9W: [null, 373.308, 31.533, 9.722, 5.209, 3.493, 2.629, 2.124, 1.803, 1.585, 1.43, 1.318, 1.233, 1.168, 1.118, 1.078, 1.047, 1.022, 1.002, 0.986, 0.974, 0.964, 0.939, 0.938, 0.946, 0.958, 0.972, 0.998, 1.021, 1.04, 1.057, 1.07, 1.113, 1.136, 1.149, 1.158, 1.165, 1.169, 1.173, 1.176, 1.18, 1.184, 1.186, 1.188, 1.189, 1.196, 1.198, 1.199, 1.199, 1.2]
+    L18W: [14.825, 5.661, 3.178, 2.198, 1.72, 1.454, 1.292, 1.187, 1.116, 1.066, 1.031, 1.005, 0.986, 0.972, 0.961, 0.953, 0.947, 0.942, 0.939, 0.937, 0.935, 0.934, 0.933, 0.936, 0.94, 0.944, 0.947, 0.954, 0.959, 0.963, 0.966, 0.969, 0.977, 0.981, 0.984, 0.985, 0.987, 0.987, 0.988, 0.989, 0.99, 0.99, 0.991, 0.991, 0.991, 0.993, 0.993, 0.993, 0.994, 0.994]

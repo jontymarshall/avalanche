@@ -430,3 +430,53 @@ def test_star_only_alma_point_is_not_a_total_flux() -> None:
     for band, flux in [("ALMA.1.26mm", 5e-3), ("ALMA.star.1.26mm", 4e-5)]:
         star.photometry.append(Photometry(band=band, wavelength_um=1260.0, flux_jy=flux, catalog="reasons"))
     assert photometer_for(star).flux_jy.tolist() == [5e-3]
+
+
+# --- colour corrections ---
+
+
+def test_wise_correction_is_unity_for_the_reference_spectrum_and_follows_the_table() -> None:
+    from stardb.sed.colour import correction_for_band
+
+    assert correction_for_band("WISE.W3", -2.0) == pytest.approx(1.0)
+    assert correction_for_band("WISE.W3", 0.0) == pytest.approx(0.9169)
+    assert correction_for_band("WISE.W1", 2.0) == pytest.approx(1.0084)
+    assert correction_for_band("WISE.W3", 10.0) == pytest.approx(1.1344)  # beyond the table: clamped
+    assert correction_for_band("2MASS.Ks", 1.0) == 1.0
+
+
+def test_akari_correction_follows_the_blackbody_table() -> None:
+    from stardb.sed.colour import blackbody_index, correction_for_band
+
+    # a 100 K black body is read from the table, a hot one tends to the Rayleigh-Jeans value
+    slope_100k = float(blackbody_index(18.0, np.array([100.0]))[0])
+    assert correction_for_band("AKARI.L18W", slope_100k) == pytest.approx(1.292, abs=1e-3)
+    assert correction_for_band("AKARI.S9W", 2.0) == pytest.approx(1.200, abs=0.01)
+
+
+def test_blackbody_index_limits() -> None:
+    from stardb.sed.colour import blackbody_index
+
+    assert blackbody_index(10.0, np.array([1e7]))[0] == pytest.approx(2.0, abs=1e-3)
+    assert blackbody_index(10.0, np.array([100.0]))[0] < -10
+
+
+def test_local_index_of_a_power_law() -> None:
+    from stardb.sed.colour import local_index
+
+    # F_nu proportional to nu^1 is proportional to wavelength^-1
+    assert local_index(10.0, lambda w: 1.0 / np.asarray(w)) == pytest.approx(1.0)
+
+
+def test_photometer_corrects_wise_and_leaves_other_bands() -> None:
+    star = Star(simbad_oid=1, main_id="HD 1", ra_deg=0.0, dec_deg=0.0)
+    star.photometry = [
+        Photometry(band="WISE.W3", wavelength_um=11.56, flux_jy=0.10, flux_err_jy=0.01, catalog="allwise"),
+        Photometry(band="2MASS.Ks", wavelength_um=2.16, flux_jy=1.0, flux_err_jy=0.02, catalog="twomass"),
+    ]
+    plain = photometer_for(star)
+    flat = photometer_for(star, lambda w: np.ones_like(np.asarray(w, dtype=float)))  # F_nu constant: index 0
+    assert plain.flux_jy.tolist() == [0.10, 1.0]
+    assert flat.flux_jy[0] == pytest.approx(0.10 / 0.9169)
+    assert flat.err_jy[0] == pytest.approx(0.01 / 0.9169)
+    assert flat.flux_jy[1] == 1.0
