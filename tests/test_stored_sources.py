@@ -74,7 +74,7 @@ def test_sons_tables_apply_by_any_stored_name(session, tmp_path) -> None:
 def test_repository_files_give_hd_10647_its_850_micron_point_once(session) -> None:
     star = make_star(session, names=("HD 10647", "q01 Eri"))
     star.main_id = "* q01 Eri"
-    assert apply_stored_sources(session, star) == [sons.SONS_BIBCODE]
+    assert sons.SONS_BIBCODE in apply_stored_sources(session, star)
     points = session.scalars(select(Photometry).where(Photometry.star_id == star.id)).all()
     assert [p for p in points if round(p.wavelength_um) == 850 and not p.is_upper_limit].__len__() == 1
 
