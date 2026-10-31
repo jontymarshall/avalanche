@@ -1,0 +1,7 @@
+# Curated paper CSVs
+
+One file per paper, named `<bibcode>.csv` (characters other than letters, digits, `.` and `-` become `_`, so
+`2025A&A...693A.151M` is `2025A_A...693A.151M.csv`). The columns and parameter names are documented at the top of
+`src/stardb/ingest/papers.py`. These files are the reviewed record of what a paper says: commit them.
+
+Load with `get_data_from_pdf(session, ["HD 10647", "HD 10700"], "<bibcode>")`.

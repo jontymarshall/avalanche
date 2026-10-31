@@ -37,6 +37,7 @@ src/stardb/models.py        SQLAlchemy schema (stars, aliases, catalog_fetches, 
 src/stardb/db.py            engine/session factory, init_db()
 src/stardb/catalogs.py      load and validate catalogs.yaml
 src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py
+src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)
 src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry() (query_stars: with the API)
 src/stardb/api.py           FastAPI: /star/{name}, /stars?filters, /jobs/{id}
 src/stardb/dashboard/       Dash app: single-star page, group page
@@ -79,6 +80,14 @@ tests/                      pytest; recorded/fixture API responses, no live netw
   regime), else the `source` earliest in the catalog priority.
 - `db.wide_table()` builds the group-view table: a pivot of `measurements` plus the primary disk as `disk_*`
   columns. When catalogs disagree, the one listed first in `catalogs.yaml` wins. No quality flags are stored (decided).
+
+## Paper ingestion
+`get_data_from_pdf(session, ["HD 10647", ...], "<bibcode>")` handles one paper per call and any number of objects.
+With `config/papers/<bibcode>.csv` present it loads the requested objects' rows. Without it, it fetches the PDF
+(ADS token in the `ADS_API_TOKEN` environment variable, then arXiv; or pass `pdf_path`), writes the text to
+`data/papers/`, and reports the pages mentioning each object. A Claude session then reads those pages and writes the
+standard CSV (schema in `ingest/papers.py`); the CSV is reviewed and committed, and the call is repeated. Only
+numbers and citations are stored, never paper text. Values are filed under `source_key` (default `paper_<bibcode>`).
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.

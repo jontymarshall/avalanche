@@ -1,0 +1,517 @@
+"""Ingest values published in one paper, for one or more targets.
+
+Workflow (the extraction step is done by a person or a Claude session, not by this module):
+
+1. `get_data_from_pdf(session, ["HD 10647", "HD 10700"], "2017MNRAS.470.3606H")` looks for the paper's curated
+   CSV in `config/papers/`. If it is missing, the paper is fetched (ADS -> arXiv, or `pdf_path`), its text is
+   extracted to `data/papers/<bibcode>.txt` and the pages that mention each object are reported
+   (status "needs_extraction").
+2. Someone reads those pages and writes the standard CSV (below) to `config/papers/<bibcode>.csv`. The file is
+   the reviewed record of what the paper says: commit it.
+3. The same call again loads the rows of the requested objects into the database.
+
+Only extracted numbers and citations are stored, never the paper's text.
+
+Standard CSV, one row per value (blank cells allowed except where noted):
+
+    object          the paper's label for the target (required)
+    parameter       a name from `PARAMETERS`, `flux`, or `measurement:<name>` for anything else (required)
+    value           number; for a limit, the limit itself (required)
+    err_lo, err_hi  positive 1-sigma errors, blank for none and for limits
+    is_upper_limit, is_lower_limit   1 / 0
+    unit            must match the parameter's unit in `PARAMETERS`; any unit for `measurement:`;
+                    Jy, mJy or uJy for `flux`. Blank means the standard unit.
+    regime          scattered_light, thermal_ir, far_ir or mm (required for geometry parameters and `flux`)
+    instrument      e.g. ALMA, SCUBA-2 (names the photometry band together with the wavelength)
+    wavelength_um   observing wavelength (required for `flux`; stored with geometry)
+    component       cold (default), warm, ...
+    page, table, note   where in the paper the number is, for review
+"""
+
+import csv
+import logging
+import os
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from stardb.catalogs import DEFAULT_CATALOGS_PATH, FLUX_UNIT_TO_JY
+from stardb.db import refresh_star_orientation
+from stardb.ingest.pipeline import store_star
+from stardb.ingest.simbad import SimbadStar, StarNotFoundError, resolve_name
+from stardb.models import CatalogFetch, Disk, DiskObservation, Measurement, Photometry, Star, normalize_name
+
+logger = logging.getLogger(__name__)
+
+PROJECT_ROOT = DEFAULT_CATALOGS_PATH.parent.parent
+CURATED_DIR = DEFAULT_CATALOGS_PATH.parent / "papers"  # reviewed CSVs, committed
+CACHE_DIR = PROJECT_ROOT / "data" / "papers"  # downloaded PDFs and extracted text, not committed
+
+CSV_COLUMNS = [
+    "object",
+    "parameter",
+    "value",
+    "err_lo",
+    "err_hi",
+    "is_upper_limit",
+    "is_lower_limit",
+    "unit",
+    "regime",
+    "instrument",
+    "wavelength_um",
+    "component",
+    "page",
+    "table",
+    "note",
+]
+REGIMES = {"scattered_light", "thermal_ir", "far_ir", "mm"}
+FLUX_UNITS = ("Jy", "mJy", "uJy")
+
+
+@dataclass(frozen=True)
+class Parameter:
+    """Where a standard parameter goes: a `Disk` or `DiskObservation` attribute, or a long-format measurement.
+
+    The database column is `<base><suffix>`; errors are `<base>_err_lo<suffix>` and `<base>_err_hi<suffix>`.
+    """
+
+    target: str  # "disk", "observation" or "measurement"
+    base: str
+    suffix: str
+    unit: str  # the standard unit; "" for dimensionless
+    upper_limit_flag: str | None = None
+    lower_limit_flag: str | None = None
+
+
+def _disk(base: str, suffix: str, unit: str) -> Parameter:
+    return Parameter("disk", base, suffix, unit)
+
+
+def _obs(base: str, suffix: str, unit: str, upper: str | None = None, lower: str | None = None) -> Parameter:
+    return Parameter("observation", base, suffix, unit, upper, lower)
+
+
+PARAMETERS: dict[str, Parameter] = {
+    # disk-wide values
+    "fractional_luminosity": _disk("fractional_luminosity", "", ""),
+    "dust_temperature_k": _disk("dust_temperature", "_k", "K"),
+    "blackbody_radius_au": _disk("blackbody_radius", "_au", "au"),
+    "dust_mass_mearth": _disk("dust_mass", "_mearth", "Mearth"),
+    "eccentricity": _disk("eccentricity", "", ""),
+    "orientation_angle_deg": _disk("orientation_angle", "_deg", "deg"),
+    # resolved geometry (needs a regime)
+    "radius_au": _obs("radius", "_au", "au", "radius_is_upper_limit"),
+    "width_au": _obs("width", "_au", "au", "width_is_upper_limit"),
+    "peak_radius_au": _obs("peak_radius", "_au", "au"),
+    "inner_slope": _obs("inner_slope", "", ""),
+    "outer_slope": _obs("outer_slope", "", ""),
+    "aspect_ratio": _obs("aspect_ratio", "", "", "aspect_ratio_is_upper_limit"),
+    "inclination_deg": _obs(
+        "inclination", "_deg", "deg", "inclination_is_upper_limit", "inclination_is_lower_limit"
+    ),
+    "position_angle_deg": _obs("position_angle", "_deg", "deg"),
+    # stellar values from the paper: kept as measurements, never overwriting the adopted star fields
+    "lstar": Parameter("measurement", "lstar", "", "Lsun"),
+    "rstar": Parameter("measurement", "rstar", "", "Rsun"),
+    "tstar": Parameter("measurement", "tstar", "", "K"),
+    "mstar": Parameter("measurement", "mstar", "", "Msun"),
+    "age_myr": Parameter("measurement", "age_myr", "", "Myr"),
+    "distance_pc": Parameter("measurement", "distance_pc", "", "pc"),
+}
+PARAMETER_NAMES = sorted([*PARAMETERS, "flux", "measurement:<name>"])
+
+Resolver = Callable[[str], SimbadStar]
+HttpGet = Callable[[str, dict[str, str]], bytes]
+
+
+class PaperNotAvailableError(RuntimeError):
+    """The paper's PDF could not be fetched; supply `pdf_path`."""
+
+
+@dataclass
+class PaperRow:
+    """One validated CSV row."""
+
+    number: int  # line in the CSV, for messages
+    label: str
+    parameter: str
+    value: float
+    err_lo: float | None
+    err_hi: float | None
+    upper: bool
+    lower: bool
+    unit: str
+    regime: str
+    instrument: str
+    wavelength_um: float | None
+    component: str
+
+
+@dataclass
+class PaperReport:
+    status: str  # "loaded" or "needs_extraction"
+    article: str
+    stored: dict[str, int] = field(default_factory=dict)  # requested object -> number of values stored
+    missing_objects: list[str] = field(default_factory=list)  # requested, but not in the CSV
+    unresolved_objects: dict[str, str] = field(default_factory=dict)  # requested, but SIMBAD failed
+    rejected: list[str] = field(default_factory=list)  # "line N: reason"
+    ignored_labels: list[str] = field(default_factory=list)  # CSV targets nobody asked for
+    csv_path: Path | None = None
+    text_path: Path | None = None
+    pages: dict[str, list[int]] = field(default_factory=dict)  # object -> pages that mention it
+
+
+# --- file names ---
+
+
+def paper_stem(bibcode: str) -> str:
+    """A bibcode as a safe file name: "2025A&A...693A.151M" -> "2025A_A...693A.151M"."""
+    return re.sub(r"[^A-Za-z0-9.\-]", "_", bibcode)
+
+
+def curated_csv_path(bibcode: str) -> Path:
+    return CURATED_DIR / f"{paper_stem(bibcode)}.csv"
+
+
+# --- reading and validating the CSV ---
+
+
+def _number(text: str) -> float | None:
+    text = text.strip()
+    return float(text) if text else None
+
+
+def _flag(text: str) -> bool:
+    return text.strip().lower() in {"1", "true", "yes", "y"}
+
+
+def parse_row(number: int, raw: dict[str, str]) -> PaperRow:
+    """Validate one CSV row. Raises ValueError with a readable reason."""
+    label = (raw.get("object") or "").strip()
+    parameter = (raw.get("parameter") or "").strip()
+    if not label or not parameter:
+        raise ValueError("object and parameter are required")
+    try:
+        value = _number(raw.get("value") or "")
+        err_lo, err_hi = _number(raw.get("err_lo") or ""), _number(raw.get("err_hi") or "")
+        wavelength = _number(raw.get("wavelength_um") or "")
+    except ValueError as error:
+        raise ValueError(f"not a number: {error}") from error
+    if value is None:
+        raise ValueError("value is required")
+    if any(e is not None and e < 0 for e in (err_lo, err_hi)):
+        raise ValueError("errors must be positive numbers")
+
+    unit = (raw.get("unit") or "").strip()
+    regime = (raw.get("regime") or "").strip()
+    upper, lower = _flag(raw.get("is_upper_limit") or ""), _flag(raw.get("is_lower_limit") or "")
+    if upper and lower:
+        raise ValueError("a value cannot be both an upper and a lower limit")
+    if regime and regime not in REGIMES:
+        raise ValueError(f"regime {regime!r} is not one of {sorted(REGIMES)}")
+
+    if parameter == "flux":
+        if unit not in FLUX_UNITS:
+            raise ValueError(f"flux needs a unit of {FLUX_UNITS}")
+        if wavelength is None or not regime:
+            raise ValueError("flux needs wavelength_um and regime")
+        if lower:
+            raise ValueError("a flux can only be an upper limit")
+    elif parameter.startswith("measurement:"):
+        if not parameter.removeprefix("measurement:").strip():
+            raise ValueError("measurement: needs a name")
+    elif parameter in PARAMETERS:
+        spec = PARAMETERS[parameter]
+        if unit and unit != spec.unit:
+            raise ValueError(f"{parameter} must be in {spec.unit or 'no unit'}, not {unit!r}")
+        if spec.target == "observation" and not regime:
+            raise ValueError(f"{parameter} needs a regime")
+        if upper and not spec.upper_limit_flag or lower and not spec.lower_limit_flag:
+            raise ValueError(f"{parameter} cannot be a {'upper' if upper else 'lower'} limit")
+    else:
+        raise ValueError(f"unknown parameter {parameter!r}; use one of {PARAMETER_NAMES}")
+
+    if upper or lower:
+        err_lo = err_hi = None  # a limit carries no errors
+    return PaperRow(
+        number, label, parameter, value, err_lo, err_hi, upper, lower, unit, regime,
+        (raw.get("instrument") or "").strip(), wavelength, (raw.get("component") or "").strip() or "cold",
+    )  # fmt: skip
+
+
+def read_paper_csv(path: Path) -> tuple[list[PaperRow], list[str]]:
+    """All valid rows of a standard CSV, and "line N: reason" for each invalid one."""
+    rows: list[PaperRow] = []
+    problems: list[str] = []
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        missing = [c for c in ("object", "parameter", "value") if c not in (reader.fieldnames or [])]
+        if missing:
+            raise ValueError(f"{path.name} lacks required columns {missing}")
+        for number, raw in enumerate(reader, start=2):  # line 1 is the header
+            try:
+                rows.append(parse_row(number, raw))
+            except ValueError as error:
+                problems.append(f"line {number}: {error}")
+    return rows, problems
+
+
+# --- storing ---
+
+
+def _set_value(target: object, spec: Parameter, row: PaperRow) -> None:
+    setattr(target, f"{spec.base}{spec.suffix}", row.value)
+    setattr(target, f"{spec.base}_err_lo{spec.suffix}", row.err_lo)
+    setattr(target, f"{spec.base}_err_hi{spec.suffix}", row.err_hi)
+    if spec.upper_limit_flag:
+        setattr(target, spec.upper_limit_flag, row.upper)
+    if spec.lower_limit_flag:
+        setattr(target, spec.lower_limit_flag, row.lower)
+
+
+def _mean_error(row: PaperRow) -> float | None:
+    errors = [e for e in (row.err_lo, row.err_hi) if e is not None]
+    return sum(errors) / len(errors) if errors else None
+
+
+def store_paper_rows(
+    session: Session, star: Star, rows: list[PaperRow], bibcode: str, source_key: str
+) -> None:
+    """Replace everything this paper contributed for `star` with `rows`. Caller commits.
+
+    Values go on a disk row of the paper's own (per component), measurements and photometry hang off a
+    catalog_fetches row, so loading again replaces them cleanly. Other sources' rows are untouched.
+    """
+    catalog = source_key
+    old = session.scalars(
+        select(CatalogFetch).where(CatalogFetch.star_id == star.id, CatalogFetch.catalog == catalog)
+    ).first()
+    if old is not None:
+        session.delete(old)
+    for disk in [d for d in star.disks if d.bibcode == bibcode]:
+        star.disks.remove(disk)
+    session.flush()
+
+    fetch = CatalogFetch(star=star, catalog=catalog, status="matched", source_id=rows[0].label)
+    session.add(fetch)
+    disks: dict[str, Disk] = {}
+    observations: dict[tuple[str, str, str, float | None], DiskObservation] = {}
+
+    def disk_for(component: str) -> Disk:
+        if component not in disks:
+            disk = Disk(component=component, method="literature", bibcode=bibcode)
+            disk.is_primary = not any(d.is_primary for d in [*star.disks, *disks.values()])
+            disks[component] = disk
+        return disks[component]
+
+    for row in rows:
+        if row.parameter == "flux":
+            point = f"{row.instrument or 'paper'}.{row.wavelength_um:g}um"
+            scale = FLUX_UNIT_TO_JY[row.unit]  # type: ignore[index]
+            star.photometry.append(
+                Photometry(
+                    fetch=fetch, band=point, wavelength_um=float(row.wavelength_um or 0.0),
+                    flux_jy=row.value * scale,
+                    flux_err_jy=None if _mean_error(row) is None else float(_mean_error(row) or 0) * scale,
+                    is_upper_limit=row.upper, catalog=catalog, bibcode=bibcode,
+                )
+            )  # fmt: skip
+        elif row.parameter.startswith("measurement:") or PARAMETERS[row.parameter].target == "measurement":
+            spec = PARAMETERS.get(row.parameter)
+            name = row.parameter.removeprefix("measurement:") if spec is None else spec.base
+            star.measurements.append(
+                Measurement(
+                    fetch=fetch, parameter=name, value=row.value, error=_mean_error(row),
+                    unit=row.unit or (spec.unit if spec else None), catalog=catalog, bibcode=bibcode,
+                )
+            )  # fmt: skip
+        elif PARAMETERS[row.parameter].target == "disk":
+            _set_value(disk_for(row.component), PARAMETERS[row.parameter], row)
+        else:
+            key = (row.component, row.regime, row.instrument, row.wavelength_um)
+            disk = disk_for(row.component)
+            if key not in observations:
+                observations[key] = DiskObservation(
+                    regime=row.regime, instrument=row.instrument or None, wavelength_um=row.wavelength_um,
+                    source=source_key, bibcode=bibcode,
+                )  # fmt: skip
+                disk.observations.append(observations[key])
+            _set_value(observations[key], PARAMETERS[row.parameter], row)
+
+    for disk in disks.values():
+        star.disks.append(disk)
+    refresh_star_orientation(star)
+
+
+def _matches(label: str, wanted: set[str]) -> bool:
+    return normalize_name(label) in wanted
+
+
+def load_paper_csv(
+    session: Session,
+    objects: list[str],
+    article: str,
+    path: Path,
+    *,
+    resolver: Resolver = resolve_name,
+    source_key: str | None = None,
+) -> PaperReport:
+    """Load the rows of `objects` from a standard CSV into the database. Commits."""
+    report = PaperReport(status="loaded", article=article, csv_path=path)
+    rows, report.rejected = read_paper_csv(path)
+    key = source_key or f"paper_{paper_stem(article)}"
+    claimed: set[str] = set()
+    for name in objects:
+        try:
+            simbad_star = resolver(name)
+        except (StarNotFoundError, RuntimeError) as error:
+            report.unresolved_objects[name] = str(error)
+            continue
+        # the paper may use any of the star's names, not the one the caller typed
+        wanted = {normalize_name(n) for n in [name, *simbad_star.identifiers]}
+        mine = [row for row in rows if _matches(row.label, wanted)]
+        if not mine:
+            report.missing_objects.append(name)
+            continue
+        claimed.update(normalize_name(row.label) for row in mine)
+        star = store_star(session, simbad_star, queried_name=name)
+        session.flush()
+        store_paper_rows(session, star, mine, article, key)
+        report.stored[name] = len(mine)
+    report.ignored_labels = sorted({row.label for row in rows if normalize_name(row.label) not in claimed})
+    session.commit()
+    return report
+
+
+# --- fetching and preparing the paper ---
+
+
+def _default_http_get(url: str, headers: dict[str, str]) -> bytes:
+    import requests
+
+    response = requests.get(url, headers=headers, timeout=60)
+    response.raise_for_status()
+    return response.content
+
+
+def find_pdf_url(bibcode: str, token: str, http_get: HttpGet = _default_http_get) -> str:
+    """Ask ADS for the paper's arXiv identifier and return the arXiv PDF URL."""
+    import json
+    from urllib.parse import quote
+
+    query = quote(f'bibcode:"{bibcode}"')
+    body = http_get(
+        f"https://api.adsabs.harvard.edu/v1/search/query?q={query}&fl=identifier",
+        {"Authorization": f"Bearer {token}"},
+    )
+    docs = json.loads(body).get("response", {}).get("docs", [])
+    identifiers = docs[0].get("identifier", []) if docs else []
+    for identifier in identifiers:
+        if identifier.lower().startswith("arxiv:"):
+            return f"https://arxiv.org/pdf/{identifier.split(':', 1)[1]}"
+    raise PaperNotAvailableError(
+        f"{bibcode}: ADS lists no arXiv version; download the PDF yourself and pass pdf_path"
+    )
+
+
+def fetch_pdf(bibcode: str, *, token: str | None = None, http_get: HttpGet = _default_http_get) -> Path:
+    """Download the paper's PDF into the cache (once). The ADS token comes from ADS_API_TOKEN."""
+    target = CACHE_DIR / f"{paper_stem(bibcode)}.pdf"
+    if target.exists():
+        return target
+    token = token or os.environ.get("ADS_API_TOKEN")
+    if not token:
+        raise PaperNotAvailableError("set the ADS_API_TOKEN environment variable, or pass pdf_path")
+    url = find_pdf_url(bibcode, token, http_get)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(http_get(url, {}))
+    return target
+
+
+def extract_text(pdf_path: Path, text_path: Path) -> list[str]:
+    """Write the PDF's text to `text_path` with `=== PAGE n` markers; return the text of each page."""
+    import pdfplumber
+
+    with pdfplumber.open(pdf_path) as pdf:
+        pages = [page.extract_text() or "" for page in pdf.pages]
+    text_path.parent.mkdir(parents=True, exist_ok=True)
+    text_path.write_text(
+        "\n".join(f"=== PAGE {number}\n{text}" for number, text in enumerate(pages, start=1)),
+        encoding="utf-8",
+    )
+    return pages
+
+
+def _squash(text: str) -> str:
+    """Upper-case with all whitespace removed: PDF text often loses or doubles spaces ("HDnumber")."""
+    return re.sub(r"\s+", "", text).upper()
+
+
+def locate_objects(pages: list[str], names: dict[str, list[str]]) -> dict[str, list[int]]:
+    """Pages (1-based) mentioning each object under any of its names, ignoring spacing and case."""
+    squashed = [_squash(page) for page in pages]
+    return {
+        label: [
+            n for n, page in enumerate(squashed, start=1) if any(_squash(alias) in page for alias in aliases)
+        ]
+        for label, aliases in names.items()
+    }
+
+
+def prepare_paper(
+    objects: list[str],
+    article: str,
+    *,
+    pdf_path: Path | None = None,
+    resolver: Resolver = resolve_name,
+    http_get: HttpGet = _default_http_get,
+) -> PaperReport:
+    """Fetch the paper, extract its text and report where each object is mentioned."""
+    report = PaperReport(status="needs_extraction", article=article, csv_path=curated_csv_path(article))
+    pdf = pdf_path or fetch_pdf(article, http_get=http_get)
+    report.text_path = CACHE_DIR / f"{paper_stem(article)}.txt"
+    pages = extract_text(pdf, report.text_path)
+    names: dict[str, list[str]] = {}
+    for name in objects:
+        try:
+            names[name] = [name, *resolver(name).identifiers]
+        except (StarNotFoundError, RuntimeError) as error:
+            report.unresolved_objects[name] = str(error)
+            names[name] = [name]
+    report.pages = locate_objects(pages, names)
+    return report
+
+
+# --- the entry point ---
+
+
+def get_data_from_pdf(
+    session: Session,
+    objects: str | list[str],
+    article: str,
+    *,
+    csv_path: Path | None = None,
+    pdf_path: Path | None = None,
+    source_key: str | None = None,
+    resolver: Resolver = resolve_name,
+    http_get: HttpGet = _default_http_get,
+) -> PaperReport:
+    """Load what one paper says about one or more objects.
+
+        get_data_from_pdf(session, ["HD 10647", "HD 10700"], "2017MNRAS.470.3606H")
+
+    `article` is the paper's bibcode and `objects` one name or a list (SIMBAD resolves each; the paper may use
+    any of the star's names). If the paper's curated CSV exists the requested objects' rows are stored (the
+    report says what was stored, missing or rejected). If not, the PDF is fetched and its text extracted
+    (status "needs_extraction"): write the CSV from the pages in `report.pages`, then call this again.
+    `source_key` is the name the values are filed under for source priority (default `paper_<bibcode>`).
+    """
+    names = [objects] if isinstance(objects, str) else list(objects)
+    path = csv_path or curated_csv_path(article)
+    if path.exists():
+        return load_paper_csv(session, names, article, path, resolver=resolver, source_key=source_key)
+    return prepare_paper(names, article, pdf_path=pdf_path, resolver=resolver, http_get=http_get)
