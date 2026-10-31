@@ -22,6 +22,9 @@ API: `uv run uvicorn stardb.api:create_default_app --factory` (docs at /docs). `
 fetch job when the star is unknown; `POST /jobs {"action": "fetch"|"refresh"|"fit", "name": ...}`; filters on `/stars` are
 `min_<column>`, `max_<column>`, `<column>=value`, `q=<name part>`, `sort`, `desc`, `limit`, `offset` (columns: `/stars/columns`).
 Tests use httpx (dev dependency) with fake resolver/query and an inline job executor.
+Dashboard: start the API, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
+`STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
+Dashboard logic lives in plain functions (`render_star`, `step_job`, `view.py`) so tests need no browser.
 uv was installed by winget. If `uv` is not on PATH, restart the shell.
 
 Network: this machine cannot reach the CDS (Strasbourg) servers, but the Harvard SIMBAD mirror works. Set
@@ -46,8 +49,10 @@ src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load o
 src/stardb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
 src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry(), query_stars(), star_detail()
 src/stardb/jobs.py          JobManager: background fetch / refresh / fit jobs on worker threads, one session each
-src/stardb/api.py           FastAPI: /star/{name}, /stars (filters on any group-table column), /jobs, /health
-src/stardb/dashboard/       Dash app: single-star page, group page
+src/stardb/api.py           FastAPI: /star/{name}, /sed/{name} (plot curves), /stars (filters), /jobs, /health
+src/stardb/sed/curves.py    sed_curves(): photometry points and fitted curves rebuilt from stored values (no refit)
+src/stardb/dashboard/       Dash: app.py (single-star page; group page to come), client.py (API client), view.py (text/rows),
+                            figures.py (SED figure), assets/style.css. Reads only through the API.
 tests/                      pytest; recorded/fixture API responses, no live network
 ```
 

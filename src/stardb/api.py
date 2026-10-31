@@ -3,6 +3,7 @@
     GET  /health                service status and number of stored stars
     GET  /star/{name}           everything stored for one star (any known name); 404 if it is not stored
     GET  /star/{name}?fetch=true  the same, or start a fetch job (202) when the star is not stored
+    GET  /sed/{name}            photometry points and fitted SED curves of a stored star, for plotting
     GET  /stars                 the group table: filter, sort and page (see `stars` below)
     GET  /stars/columns         the column names that filters and sorting accept
     POST /jobs                  {"action": "fetch" | "refresh" | "fit", "name": "HD 10647"} -> 202 + job
@@ -12,6 +13,7 @@ Run locally with `uv run uvicorn stardb.api:create_default_app --factory`. Netwo
 grid are injected into `create_app`, so the tests run offline.
 """
 
+import os
 from collections.abc import Callable
 from typing import Annotated, Literal
 
@@ -26,6 +28,7 @@ from stardb.ingest.simbad import resolve_name
 from stardb.ingest.vizier import QueryFunction
 from stardb.jobs import JobManager, Work
 from stardb.models import Star
+from stardb.sed.curves import sed_curves
 from stardb.sed.fit import fit_star_sed
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.services import (
@@ -121,6 +124,16 @@ def create_app(
         job = manager.submit("fetch", name, work_for("fetch", name))
         return JSONResponse(job.as_dict(), status_code=202)
 
+    @app.get("/sed/{name:path}")
+    def sed(name: str) -> JSONResponse:
+        with session_factory() as session:
+            found = stored_star(session, name)
+            chosen = grid() if callable(grid) else (grid or load_grid())
+            curves = sed_curves(session, found, chosen)
+        if curves is None:
+            raise HTTPException(404, f"{name!r} has no stellar fit yet; POST /jobs with action 'fit'")
+        return JSONResponse(_json(curves))
+
     @app.get("/stars/columns")
     def columns() -> list[str]:
         with session_factory() as session:
@@ -195,7 +208,11 @@ def _json(data: object) -> object:
 
 
 def create_default_app() -> FastAPI:
-    """The app on the project's SQLite file (created if missing), for `uvicorn --factory`."""
-    engine = make_engine()
+    """The app on the project's SQLite file (created if missing), for `uvicorn --factory`.
+
+    Set STARDB_DB to a SQLite file path to use another database.
+    """
+    path = os.environ.get("STARDB_DB")
+    engine = make_engine(f"sqlite:///{path}" if path else None)
     init_db(engine)
     return create_app(make_session_factory(engine))

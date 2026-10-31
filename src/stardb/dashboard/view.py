@@ -1,0 +1,199 @@
+"""What the single-star page shows, as plain text and rows built from the API's star record.
+
+Nothing here knows about Dash, so it is tested directly. Values with asymmetric errors are written as
+"6249 (-21 / +22)", symmetric ones as "1.07 ± 0.05", limits with "<" or ">".
+"""
+
+FIT_LABELS = {
+    "free": "Free temperature",
+    "assumed_radius": "Assumed radius",
+    "resolved_radius": "Resolved radius",
+}
+COMPONENT_LABELS = {"cold": "cold", "warm": "+ warm blackbody"}
+DASH = "–"
+
+
+def number(value: float | None, digits: int = 4) -> str:
+    """A number with up to `digits` significant digits, or a dash when it is missing."""
+    return DASH if value is None else f"{value:.{digits}g}"
+
+
+def with_errors(
+    value: float | None, low: float | None = None, high: float | None = None, digits: int = 4
+) -> str:
+    """A value followed by its 1-sigma errors, e.g. "6249 (-21 / +22)"; just the value if there are none."""
+    text = number(value, digits)
+    if value is None or (low is None and high is None):
+        return text
+    if low == high:
+        return f"{text} ± {number(low, 2)}"
+    return f"{text} (-{number(low, 2)} / +{number(high, 2)})"
+
+
+def limited(value: float | None, upper: bool = False, lower: bool = False, digits: int = 4) -> str:
+    """A value that may be an upper (<) or lower (>) limit."""
+    text = number(value, digits)
+    if value is None:
+        return text
+    return f"< {text}" if upper else f"> {text}" if lower else text
+
+
+def field(record: dict, name: str, unit: str = "", digits: int = 4) -> str:
+    """`<name><unit>` of a record with its `<name>_err_lo<unit>` / `_err_hi<unit>` errors."""
+    return with_errors(
+        record.get(f"{name}{unit}"),
+        record.get(f"{name}_err_lo{unit}"),
+        record.get(f"{name}_err_hi{unit}"),
+        digits,
+    )
+
+
+def limit_field(record: dict, name: str, unit: str = "", digits: int = 3) -> str:
+    """Like `field`, but a value flagged `<name>_is_upper_limit` / `_is_lower_limit` is shown as a limit."""
+    upper = bool(record.get(f"{name}_is_upper_limit"))
+    lower = bool(record.get(f"{name}_is_lower_limit"))
+    if upper or lower:
+        return limited(record.get(f"{name}{unit}"), upper, lower, digits)
+    return field(record, name, unit, digits)
+
+
+def _tagged(text: str, tag: str | None) -> str:
+    return f"{text}  [{tag}]" if tag else text
+
+
+def summary_rows(detail: dict) -> list[tuple[str, str]]:
+    """The star's identity and adopted stellar parameters as (label, text) pairs."""
+    star = detail["star"]
+    proper_motion = f"{number(star.get('pm_ra_masyr'))}, {number(star.get('pm_dec_masyr'))}"
+    return [
+        ("Main identifier", star["main_id"]),
+        ("Spectral type", star.get("spectral_type") or DASH),
+        ("Position (J2000)", f"{star['ra_deg']:.5f}°, {star['dec_deg']:+.5f}°"),
+        ("Distance (pc)", field(star, "distance", "_pc")),
+        ("Parallax (mas)", _tagged(field(star, "parallax", "_mas"), star.get("parallax_source"))),
+        ("Proper motion (mas/yr)", proper_motion),
+        ("Teff (K)", field(star, "tstar")),
+        ("Radius (R☉)", field(star, "rstar")),
+        ("Luminosity (L☉)", field(star, "lstar")),
+        ("Mass (M☉)", _tagged(field(star, "mstar"), star.get("mstar_source"))),
+        ("Age (Myr)", _tagged(field(star, "age", "_myr"), star.get("age_source"))),
+        ("Moving group", star.get("moving_group") or DASH),
+    ]
+
+
+def disk_rows(detail: dict) -> list[tuple[str, str]]:
+    """The primary disk's adopted values as (label, text) pairs (empty if the star has no disk)."""
+    disk = next((d for d in detail["disks"] if d["is_primary"]), None)
+    if disk is None:
+        return []
+    source = disk["method"] + (f" ({disk['bibcode']})" if disk.get("bibcode") else "")
+    # the adopted orientation can sit on another disk row (a survey's) of the same component
+    oriented = next(
+        (
+            d
+            for d in [disk, *detail["disks"]]
+            if d["component"] == disk["component"] and d.get("inclination_deg")
+        ),
+        disk,
+    )
+    return [
+        ("Source", source),
+        ("Fractional luminosity", field(disk, "fractional_luminosity")),
+        ("Dust temperature (K)", field(disk, "dust_temperature", "_k")),
+        ("Blackbody radius (au)", field(disk, "blackbody_radius", "_au")),
+        ("Dust mass (M⊕)", field(disk, "dust_mass", "_mearth")),
+        ("Inclination (°)", limit_field(oriented, "inclination", "_deg", 4)),
+        ("Position angle (°)", field(oriented, "position_angle", "_deg")),
+    ]
+
+
+def fit_rows(detail: dict) -> list[dict[str, str]]:
+    """The stored SED fits, one row per fit and component."""
+    rows = []
+    for fit in detail["sed_fits"]:
+        row = {
+            "fit": FIT_LABELS.get(fit["kind"], fit["kind"]),
+            "component": COMPONENT_LABELS.get(fit["component"], fit["component"]),
+        }
+        if fit["status"] != "ok":
+            row |= dict.fromkeys(["T (K)", "R (au)", "f_d", "Dust mass (M⊕)", "χ² / dof"], DASH)
+            row["note"] = fit.get("message") or fit["status"]
+        else:
+            chi2 = f"{number(fit['chi2'], 3)} / {fit['dof']}" if fit.get("chi2") is not None else DASH
+            row |= {
+                "T (K)": field(fit, "temperature", "_k", 3),
+                "R (au)": field(fit, "radius", "_au", 3),
+                "f_d": field(fit, "fractional_luminosity", "", 3),
+                "Dust mass (M⊕)": field(fit, "dust_mass", "_mearth", 3),
+                "χ² / dof": chi2,
+                "note": fit.get("message") or "",
+            }
+        rows.append(row)
+    return rows
+
+
+def observation_rows(detail: dict) -> list[dict[str, str]]:
+    """Resolved disk observations (radius, width, inclination, position angle) from every disk row."""
+    return [
+        {
+            "regime": obs["regime"].replace("_", " "),
+            "instrument": obs.get("instrument") or DASH,
+            "λ (µm)": number(obs.get("wavelength_um"), 4),
+            "radius (au)": limit_field(obs, "radius", "_au"),
+            "width (au)": limit_field(obs, "width", "_au"),
+            "inclination (°)": limit_field(obs, "inclination", "_deg"),
+            "PA (°)": field(obs, "position_angle", "_deg", 3),
+            "source": obs.get("bibcode") or obs.get("source") or DASH,
+        }
+        for disk in detail["disks"]
+        for obs in disk["observations"]
+    ]
+
+
+def catalog_rows(detail: dict) -> list[dict[str, str]]:
+    """One row per catalog query: what was found and how well it matched."""
+    return [
+        {
+            "catalog": fetch["catalog"],
+            "status": fetch["status"].replace("_", " "),
+            "match": fetch.get("source_id") or DASH,
+            "separation (″)": number(fetch.get("separation_arcsec"), 3),
+            "candidates": str(fetch["n_candidates"]) if fetch.get("n_candidates") is not None else DASH,
+            "note": (fetch.get("error_message") or "")[:120],
+        }
+        for fetch in detail["catalog_fetches"]
+    ]
+
+
+def points_from_photometry(photometry: list[dict]) -> list[dict]:
+    """Photometry rows of the star record in the shape of the SED points (when no SED curves exist yet)."""
+    return [
+        {
+            "band": p["band"], "catalog": p["catalog"], "wavelength_um": p["wavelength_um"],
+            "flux_jy": p["flux_jy"], "error_jy": p["flux_err_jy"],
+            "is_upper_limit": bool(p["is_upper_limit"]),
+            "used": False, "corrected_jy": p["flux_jy"], "correction": 1.0,
+        }
+        for p in photometry
+        if p.get("flux_jy")
+    ]  # fmt: skip
+
+
+def photometry_rows(points: list[dict]) -> list[dict[str, str]]:
+    """Every photometry point in mJy with its status in the fit and its colour correction."""
+    rows = []
+    for p in points:
+        flux = limited(p["flux_jy"] * 1e3, upper=p["is_upper_limit"])
+        if p["error_jy"] is not None and not p["is_upper_limit"]:
+            flux += f" ± {number(p['error_jy'] * 1e3, 2)}"
+        rows.append(
+            {
+                "band": p["band"],
+                "λ (µm)": number(p["wavelength_um"], 4),
+                "flux (mJy)": flux,
+                "correction": DASH if abs(p["correction"] - 1) < 5e-4 else number(p["correction"], 4),
+                "used in fit": "yes" if p["used"] else "no",
+                "source": p["catalog"],
+            }
+        )
+    return rows

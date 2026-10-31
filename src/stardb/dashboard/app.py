@@ -1,0 +1,246 @@
+"""The single-star page: look a star up, see its parameters, SED and fits, and start slow jobs.
+
+The page shows nothing it cannot get from the API (`stardb.api`). The star is part of the address
+(`?star=HD%2010647`), so a page can be bookmarked or shared. Slow work runs as an API job; the page polls it
+and reloads the star when it finishes.
+
+    uv run python -m stardb.dashboard        # http://127.0.0.1:8050, API at STARDB_API_URL (default :8000)
+"""
+
+from urllib.parse import parse_qs, quote
+
+from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
+
+from stardb.dashboard import view
+from stardb.dashboard.client import ApiClient, ApiError
+from stardb.dashboard.figures import FIT_COLOURS, sed_figure
+
+JOB_ACTIONS = {"btn-fetch": "fetch", "btn-refresh": "refresh", "btn-fit": "fit"}
+JOB_WORDS = {"fetch": "Fetching", "refresh": "Refreshing the catalogs of", "fit": "Fitting the SED of"}
+POLL_MILLISECONDS = 1500
+
+
+def star_from_search(search: str | None) -> str | None:
+    """The star name in a page address's query string ("?star=HD%2010647"), or None."""
+    values = parse_qs((search or "").lstrip("?")).get("star", [])
+    return values[0].strip() or None if values else None
+
+
+def table(rows: list[dict[str, str]]) -> html.Div:
+    """A plain table (scrolls sideways on a narrow screen); an empty message for no rows."""
+    if not rows:
+        return html.P("Nothing stored yet.", className="muted")
+    head = html.Thead(html.Tr([html.Th(name) for name in rows[0]]))
+    body = html.Tbody([html.Tr([html.Td(value) for value in row.values()]) for row in rows])
+    return html.Div(html.Table([head, body]), className="scroll")
+
+
+def key_values(rows: list[tuple[str, str]]) -> html.Dl:
+    return html.Dl([part for label, text in rows for part in (html.Dt(label), html.Dd(text))])
+
+
+def disk_view(detail: dict) -> html.Dl | html.P:
+    rows = view.disk_rows(detail)
+    return key_values(rows) if rows else html.P("No disk stored.", className="muted")
+
+
+def job_message(job: dict) -> tuple[str, str]:
+    """(class, text) describing a job for the status line."""
+    word = JOB_WORDS.get(job["action"], job["action"])
+    if job["status"] == "failed":
+        return "error", f"The job failed: {job['message']}"
+    if job["status"] == "done":
+        return "ok", f"Finished: {job['message'] or job['action']}."
+    return "busy", f"{word} {job['name']}… this can take a few minutes."
+
+
+def render_star(api: ApiClient, search: str | None) -> tuple:
+    """Everything the page shows for the star in `search`, in the order of `show_star`'s outputs.
+
+    (name box, message, content hidden, fetch / refresh / fit buttons hidden, then the summary, disk, fits,
+    observations, photometry and catalog sections, and the SED curves.) An unknown star offers the fetch
+    button only; a star without a fit shows its photometry and offers the re-fit button.
+    """
+    name = star_from_search(search)
+    sections = (no_update,) * 6
+    if name is None:
+        hint = html.P("Enter a star name to see what the database holds about it.", className="muted")
+        return "", hint, True, True, True, True, *sections, None
+    try:
+        detail = api.star(name)
+        if detail is None:
+            notice = html.Div(
+                f"{name} is not in the database yet. Fetching it queries SIMBAD and every catalog.",
+                className="notice",
+            )
+            return name, notice, True, False, True, True, *sections, None
+        curves = api.sed(detail["star"]["main_id"])
+    except ApiError as error:
+        return name, html.Div(str(error), className="notice error"), True, True, True, True, *sections, None
+    points = curves["points"] if curves else view.points_from_photometry(detail["photometry"])
+    no_fit = None if curves else html.P("No SED fit yet. Use “Re-fit SED”.", className="muted")
+    return (
+        name, None, False, True, False, False,
+        key_values(view.summary_rows(detail)),
+        disk_view(detail),
+        table(view.fit_rows(detail)) if detail["sed_fits"] else (no_fit or table([])),
+        table(view.observation_rows(detail)),
+        table(view.photometry_rows(points)),
+        table(view.catalog_rows(detail)),
+        curves,
+    )  # fmt: skip
+
+
+def step_job(
+    api: ApiClient, triggered: str | None, search: str | None, job: dict | None, reloads: int | None
+):
+    """One step of the job loop, in the order of `run_jobs`' outputs: (job, polling stopped, reload counter,
+    status line). A button starts a job for the star in `search`; a poll tick updates the running job, and a
+    finished job bumps the reload counter so the page shows the new data."""
+    try:
+        if triggered in JOB_ACTIONS:
+            name = star_from_search(search)
+            if name is None:
+                return no_update, no_update, no_update, no_update
+            job = api.start_job(JOB_ACTIONS[triggered], name)
+        elif job is not None:
+            job = api.job(job["id"]) or {**job, "status": "failed", "message": "the API forgot this job"}
+        else:
+            return None, True, no_update, None
+    except ApiError as error:
+        return None, True, no_update, html.Div(str(error), className="notice error")
+    kind, text = job_message(job)
+    finished = job["status"] in ("done", "failed")
+    reload = (reloads or 0) + 1 if job["status"] == "done" else no_update
+    return job, finished, reload, html.Div(text, className=f"notice {kind}")
+
+
+def create_dash_app(client: ApiClient | None = None) -> Dash:
+    """Build the page. `client` talks to the API (replaced by a fake in tests)."""
+    api = client or ApiClient()
+    app = Dash(__name__, title="stardb")
+
+    fit_options = [{"label": view.FIT_LABELS[kind], "value": kind} for kind in FIT_COLOURS]
+    app.layout = html.Div(
+        [
+            dcc.Location(id="url", refresh=False),
+            dcc.Store(id="job"),
+            dcc.Store(id="reload", data=0),
+            dcc.Store(id="curves"),
+            dcc.Interval(id="poll", interval=POLL_MILLISECONDS, disabled=True),
+            html.Header(
+                [html.H1("stardb"), html.P("Stars and their circumstellar disks", className="muted")]
+            ),
+            html.Div(
+                [
+                    dcc.Input(
+                        id="name",
+                        type="text",
+                        debounce=False,
+                        n_submit=0,
+                        placeholder="Star name, e.g. HD 10647 or tau Cet",
+                        className="name-input",
+                    ),
+                    html.Button("Look up", id="lookup", n_clicks=0, className="primary"),
+                ],
+                className="search",
+            ),  # fmt: skip
+            html.Div(
+                [
+                    html.Button(
+                        "Fetch from catalogs", id="btn-fetch", n_clicks=0, className="primary", hidden=True
+                    ),
+                    html.Button("Refresh catalogs", id="btn-refresh", n_clicks=0, hidden=True),
+                    html.Button("Re-fit SED", id="btn-fit", n_clicks=0, hidden=True),
+                ],
+                className="actions",
+            ),
+            html.Div(id="message"),
+            html.Div(id="job-status"),
+            html.Main(
+                [
+                    html.Section(
+                        [html.H2("Star"), html.Div(id="summary"), html.H3("Disk"), html.Div(id="disk")],
+                        className="card two-columns",
+                    ),
+                    html.Section(
+                        [
+                            html.H2("Spectral energy distribution"),
+                            dcc.Checklist(
+                                id="shown-fits",
+                                options=fit_options,
+                                value=list(FIT_COLOURS),
+                                inline=True,
+                                className="checklist",
+                            ),
+                            dcc.Graph(id="sed", config={"displaylogo": False}, className="sed"),
+                        ],
+                        className="card",
+                    ),
+                    html.Section([html.H2("SED fits"), html.Div(id="fits")], className="card"),
+                    html.Section(
+                        [html.H2("Resolved disk observations"), html.Div(id="observations")], className="card"
+                    ),
+                    html.Section([html.H2("Photometry"), html.Div(id="photometry")], className="card"),
+                    html.Section([html.H2("Catalog queries"), html.Div(id="catalogs")], className="card"),
+                ],
+                id="content",
+                hidden=True,
+            ),  # fmt: skip
+        ],
+        className="page",
+    )
+
+    @app.callback(
+        Output("url", "search"),
+        Input("lookup", "n_clicks"),
+        Input("name", "n_submit"),
+        State("name", "value"),
+        prevent_initial_call=True,
+    )
+    def go_to_star(_clicks: int, _submitted: int, value: str | None) -> str:
+        name = (value or "").strip()
+        return f"?star={quote(name)}" if name else no_update
+
+    @app.callback(
+        Output("name", "value"),
+        Output("message", "children"),
+        Output("content", "hidden"),
+        Output("btn-fetch", "hidden"),
+        Output("btn-refresh", "hidden"),
+        Output("btn-fit", "hidden"),
+        Output("summary", "children"),
+        Output("disk", "children"),
+        Output("fits", "children"),
+        Output("observations", "children"),
+        Output("photometry", "children"),
+        Output("catalogs", "children"),
+        Output("curves", "data"),
+        Input("url", "search"),
+        Input("reload", "data"),
+    )
+    def show_star(search: str | None, _reload: int):  # noqa: ANN202
+        return render_star(api, search)
+
+    @app.callback(Output("sed", "figure"), Input("curves", "data"), Input("shown-fits", "value"))
+    def draw_sed(curves: dict | None, shown: list[str] | None):  # noqa: ANN202
+        return sed_figure(curves, tuple(shown or ()))
+
+    @app.callback(
+        Output("job", "data"),
+        Output("poll", "disabled"),
+        Output("reload", "data"),
+        Output("job-status", "children"),
+        Input("btn-fetch", "n_clicks"),
+        Input("btn-refresh", "n_clicks"),
+        Input("btn-fit", "n_clicks"),
+        Input("poll", "n_intervals"),
+        State("url", "search"),
+        State("job", "data"),
+        State("reload", "data"),
+        prevent_initial_call=True,
+    )
+    def run_jobs(_fetch, _refresh, _fit, _ticks, search, job, reloads):  # noqa: ANN001, ANN202
+        return step_job(api, ctx.triggered_id, search, job, reloads)
+
+    return app

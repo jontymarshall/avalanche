@@ -15,7 +15,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from stardb.models import Disk, Measurement, SedFit, Star
+from stardb.models import Disk, Measurement, Photometry, SedFit, Star
 from stardb.models import StellarFit as StellarFitRow
 from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, local_index
 from stardb.sed.disk import KINDS, DiskFit, DiskInputs, fit_disk
@@ -58,6 +58,29 @@ class SedReport:
 STAR_ONLY_BAND_PREFIXES = ("ALMA.star",)
 
 
+def fit_photometry_rows(star: Star) -> list[Photometry]:
+    """The photometry rows the fit uses: positive fluxes, minus saturated magnitudes (no error), star-only
+    fluxes, and low-resolution (IRAS) points where another catalog covers the band."""
+    rows = [
+        p
+        for p in star.photometry
+        if p.flux_jy is not None
+        and p.flux_jy > 0
+        and not (p.magnitude is not None and p.magnitude_err is None)
+        and not p.band.startswith(STAR_ONLY_BAND_PREFIXES)
+    ]
+    others = [p.wavelength_um for p in rows if p.catalog not in LOW_RESOLUTION_CATALOGS]
+    return [
+        p
+        for p in rows
+        if p.catalog not in LOW_RESOLUTION_CATALOGS
+        or not any(
+            1 / REDUNDANT_WAVELENGTH_RATIO <= w / p.wavelength_um <= REDUNDANT_WAVELENGTH_RATIO
+            for w in others
+        )
+    ]
+
+
 def photometer_for(star: Star, model_flux_at: Callable[[np.ndarray], np.ndarray] | None = None) -> Photometer:
     """The star's photometry as arrays: positive fluxes only.
 
@@ -71,24 +94,7 @@ def photometer_for(star: Star, model_flux_at: Callable[[np.ndarray], np.ndarray]
     Star-only fluxes (the ALMA stellar point source of REASONS) are left out: the belt flux is a separate
     component, and as a total flux the star's would pin the model to almost nothing at that wavelength.
     """
-    rows = [
-        p
-        for p in star.photometry
-        if p.flux_jy is not None
-        and p.flux_jy > 0
-        and not (p.magnitude is not None and p.magnitude_err is None)
-        and not p.band.startswith(STAR_ONLY_BAND_PREFIXES)
-    ]
-    others = [p.wavelength_um for p in rows if p.catalog not in LOW_RESOLUTION_CATALOGS]
-    rows = [
-        p
-        for p in rows
-        if p.catalog not in LOW_RESOLUTION_CATALOGS
-        or not any(
-            1 / REDUNDANT_WAVELENGTH_RATIO <= w / p.wavelength_um <= REDUNDANT_WAVELENGTH_RATIO
-            for w in others
-        )
-    ]
+    rows = fit_photometry_rows(star)
     factors = np.array(
         [
             1.0

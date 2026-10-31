@@ -56,14 +56,15 @@ class SourceRules:
     paper_keys: tuple[str, ...] = ()
     overrides: dict[str, bool] = field(default_factory=dict)  # source key -> already corrected
 
+    def is_paper(self, source: str | None) -> bool:
+        """True if `source` (a catalog or paper key) holds values taken from a paper."""
+        return source is not None and (source.startswith(self.paper_key_prefix) or source in self.paper_keys)
+
     def already_corrected(self, source: str | None) -> bool:
-        """True if the fluxes filed under `source` (a catalog or paper key) include the correction."""
+        """True if the fluxes filed under `source` include the correction."""
         if source in self.overrides:
             return self.overrides[source]
-        is_paper = source is not None and (
-            source.startswith(self.paper_key_prefix) or source in self.paper_keys
-        )
-        return self.papers_corrected if is_paper else self.catalogs_corrected
+        return self.papers_corrected if self.is_paper(source) else self.catalogs_corrected
 
 
 @dataclass(frozen=True)

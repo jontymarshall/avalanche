@@ -229,3 +229,10 @@ def test_jobs_also_run_on_a_real_worker_thread(factory) -> None:  # noqa: ANN001
         time.sleep(0.05)
     manager.shutdown()
     assert state["status"] == "done" and client.get("/star/HD 7").status_code == 200
+
+
+def test_sed_endpoint_needs_a_stellar_fit(client, factory) -> None:  # noqa: ANN001
+    assert client.get("/sed/HD 8").status_code == 404  # not stored
+    add_star(factory, 8, "HD 8")
+    response = client.get("/sed/HD 8")
+    assert response.status_code == 404 and "action 'fit'" in response.json()["detail"]

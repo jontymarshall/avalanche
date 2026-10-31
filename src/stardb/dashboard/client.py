@@ -1,0 +1,50 @@
+"""A small client for the stardb API, so the dashboard never touches the database directly."""
+
+import os
+
+import requests
+
+DEFAULT_API_URL = "http://127.0.0.1:8000"
+TIMEOUT_SECONDS = 120  # the first SED request loads the PHOENIX grid
+
+
+class ApiError(RuntimeError):
+    """The API could not be reached or answered with an error."""
+
+
+class ApiClient:
+    def __init__(self, base_url: str | None = None, session: requests.Session | None = None) -> None:
+        self.base_url = (base_url or os.environ.get("STARDB_API_URL") or DEFAULT_API_URL).rstrip("/")
+        self._session = session or requests.Session()
+
+    def _request(self, method: str, path: str, **kwargs: object) -> requests.Response:
+        try:
+            response = self._session.request(method, self.base_url + path, timeout=TIMEOUT_SECONDS, **kwargs)
+        except requests.RequestException as error:
+            raise ApiError(
+                f"cannot reach the stardb API at {self.base_url} ({error.__class__.__name__})"
+            ) from error
+        if response.status_code >= 500:
+            raise ApiError(f"the stardb API failed: {response.status_code} {response.text[:200]}")
+        return response
+
+    def star(self, name: str) -> dict | None:
+        """Everything stored for a star, or None if it is not in the database."""
+        response = self._request("GET", f"/star/{name}")
+        return response.json() if response.status_code == 200 else None
+
+    def sed(self, name: str) -> dict | None:
+        """Photometry and fitted curves, or None while the star has no stellar fit."""
+        response = self._request("GET", f"/sed/{name}")
+        return response.json() if response.status_code == 200 else None
+
+    def start_job(self, action: str, name: str) -> dict:
+        """Start a fetch, refresh or fit job; returns the job (see `stardb.jobs.Job`)."""
+        response = self._request("POST", "/jobs", json={"action": action, "name": name})
+        if response.status_code != 202:
+            raise ApiError(response.json().get("detail", response.text))
+        return response.json()
+
+    def job(self, job_id: str) -> dict | None:
+        response = self._request("GET", f"/jobs/{job_id}")
+        return response.json() if response.status_code == 200 else None
