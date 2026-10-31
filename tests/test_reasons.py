@@ -91,7 +91,10 @@ def test_ingest_stores_disk_photometry_and_star(session) -> None:
     assert (obs.regime, obs.instrument, obs.source) == ("mm", "ALMA", "reasons")
     assert obs.wavelength_um == pytest.approx(1350.0)
     assert (obs.radius_au, obs.radius_err_lo_au, obs.radius_err_hi_au) == (85.0, 2.0, 2.5)
-    assert disk.dust_temperature_k == 47.9 and disk.dust_temperature_err_lo_k == 2.8
+    assert (
+        disk.dust_temperature_k is None and disk.fractional_luminosity is None
+    )  # derived by the code, not read
+    assert disk.blackbody_radius_au is None and disk.dust_mass_mearth is None
     assert obs.width_au == 30.0 and obs.width_is_upper_limit and obs.width_err_lo_au is None
     assert (
         obs.inclination_deg == 49.0
@@ -99,7 +102,7 @@ def test_ingest_stores_disk_photometry_and_star(session) -> None:
         and not obs.inclination_is_upper_limit
     )
     assert obs.position_angle_deg == 14.0
-    assert star.lstar == 1.2 and star.lstar_err_lo == 0.1 and star.tstar == 6000.0 and star.rstar is None
+    assert star.lstar is None and star.tstar is None and star.rstar is None  # fitted by the code, not read
 
     belt = star.photometry[0]
     assert belt.band == "ALMA.1.35mm" and belt.wavelength_um == pytest.approx(1350.0)

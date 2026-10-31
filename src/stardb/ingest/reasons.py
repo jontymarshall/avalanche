@@ -4,14 +4,12 @@ REASONS is not a VizieR catalog, so it has no entry in config/catalogs.yaml. The
 
     Fbelt, Fstar        ALMA flux of the belt / the star at `wavelength` -> `photometry`
     R, width, h, inc, PA resolved geometry (one ALMA mm row)           -> `disk_observations`
-    f, rbb, Tcold       fractional luminosity, blackbody radius, dust T  -> primary `disks` row
-    Massmm              mm dust mass                                     -> primary `disks` row
-    Lstar, Rstar, Tstar fitted stellar parameters (only if still empty)  -> `stars`
     d, Age              distance, age                                    -> `measurements`
     *_1sigdwn/_1sigup   asymmetric errors (the file stores the lower error as a negative number)
 
 Units are not recorded in the file; the ones assumed here (UNITS below) follow the values' typical ranges.
-Not stored: Sigmatot, fracwidth and the group flags.
+Not stored: Sigmatot, fracwidth, the group flags, and everything the code derives itself from an SED fit
+(f, rbb, Tcold, Massmm, Lstar, Rstar, Tstar): the project computes one self-consistent set of those.
 """
 
 import logging
@@ -43,8 +41,6 @@ UNITS = {
     "Fstar": "uJy",
     "R": "au",
     "width": "au",
-    "rbb": "au",
-    "Massmm": "Mearth",
     "Age": "Myr",
 }
 
@@ -93,19 +89,8 @@ def _fill(target: object, row: pd.Series, columns: list[tuple[str, str, str]]) -
 
 
 def _disk_from_row(row: pd.Series) -> Disk:
-    """The disk's SED values, plus one mm observation (ALMA) holding its resolved geometry."""
+    """A disk row holding one mm observation (ALMA) with the resolved geometry."""
     disk = Disk(component="cold", method="literature", bibcode=REASONS_BIBCODE)
-    _fill(
-        disk,
-        row,
-        [
-            ("f", "fractional_luminosity", ""),
-            ("Tcold", "dust_temperature", "_k"),
-            ("rbb", "blackbody_radius", "_au"),
-            ("Massmm", "dust_mass", "_mearth"),
-        ],
-    )
-
     observation = DiskObservation(
         regime="mm",
         instrument="ALMA",
@@ -188,13 +173,6 @@ def store_reasons_row(session: Session, star: Star, row: pd.Series) -> None:
                     bibcode=REASONS_BIBCODE,
                 )
             )
-
-    for column, name in [("Lstar", "lstar"), ("Rstar", "rstar"), ("Tstar", "tstar")]:
-        if getattr(star, name) is None and (value := _value(row, column)) is not None:
-            lo, hi = _errors(row, column)
-            setattr(star, name, value)
-            setattr(star, f"{name}_err_lo", lo)
-            setattr(star, f"{name}_err_hi", hi)
 
     disk = _disk_from_row(row)
     disk.is_primary = not any(d.is_primary for d in star.disks)

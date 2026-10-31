@@ -91,7 +91,7 @@ numbers and citations are stored, never paper text.
 Values the code derives itself after ingestion are not taken from papers: dust temperature T_dust, λ0, β, R_bb, f_d,
 dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them out of the CSVs. Goal: the code fits the
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.
-(Not yet done: the SED fit, and the REASONS ingest still stores its own f_d, T_dust, R_bb, dust mass and L/R/T of the star.) Values are filed under `source_key` (default `paper_<bibcode>`).
+(Not yet done: the SED fit. The REASONS ingest already leaves these columns out.) Values are filed under `source_key` (default `paper_<bibcode>`).
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.
