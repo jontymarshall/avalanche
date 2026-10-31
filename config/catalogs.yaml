@@ -50,6 +50,27 @@ catalogs:
       - {column: phot_g_mean_mag, error_column: e_phot_g_mag, band: Gaia.G, wavelength_um: 0.637, zero_point_jy: 3296.0, kind: photometry}
       - {column: phot_rp_mean_mag, error_column: e_phot_rp_mag, band: Gaia.RP, wavelength_um: 0.762, zero_point_jy: 2555.0, kind: photometry}
 
+  # Gaia DR3 FLAME mass and age (Apsis astrophysical parameters), joined to gaia_source for the position. Ages are
+  # in Gyr; the fitter takes mass and age from here first (stardb/sed/fit.py).
+  - key: gaia_dr3_apsis
+    name: Gaia DR3 FLAME stellar mass and age
+    vizier_id: I/355/paramp
+    bibcode: 2023A&A...674A..26C
+    match_radius_arcsec: 3.0
+    verified: true
+    service: tap
+    tap_url: https://gea.esac.esa.int/tap-server/tap
+    tap_table: gaiadr3.gaia_source AS g JOIN gaiadr3.astrophysical_parameters AS ap USING (source_id)
+    epoch: 2016.0
+    id_column: source_id
+    columns:
+      - {column: mass_flame, parameter: mass_flame, unit: Msun, kind: measurement}
+      - {column: mass_flame_lower, parameter: mass_flame_lower, unit: Msun, kind: measurement}
+      - {column: mass_flame_upper, parameter: mass_flame_upper, unit: Msun, kind: measurement}
+      - {column: age_flame, parameter: age_flame, unit: Gyr, kind: measurement}
+      - {column: age_flame_lower, parameter: age_flame_lower, unit: Gyr, kind: measurement}
+      - {column: age_flame_upper, parameter: age_flame_upper, unit: Gyr, kind: measurement}
+
   # Parallax fallback when Gaia DR3 has none (new reduction, van Leeuwen 2007)
   - key: hipparcos
     name: Hipparcos (van Leeuwen 2007)

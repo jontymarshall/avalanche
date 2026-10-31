@@ -1,0 +1,411 @@
+import numpy as np
+import pytest
+from sqlalchemy import select
+
+from stardb.db import wide_table
+from stardb.models import Disk, DiskObservation, Measurement, Photometry, SedFit, Star
+from stardb.models import StellarFit as StellarFitRow
+from stardb.sed import disk as disk_module
+from stardb.sed.disk import (
+    DiskInputs,
+    assumed_radius_au,
+    blackbody_radius_au,
+    blackbody_temperature,
+    dust_mass_mearth,
+    fit_disk,
+    modified_blackbody_jy,
+    planck_nu,
+)
+from stardb.sed.fit import fit_all_stars, fit_star_sed, photometer_for
+from stardb.sed.phoenix import PhoenixGrid
+from stardb.sed.stellar import (
+    Photometer,
+    Quantity,
+    _model_flux,
+    extinction_av,
+    fit_star,
+    main_sequence_mass,
+    reddening_factor,
+    stellar_luminosity_lsun,
+)
+
+STAR_BANDS = [0.44, 0.55, 0.64, 0.76, 1.235, 1.662, 2.159, 3.35]
+DISK_BANDS = [12.0, 24.0, 60.0, 70.0, 100.0, 160.0, 450.0, 850.0]
+
+
+def blackbody_grid() -> PhoenixGrid:
+    """A stand-in for PHOENIX: surface flux pi * B_nu(T) (Jy) at each temperature node."""
+    teff = np.arange(3000.0, 12001.0, 250.0)
+    wave = np.logspace(np.log10(0.05), np.log10(5.4), 400)
+    flux = np.array([np.pi * planck_nu(wave, t) * 1e26 for t in teff])
+    return PhoenixGrid(teff, np.array([4.5]), np.array([0.0]), wave, np.log10(flux)[None, None])
+
+
+GRID = blackbody_grid()
+TEFF, RADIUS, DISTANCE = 5800.0, 1.0, 20.0
+LOG_OMEGA = (
+    -12.5
+)  # a fractional luminosity of a few 1e-4 around a sun-like star at 20 pc (test_disk_flux_scale)
+
+
+def star_flux(wave: np.ndarray) -> np.ndarray:
+    return _model_flux(GRID, np.asarray(wave, float), TEFF, RADIUS, DISTANCE, 4.5, 0.0, 0.0)
+
+
+def photometry(disk_temperature: float | None = None, with_limit: bool = False) -> Photometer:
+    wave = np.array(STAR_BANDS + (DISK_BANDS if disk_temperature else [12.0, 24.0, 60.0]))
+    flux = star_flux(wave)
+    if disk_temperature:
+        mask = wave >= 12.0
+        flux[mask] += modified_blackbody_jy(wave[mask], disk_temperature, LOG_OMEGA, 100.0, 1.0)
+    err = 0.03 * flux
+    limit = np.zeros(len(wave), dtype=bool)
+    if with_limit:  # an upper limit far above the model must not change the fit
+        wave, flux, err, limit = (
+            np.append(a, v) for a, v in [(wave, 1000.0), (flux, 1e3), (err, 0.0), (limit, True)]
+        )
+    return Photometer(wave, flux, err, limit)
+
+
+def star_fit(phot: Photometer | None = None):
+    return fit_star(phot or photometry(), DISTANCE, GRID, teff_start=5500.0)
+
+
+# --- model grid, extinction, mass ---
+
+
+def test_surface_flux_interpolates_between_temperature_nodes() -> None:
+    wave = np.array([0.55, 1.2])
+    at_nodes = [GRID.surface_flux_jy(wave, t)[0] for t in (5750.0, 6000.0)]
+    mid = GRID.surface_flux_jy(wave, 5875.0)[0]
+    assert at_nodes[0] < mid < at_nodes[1]
+    assert GRID.surface_flux_jy(wave, 5750.0)[0] == pytest.approx(
+        np.pi * planck_nu(0.55, 5750.0) * 1e26, rel=0.02
+    )
+
+
+def test_rayleigh_jeans_tail_beyond_the_model() -> None:
+    f10, f100 = GRID.surface_flux_jy(np.array([10.0, 100.0]), 5800.0)
+    assert f10 / f100 == pytest.approx(100.0, rel=1e-6)  # F_nu ~ lambda^-2
+
+
+def test_extinction_none_within_100_pc_then_one_magnitude_per_kpc() -> None:
+    assert extinction_av(99.0) == 0.0 and extinction_av(100.0) == 0.0
+    assert extinction_av(400.0) == pytest.approx(0.4)
+    wave = np.array([0.44, 0.55, 2.2, 10.0])
+    assert np.all(reddening_factor(wave, 0.0) == 1.0)
+    factor = reddening_factor(wave, 1.0)
+    assert factor[0] < factor[1] < factor[2] <= 1.0 and factor[3] == 1.0
+    assert factor[1] == pytest.approx(10 ** (-0.4), rel=0.05)  # A_V = 1 at 0.55 micron
+
+
+def test_main_sequence_mass_relation() -> None:
+    mass = main_sequence_mass(np.array([1.0, 16.0, 0.0334, 1.4 * 3.0**3.5, 32000.0 * 60.0]))
+    assert mass[0] == pytest.approx(1.0) and mass[1] == pytest.approx(2.0, rel=0.01)
+    assert mass[2] == pytest.approx(0.43, rel=0.03)
+    assert mass[3] == pytest.approx(3.0) and mass[4] == pytest.approx(60.0)
+    luminosities = np.logspace(-3, 5, 200)
+    assert np.all(np.diff(main_sequence_mass(luminosities)) > 0)  # monotonic across the segments
+
+
+# --- stellar fit ---
+
+
+def test_stellar_fit_recovers_the_star() -> None:
+    fit = star_fit()
+    assert fit.teff.value == pytest.approx(TEFF, rel=0.02)
+    assert fit.radius_rsun.value == pytest.approx(RADIUS, rel=0.05)
+    expected = float(stellar_luminosity_lsun(RADIUS, TEFF))
+    assert fit.luminosity_lsun.value == pytest.approx(expected, rel=0.1)
+    assert fit.av == 0.0 and fit.n_points == len(STAR_BANDS) and fit.chi2 < 3
+    assert fit.luminosity_lsun.err_lo is not None and fit.luminosity_lsun.err_hi is not None
+    assert fit.luminosity_lsun.err_lo >= 0 and fit.luminosity_lsun.err_hi >= 0
+
+
+def test_stellar_fit_without_a_start_temperature_and_with_noise() -> None:
+    rng = np.random.default_rng(3)
+    phot = photometry()
+    noisy = Photometer(
+        phot.wave_um,
+        phot.flux_jy * (1 + 0.02 * rng.standard_normal(len(phot.wave_um))),
+        phot.err_jy,
+        phot.is_limit,
+    )
+    fit = fit_star(noisy, DISTANCE, GRID)
+    assert fit.teff.value == pytest.approx(TEFF, rel=0.05)
+
+
+def test_distance_error_widens_the_radius_error() -> None:
+    narrow = fit_star(photometry(), DISTANCE, GRID, teff_start=5500.0)
+    wide = fit_star(photometry(), DISTANCE, GRID, distance_err_pc=2.0, teff_start=5500.0)
+    assert (wide.radius_rsun.err_hi or 0) > (narrow.radius_rsun.err_hi or 0)
+
+
+def test_stellar_fit_needs_enough_photometry() -> None:
+    phot = photometry()
+    few = phot.select(np.arange(len(phot.wave_um)) < 3)
+    with pytest.raises(ValueError, match="need 4"):
+        fit_star(few, DISTANCE, GRID)
+
+
+def test_stars_beyond_100_pc_are_reddened() -> None:
+    far = _model_flux(GRID, np.array([0.55]), TEFF, 1.0, 200.0, 4.5, 0.0, extinction_av(200.0))
+    unreddened = _model_flux(GRID, np.array([0.55]), TEFF, 1.0, 200.0, 4.5, 0.0, 0.0)
+    assert far[0] < unreddened[0]
+
+
+# --- disk formulas ---
+
+
+def test_blackbody_radius_matches_the_sons_paper() -> None:
+    # HD 10647: T = 44 K, L = 1.6 Lsun; the paper lists R_BB = 49 +- 6 au
+    assert float(blackbody_radius_au(44.0, 1.6)) == pytest.approx(50.6, abs=0.2)
+
+
+def test_temperature_and_radius_are_inverse_and_assumed_radius_follows_reasons() -> None:
+    radius = float(blackbody_radius_au(60.0, 2.0))
+    assert float(blackbody_temperature(radius, 2.0)) == pytest.approx(60.0)
+    assert float(assumed_radius_au(1.0)) == pytest.approx(92.0)
+    assert float(assumed_radius_au(10.0)) == pytest.approx(92.0 * 10**0.14)
+
+
+def test_dust_mass_formula() -> None:
+    mass = dust_mass_mearth(1e-3, 850.0, 50.0, 40.0, 1.0)  # 1 mJy at 850 micron, 50 pc, 40 K
+    kappa = 1.7 * 0.1
+    expected = 1e-3 * 1e-26 * (50 * 3.0856775814913673e16) ** 2 / (kappa * planck_nu(850.0, 40.0)) / 5.9722e24
+    assert mass == pytest.approx(expected)
+    assert dust_mass_mearth(2e-3, 850.0, 50.0, 40.0, 1.0) == pytest.approx(2 * mass)
+
+
+# --- disk fit ---
+
+
+def disk_inputs(temperature: float | None = 50.0, with_limit: bool = False) -> DiskInputs:
+    stellar = star_fit(photometry(None))
+    return DiskInputs(
+        phot=photometry(temperature, with_limit),
+        star_flux_at=stellar.flux_at,
+        distance_pc=DISTANCE,
+        distance_err_pc=None,
+        luminosity_lsun=stellar.luminosity_lsun.value,
+        luminosity_samples=stellar.luminosity_samples,
+    )
+
+
+def test_free_fit_recovers_the_disk() -> None:
+    fit = fit_disk(disk_inputs(50.0), "free")
+    assert fit.status == "ok" and fit.n_points == len(DISK_BANDS)
+    assert fit.temperature_k.value == pytest.approx(50.0, rel=0.15)
+    lum = star_fit(photometry(None)).luminosity_lsun.value
+    assert fit.radius_au.value == pytest.approx(
+        float(blackbody_radius_au(fit.temperature_k.value, lum)), rel=1e-3
+    )
+    assert 1e-6 < fit.fractional_luminosity.value < 1e-2
+    assert fit.dust_mass_mearth is not None and fit.dust_mass_mearth.value > 0  # data at 850 micron
+    assert fit.shape_free and fit.lambda0_um is not None and fit.beta is not None
+    assert fit.temperature_k.err_lo is not None and fit.chi2 is not None
+
+
+def test_disk_flux_scale() -> None:
+    lum = float(stellar_luminosity_lsun(RADIUS, TEFF))
+    f_d = disk_module.dust_luminosity_lsun(DISTANCE, 50.0, LOG_OMEGA, 100.0, 1.0) / lum
+    assert 3e-5 < f_d < 1e-3
+
+
+def test_assumed_radius_fit_fixes_the_temperature_from_the_size_luminosity_relation() -> None:
+    inputs = disk_inputs(50.0)
+    fit = fit_disk(inputs, "assumed_radius")
+    lum = inputs.luminosity_lsun
+    radius = float(assumed_radius_au(lum))
+    assert fit.status == "ok" and fit.radius_au.value == pytest.approx(radius)
+    assert fit.temperature_k.value == pytest.approx(float(blackbody_temperature(radius, lum)))
+    assert fit.temperature_k.err_hi is not None and fit.temperature_k.err_hi > 0  # from R0 and gamma
+
+
+def test_resolved_radius_fit_uses_the_resolved_size() -> None:
+    inputs = disk_inputs(50.0)
+    fit = fit_disk(inputs, "resolved_radius", radius_au=Quantity(60.0, 5.0, 8.0))
+    assert fit.status == "ok" and fit.radius_au.value == 60.0
+    assert fit.temperature_k.value == pytest.approx(
+        float(blackbody_temperature(60.0, inputs.luminosity_lsun))
+    )
+    assert fit_disk(inputs, "resolved_radius").status == "no_radius"
+
+
+def test_no_excess_and_no_data() -> None:
+    inputs = disk_inputs(None)  # star only, plus 12 and 24 micron photospheric points
+    assert fit_disk(inputs, "free").status == "no_excess"
+    nothing = DiskInputs(
+        photometry(None).select(np.array(STAR_BANDS + [12.0, 24.0, 60.0]) < 4.0),
+        inputs.star_flux_at,
+        DISTANCE,
+        None,
+        1.0,
+        np.array([]),
+    )
+    assert fit_disk(nothing, "free").status == "no_data"
+
+
+def test_an_unconstraining_upper_limit_does_not_change_the_fit() -> None:
+    plain = fit_disk(disk_inputs(50.0), "free")
+    limited = fit_disk(disk_inputs(50.0, with_limit=True), "free")
+    assert limited.temperature_k.value == pytest.approx(plain.temperature_k.value, rel=0.02)
+
+
+def test_unknown_kind_is_rejected() -> None:
+    with pytest.raises(ValueError, match="unknown fit kind"):
+        fit_disk(disk_inputs(50.0), "bogus")
+
+
+# --- end to end ---
+
+
+def make_star(session, with_disk: bool = True, distance: float | None = DISTANCE) -> Star:
+    star = Star(simbad_oid=1, main_id="HD 1", ra_deg=1.0, dec_deg=1.0, distance_pc=distance)
+    phot = photometry(50.0 if with_disk else None)
+    for wave, flux, err, limit in zip(phot.wave_um, phot.flux_jy, phot.err_jy, phot.is_limit, strict=True):
+        star.photometry.append(
+            Photometry(
+                band=f"b{wave}",
+                wavelength_um=float(wave),
+                flux_jy=float(flux),
+                flux_err_jy=float(err),
+                is_upper_limit=bool(limit),
+                catalog="t",
+            )
+        )
+    session.add(star)
+    session.commit()
+    return star
+
+
+def test_fit_star_sed_stores_star_and_disk_results(session) -> None:
+    star = make_star(session)
+    report = fit_star_sed(session, star, grid=GRID)
+    session.commit()
+
+    assert report.stellar_status == "ok" and report.mass_source == "main_sequence"
+    assert report.disk_status == {"free": "ok", "assumed_radius": "ok", "resolved_radius": "no_radius"}
+    assert star.tstar == pytest.approx(TEFF, rel=0.03) and star.rstar == pytest.approx(RADIUS, rel=0.06)
+    assert star.lstar_err_lo is not None and star.tstar_err_hi is not None
+    assert star.mstar == pytest.approx(float(main_sequence_mass(star.lstar)[0]))
+    assert star.mstar_source == "main_sequence" and star.age_myr is None and star.moving_group == "field"
+
+    row = session.scalars(select(StellarFitRow)).one()
+    assert row.status == "ok" and row.extinction_av == 0.0 and "PHOENIX" in row.model_grid
+    fits = {f.kind: f for f in session.scalars(select(SedFit))}
+    assert set(fits) == {"free", "assumed_radius", "resolved_radius"}
+    assert fits["free"].status == "ok" and fits["resolved_radius"].status == "no_radius"
+    disk = next(d for d in star.disks if d.method == "sed_fit")
+    assert disk.is_primary and disk.dust_temperature_k == fits["free"].temperature_k
+    assert disk.blackbody_radius_au == fits["free"].radius_au and disk.fractional_luminosity is not None
+    assert disk.lambda0_um is not None and disk.beta is not None
+
+
+def test_a_resolved_radius_from_observations_gives_the_third_fit(session) -> None:
+    star = make_star(session)
+    star.disks.append(Disk(component="cold", method="literature", bibcode="X"))
+    star.disks[0].observations.append(
+        DiskObservation(regime="mm", source="s", radius_au=80.0, radius_err_lo_au=5.0, radius_err_hi_au=6.0)
+    )
+    session.commit()
+    report = fit_star_sed(session, star, grid=GRID)
+    assert report.disk_status["resolved_radius"] == "ok"
+    fit = session.scalars(select(SedFit).where(SedFit.kind == "resolved_radius")).one()
+    assert fit.radius_au == 80.0
+
+
+def test_a_radius_limit_is_not_a_resolved_radius(session) -> None:
+    star = make_star(session)
+    star.disks.append(Disk(component="cold", method="literature", bibcode="X"))
+    star.disks[0].observations.append(
+        DiskObservation(regime="mm", source="s", radius_au=80.0, radius_is_upper_limit=True)
+    )
+    session.commit()
+    assert fit_star_sed(session, star, grid=GRID).disk_status["resolved_radius"] == "no_radius"
+
+
+def test_fitting_again_replaces_results(session) -> None:
+    star = make_star(session)
+    for _ in range(2):
+        fit_star_sed(session, star, grid=GRID)
+        session.commit()
+    assert len(session.scalars(select(SedFit)).all()) == 3
+    assert len(session.scalars(select(StellarFitRow)).all()) == 1
+    assert len([d for d in star.disks if d.method == "sed_fit"]) == 1
+
+
+def test_star_without_disk_excess_gets_stellar_values_only(session) -> None:
+    star = make_star(session, with_disk=False)
+    report = fit_star_sed(session, star, grid=GRID)
+    assert report.stellar_status == "ok" and set(report.disk_status.values()) == {"no_excess"}
+    assert star.lstar is not None and not [d for d in star.disks if d.method == "sed_fit"]
+
+
+def test_star_without_distance_is_reported(session) -> None:
+    star = make_star(session, distance=None)
+    report = fit_star_sed(session, star, grid=GRID)
+    assert report.stellar_status == "no_distance" and star.lstar is None and report.disk_status == {}
+
+
+def test_gaia_flame_mass_and_age_come_first(session) -> None:
+    star = make_star(session)
+    for name, value in [
+        ("mass_flame", 1.1), ("mass_flame_lower", 1.0), ("mass_flame_upper", 1.25),
+        ("age_flame", 4.0), ("age_flame_lower", 3.0), ("age_flame_upper", 5.5),
+    ]:  # fmt: skip
+        star.measurements.append(Measurement(parameter=name, value=value, catalog="gaia_dr3_apsis"))
+    session.commit()
+    fit_star_sed(session, star, grid=GRID)
+    assert star.mstar == 1.1 and star.mstar_source == "gaia_flame"
+    assert star.mstar_err_lo == pytest.approx(0.1) and star.mstar_err_hi == pytest.approx(0.15)
+    assert star.age_myr == pytest.approx(4000.0) and star.age_source == "gaia_flame"
+    assert (star.age_err_lo_myr, star.age_err_hi_myr) == (pytest.approx(1000.0), pytest.approx(1500.0))
+
+
+def test_an_uploaded_age_is_not_overwritten(session) -> None:
+    star = make_star(session)
+    star.age_myr, star.age_source = 45.0, "paper"
+    star.measurements.append(Measurement(parameter="age_flame", value=4.0, catalog="gaia_dr3_apsis"))
+    session.commit()
+    fit_star_sed(session, star, grid=GRID)
+    assert star.age_myr == 45.0 and star.age_source == "paper"
+
+
+def test_fit_all_stars_and_the_group_view(session) -> None:
+    make_star(session)
+    reports = fit_all_stars(session, grid=GRID)
+    assert [r.stellar_status for r in reports] == ["ok"]
+    row = wide_table(session, catalog_priority=[]).iloc[0]
+    assert row["moving_group"] == "field" and row["mstar_source"] == "main_sequence"
+    assert row["disk_lambda0_um"] > 0 and row["disk_beta"] >= 0 and row["disk_dust_temperature_k"] > 0
+
+
+def test_photometer_ignores_non_positive_fluxes(session) -> None:
+    star = make_star(session)
+    star.photometry.append(Photometry(band="bad", wavelength_um=5.0, flux_jy=-1.0, catalog="t"))
+    assert -1.0 not in photometer_for(star).flux_jy
+
+
+def test_saturated_magnitudes_without_an_error_are_left_out(session) -> None:
+    star = make_star(session)
+    star.photometry.append(
+        Photometry(
+            band="W1", wavelength_um=3.35, flux_jy=500.0, magnitude=3.0, magnitude_err=None, catalog="allwise"
+        )
+    )
+    star.photometry.append(
+        Photometry(band="IRAS.5000", wavelength_um=5000.0, flux_jy=6.0, catalog="iras_psc")
+    )
+    phot = photometer_for(star)
+    assert 500.0 not in phot.flux_jy  # a magnitude with no error is dropped
+    assert 6.0 in phot.flux_jy  # a plain flux without an error is kept (and treated as 20% uncertain)
+
+
+def test_iras_points_are_dropped_only_where_a_better_catalog_covers_the_band(session) -> None:
+    star = make_star(session, with_disk=False)
+    star.photometry.append(Photometry(band="IRAS.12", wavelength_um=12.0, flux_jy=9.0, catalog="iras_psc"))
+    star.photometry.append(Photometry(band="IRAS.150", wavelength_um=150.0, flux_jy=1.0, catalog="iras_psc"))
+    phot = photometer_for(star)
+    assert 9.0 not in phot.flux_jy  # make_star has a 12 micron point from another catalog
+    assert 1.0 in phot.flux_jy  # nothing else is within a factor of 1.7 of 150 micron

@@ -46,6 +46,8 @@ STAR_FIELDS = [
     "age_err_lo_myr",
     "age_err_hi_myr",
     "age_source",
+    "moving_group",
+    "mstar_source",
 ]
 
 # Disk fields exposed as disk_* columns in the group view
@@ -72,6 +74,12 @@ PRIMARY_DISK_FIELDS = [
     "position_angle_deg",
     "position_angle_err_lo_deg",
     "position_angle_err_hi_deg",
+    "lambda0_um",
+    "lambda0_err_lo_um",
+    "lambda0_err_hi_um",
+    "beta",
+    "beta_err_lo",
+    "beta_err_hi",
     "eccentricity",
     "eccentricity_err_lo",
     "eccentricity_err_hi",

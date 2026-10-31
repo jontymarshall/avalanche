@@ -17,6 +17,8 @@ dependencies = [
     "dash>=2.18",
     "pdfplumber>=0.11.10",
     "requests>=2.34.2",
+    "lmfit>=1.3.4",
+    "dust-extinction>=1.7",
 ]
 
 [dependency-groups]

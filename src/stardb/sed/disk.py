@@ -1,0 +1,309 @@
+"""Disk SED fit: a modified blackbody fitted to the flux left over after the stellar model is subtracted.
+
+Three fits are made for every disk, differing in what fixes the dust temperature (see `stardb.models.SedFit`):
+
+    free              temperature fitted; radius is the blackbody radius R_bb = (278.3 / T)^2 sqrt(L) au
+    assumed_radius    temperature from R = R0 (L / Lsun)^gamma (Matra et al. 2025: R0 = 92 +- 6 au,
+                      gamma = 0.14 +- 0.03)
+    resolved_radius   temperature from the spatially resolved radius, when one exists
+
+with T = 278.3 K * L^0.25 / sqrt(R / au) for blackbody grains. The emission is Omega * B_nu(T), times
+(lambda0 / lambda)^beta beyond lambda0. Fitting uses lmfit; errors are percentiles of draws from the fit
+covariance together with the errors on the stellar luminosity, the radius and the distance.
+"""
+
+import logging
+from dataclasses import dataclass, field
+
+import numpy as np
+from lmfit import Parameters, minimize
+
+from stardb.sed.stellar import (
+    L_SUN_W,
+    PARSEC_M,
+    SAMPLES,
+    STELLAR_MAX_UM,
+    Photometer,
+    Quantity,
+    effective_errors,
+    percentile_errors,
+    sample_covariance,
+)
+
+logger = logging.getLogger(__name__)
+
+PLANCK = 6.62607015e-34
+BOLTZMANN = 1.380649e-23
+LIGHT_SPEED = 2.99792458e8
+EARTH_MASS_KG = 5.9722e24
+AU_PER_BLACKBODY = 278.3  # K au^0.5 L^-0.25: T = 278.3 L^0.25 / sqrt(R)
+
+# Radius-luminosity relation of the REASONS belts (Matra et al. 2025): R = R0 * L**gamma, in au
+R0_AU, R0_ERR_AU = 92.0, 6.0
+GAMMA, GAMMA_ERR = 0.14, 0.03
+
+DEFAULT_LAMBDA0_UM, DEFAULT_BETA = 100.0, 1.0  # used when the data cannot constrain the shape
+KAPPA_850_CM2_G = 1.7  # dust opacity at 850 micron (Pollack et al. 1994; Dent et al. 2000)
+MIN_LONG_POINTS = 2  # detections beyond 100 micron needed to fit lambda0 and beta
+MIN_FREE_SHAPE_POINTS = 5
+EXCESS_MIN_UM = 12.0  # an excess must be seen at or beyond this wavelength ...
+EXCESS_MIN_SIGMA = 3.0  # ... at this significance for a disk to be fitted
+MASS_MIN_UM = 800.0  # dust mass needs a measurement at millimetre wavelengths
+CALIBRATION_FLOOR = 0.05
+
+KINDS = ("free", "assumed_radius", "resolved_radius")
+
+
+def planck_nu(wave_um: np.ndarray, temperature: float) -> np.ndarray:
+    """Planck B_nu in W / m^2 / Hz / sr."""
+    wave_m = np.asarray(wave_um, dtype=float) * 1e-6
+    frequency = LIGHT_SPEED / wave_m
+    exponent = np.minimum(PLANCK * frequency / (BOLTZMANN * temperature), 700.0)
+    return 2 * PLANCK * frequency**3 / LIGHT_SPEED**2 / np.expm1(exponent)
+
+
+def modified_blackbody_jy(
+    wave_um: np.ndarray, temperature: float, log_omega: float, lambda0: float, beta: float
+) -> np.ndarray:
+    """Disk flux density in Jy: Omega * B_nu(T), falling as (lambda0 / lambda)^beta beyond lambda0."""
+    wave = np.asarray(wave_um, dtype=float)
+    shape = np.where(wave > lambda0, (lambda0 / wave) ** beta, 1.0)
+    return 10**log_omega * planck_nu(wave, temperature) * shape * 1e26
+
+
+def blackbody_temperature(radius_au: np.ndarray, luminosity_lsun: np.ndarray) -> np.ndarray:
+    """Equilibrium temperature of blackbody grains at `radius_au` from a star: 278.3 K L^0.25 / sqrt(R)."""
+    return AU_PER_BLACKBODY * np.asarray(luminosity_lsun) ** 0.25 / np.sqrt(radius_au)
+
+
+def blackbody_radius_au(temperature: np.ndarray, luminosity_lsun: np.ndarray) -> np.ndarray:
+    """R_bb = (278.3 / T)^2 sqrt(L) in au (Wyatt 2008)."""
+    return (AU_PER_BLACKBODY / np.asarray(temperature)) ** 2 * np.sqrt(luminosity_lsun)
+
+
+def assumed_radius_au(luminosity_lsun: np.ndarray, r0: float = R0_AU, gamma: float = GAMMA) -> np.ndarray:
+    """The size-luminosity relation R = R0 * L^gamma (au)."""
+    return r0 * np.asarray(luminosity_lsun) ** gamma
+
+
+def dust_luminosity_lsun(
+    distance_pc: float, temperature: float, log_omega: float, lambda0: float, beta: float
+) -> float:
+    """Integrated disk luminosity 4 pi d^2 * integral(F_nu dnu), in solar luminosities."""
+    wave = np.logspace(0.0, 3.8, 600)  # 1 micron to 6 mm
+    flux_si = modified_blackbody_jy(wave, temperature, log_omega, lambda0, beta) * 1e-26  # W / m^2 / Hz
+    frequency = LIGHT_SPEED / (wave * 1e-6)
+    integral = np.trapezoid(flux_si[::-1], frequency[::-1])  # frequency ascending
+    return float(4 * np.pi * (distance_pc * PARSEC_M) ** 2 * integral / L_SUN_W)
+
+
+def dust_mass_mearth(
+    flux_jy: float, wave_um: float, distance_pc: float, temperature: float, beta: float
+) -> float:
+    """Optically thin dust mass M = F d^2 / (kappa B_nu(T)); kappa = 1.7 cm^2/g (850 micron / lambda)^beta."""
+    kappa = KAPPA_850_CM2_G * 0.1 * (850.0 / wave_um) ** beta  # m^2 / kg
+    mass_kg = flux_jy * 1e-26 * (distance_pc * PARSEC_M) ** 2 / (kappa * planck_nu(wave_um, temperature))
+    return float(mass_kg / EARTH_MASS_KG)
+
+
+@dataclass
+class DiskFit:
+    kind: str
+    status: str  # "ok", "no_excess", "no_data", "failed"
+    message: str = ""
+    n_points: int = 0
+    chi2: float | None = None
+    dof: int | None = None
+    shape_free: bool = False
+    temperature_k: Quantity | None = None
+    radius_au: Quantity | None = None
+    fractional_luminosity: Quantity | None = None
+    dust_mass_mearth: Quantity | None = None
+    lambda0_um: Quantity | None = None
+    beta: Quantity | None = None
+    model_wave_um: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
+    model_flux_jy: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
+
+
+@dataclass
+class DiskInputs:
+    """Everything a disk fit needs from the star."""
+
+    phot: Photometer
+    star_flux_at: object  # callable: wavelength (micron) -> stellar flux (Jy)
+    distance_pc: float
+    distance_err_pc: float | None
+    luminosity_lsun: float
+    luminosity_samples: np.ndarray
+
+
+def _excess(inputs: DiskInputs) -> tuple[Photometer, np.ndarray, np.ndarray]:
+    """Photometry beyond the stellar window, the stellar flux there, and the effective errors."""
+    far = inputs.phot.select((inputs.phot.wave_um > STELLAR_MAX_UM) & (inputs.phot.flux_jy > 0))
+    star = np.asarray(inputs.star_flux_at(far.wave_um))  # type: ignore[operator]
+    return far, star, effective_errors(far.flux_jy, far.err_jy, CALIBRATION_FLOOR)
+
+
+def has_excess(inputs: DiskInputs) -> bool:
+    """True if some band at or beyond 12 micron lies at least 3 sigma above the stellar model."""
+    far, star, sigma = _excess(inputs)
+    mask = (far.wave_um >= EXCESS_MIN_UM) & ~far.is_limit
+    return bool(np.any(((far.flux_jy - star)[mask] / sigma[mask]) >= EXCESS_MIN_SIGMA))
+
+
+def fit_disk(
+    inputs: DiskInputs,
+    kind: str,
+    *,
+    radius_au: Quantity | None = None,
+    r0: tuple[float, float] = (R0_AU, R0_ERR_AU),
+    gamma: tuple[float, float] = (GAMMA, GAMMA_ERR),
+) -> DiskFit:
+    """One disk fit of the given `kind`. `radius_au` is required for "resolved_radius"."""
+    far, star, sigma = _excess(inputs)
+    if len(far.wave_um) < 3:
+        return DiskFit(kind, "no_data", f"only {len(far.wave_um)} photometry points beyond 4 micron")
+    if not has_excess(inputs):
+        return DiskFit(kind, "no_excess", "no band at or beyond 12 micron is 3 sigma above the stellar model")
+
+    luminosity, distance = inputs.luminosity_lsun, inputs.distance_pc
+    limit_sigma = 3.0
+    excess = far.flux_jy - star
+    n_long = int(np.sum((far.wave_um >= 100.0) & ~far.is_limit))
+    shape_free = n_long >= MIN_LONG_POINTS and int(np.sum(~far.is_limit)) >= MIN_FREE_SHAPE_POINTS
+
+    fixed_temperature: float | None = None
+    if kind == "assumed_radius":
+        radius = float(assumed_radius_au(luminosity, r0[0], gamma[0]))
+        fixed_temperature = float(blackbody_temperature(radius, luminosity))
+    elif kind == "resolved_radius":
+        if radius_au is None:
+            return DiskFit(kind, "no_radius", "no resolved radius is known for this disk")
+        radius = radius_au.value
+        fixed_temperature = float(blackbody_temperature(radius, luminosity))
+    elif kind != "free":
+        raise ValueError(f"unknown fit kind {kind!r}")
+
+    def residual(p: Parameters) -> np.ndarray:
+        model = modified_blackbody_jy(
+            far.wave_um, p["temperature"].value, p["log_omega"].value, p["lambda0"].value, p["beta"].value
+        )
+        res = (excess - model) / sigma
+        # an upper limit only counts against the model when the model exceeds it
+        limit_room = np.maximum(far.flux_jy - star, 0.0)
+        over = np.maximum(model - limit_room, 0.0) / np.maximum(far.flux_jy / limit_sigma, 1e-30)
+        return np.where(far.is_limit, over, res)
+
+    def run(start_temperature: float) -> object:
+        params = Parameters()
+        params.add("temperature", value=start_temperature, min=8.0, max=400.0, vary=fixed_temperature is None)
+        params.add("log_omega", value=-12.0, min=-20.0, max=-5.0)
+        params.add("lambda0", value=DEFAULT_LAMBDA0_UM, min=10.0, max=1000.0, vary=shape_free)
+        params.add("beta", value=DEFAULT_BETA, min=0.0, max=3.0, vary=shape_free)
+        # start the amplitude so the model roughly matches the brightest excess
+        peak = int(np.argmax(excess / sigma))
+        unit = modified_blackbody_jy(
+            far.wave_um[peak : peak + 1], start_temperature, 0.0, DEFAULT_LAMBDA0_UM, DEFAULT_BETA
+        )[0]
+        params["log_omega"].set(value=float(np.clip(np.log10(max(excess[peak], 1e-9) / unit), -20, -5)))
+        return minimize(residual, params)
+
+    starts = [fixed_temperature] if fixed_temperature is not None else [30.0, 60.0, 100.0, 150.0]
+    fits = [run(t) for t in starts]
+    best = min(fits, key=lambda r: float(np.sum(r.residual**2)))  # type: ignore[attr-defined]
+    p = best.params  # type: ignore[attr-defined]
+    temperature = p["temperature"].value
+    log_omega, lambda0, beta = p["log_omega"].value, p["lambda0"].value, p["beta"].value
+    chi2 = float(np.sum(best.residual**2))  # type: ignore[attr-defined]
+    n_free = sum(par.vary for par in p.values())
+    dof = max(len(far.wave_um) - n_free, 1)
+
+    # derived values at the best fit
+    r_value = float(blackbody_radius_au(temperature, luminosity)) if kind == "free" else float(radius)
+    f_d = dust_luminosity_lsun(distance, temperature, log_omega, lambda0, beta) / luminosity
+    mm = (far.wave_um >= MASS_MIN_UM) & ~far.is_limit
+    mass_wave = float(far.wave_um[mm].max()) if np.any(mm) else None
+
+    def mass_for(t: float, lo: float, l0: float, b: float, d: float) -> float:
+        flux = float(modified_blackbody_jy(np.array([mass_wave]), t, lo, l0, b)[0])
+        return dust_mass_mearth(flux, mass_wave, d, t, b)  # type: ignore[arg-type]
+
+    mass_value = mass_for(temperature, log_omega, lambda0, beta, distance) if mass_wave else None
+
+    # errors: draw the fitted parameters from their covariance, and the star / radius quantities from theirs
+    rng = np.random.default_rng(1)
+    free_names = [name for name, par in p.items() if par.vary]
+    covar = getattr(best, "covar", None)
+    draws = {name: np.full(SAMPLES, p[name].value) for name in p}
+    sample = sample_covariance([p[n].value for n in free_names], covar, rng) if free_names else None
+    if sample is not None:
+        for column, name in enumerate(free_names):
+            draws[name] = np.clip(sample[:, column], p[name].min, p[name].max)
+    lum_draws = (
+        np.resize(inputs.luminosity_samples, SAMPLES)
+        if len(inputs.luminosity_samples)
+        else np.full(SAMPLES, luminosity)
+    )
+    dist_draws = np.full(SAMPLES, distance)
+    if inputs.distance_err_pc:
+        dist_draws = np.abs(rng.normal(distance, inputs.distance_err_pc, SAMPLES))
+    if kind == "assumed_radius":
+        radius_draws = assumed_radius_au(
+            lum_draws, rng.normal(r0[0], r0[1], SAMPLES), rng.normal(gamma[0], gamma[1], SAMPLES)
+        )
+        draws["temperature"] = blackbody_temperature(radius_draws, lum_draws)
+    elif kind == "resolved_radius":
+        spread = max(radius_au.err_lo or 0.0, radius_au.err_hi or 0.0) if radius_au else 0.0  # type: ignore[union-attr]
+        radius_draws = np.abs(rng.normal(radius, spread, SAMPLES))
+        draws["temperature"] = blackbody_temperature(radius_draws, lum_draws)
+    else:
+        radius_draws = blackbody_radius_au(draws["temperature"], lum_draws)
+
+    f_draws = np.array(
+        [
+            dust_luminosity_lsun(
+                dist_draws[i],
+                draws["temperature"][i],
+                draws["log_omega"][i],
+                draws["lambda0"][i],
+                draws["beta"][i],
+            )
+            / lum_draws[i]
+            for i in range(0, SAMPLES, 4)  # integration is the slow part: a quarter of the draws is enough
+        ]
+    )
+    mass_q = None
+    if mass_wave and mass_value is not None:
+        mass_draws = np.array(
+            [
+                mass_for(
+                    draws["temperature"][i],
+                    draws["log_omega"][i],
+                    draws["lambda0"][i],
+                    draws["beta"][i],
+                    dist_draws[i],
+                )
+                for i in range(0, SAMPLES, 4)
+            ]
+        )
+        mass_q = percentile_errors(mass_value, mass_draws)
+
+    wave = np.logspace(np.log10(4.0), 3.5, 200)
+    return DiskFit(
+        kind=kind,
+        status="ok",
+        n_points=len(far.wave_um),
+        chi2=chi2,
+        dof=dof,
+        shape_free=shape_free,
+        temperature_k=percentile_errors(float(temperature), draws["temperature"]),
+        radius_au=percentile_errors(r_value, radius_draws),
+        fractional_luminosity=percentile_errors(float(f_d), f_draws),
+        dust_mass_mearth=mass_q,
+        lambda0_um=percentile_errors(float(lambda0), draws["lambda0"])
+        if shape_free
+        else Quantity(float(lambda0)),
+        beta=percentile_errors(float(beta), draws["beta"]) if shape_free else Quantity(float(beta)),
+        model_wave_um=wave,
+        model_flux_jy=modified_blackbody_jy(wave, temperature, log_omega, lambda0, beta),
+    )

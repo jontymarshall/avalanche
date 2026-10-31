@@ -1,0 +1,291 @@
+"""Fit a star's SED and store the results: stellar parameters, mass, age source and the three disk fits.
+
+    fit_star_sed(session, star)     stellar fit, mass, then the free / assumed / resolved radius disk fits
+    fit_all_stars(session)          the same for every star in the database
+
+The fitted values replace anything stored by an earlier fit. Values are never taken from papers: these
+parameters come only from this code (see CLAUDE.md).
+"""
+
+import logging
+from dataclasses import dataclass, field
+
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from stardb.models import Disk, Measurement, SedFit, Star
+from stardb.models import StellarFit as StellarFitRow
+from stardb.sed.disk import KINDS, DiskFit, DiskInputs, fit_disk
+from stardb.sed.phoenix import PhoenixGrid, load_grid
+from stardb.sed.stellar import (
+    Photometer,
+    Quantity,
+    StellarFit,
+    fit_star,
+    main_sequence_mass,
+    percentile_errors,
+)
+
+logger = logging.getLogger(__name__)
+
+# Regimes searched, in order, for a spatially resolved radius to fix the dust temperature
+RESOLVED_RADIUS_REGIMES = ["mm", "far_ir"]
+# Catalogs with arcminute beams, blended with neighbours and cirrus: their points are used only where no other
+# catalog has a band within a factor of 1.7 in wavelength (IRAS 60 micron goes when PACS 70 exists, IRAS 100
+# when PACS 100 or 160 exists).
+LOW_RESOLUTION_CATALOGS = {"iras_psc"}
+REDUNDANT_WAVELENGTH_RATIO = 1.7
+GAIA_CATALOG = "gaia_dr3"
+FLAME_CATALOG = "gaia_dr3_apsis"  # Gaia FLAME mass and age (astrophysical parameters)
+
+
+@dataclass
+class SedReport:
+    star: str
+    stellar_status: str = "not_run"
+    stellar_message: str = ""
+    mass_source: str | None = None
+    disk_status: dict[str, str] = field(default_factory=dict)  # kind -> status
+
+
+# --- inputs ---
+
+
+def photometer_for(star: Star) -> Photometer:
+    """The star's photometry as arrays: positive fluxes only.
+
+    Points of low-resolution catalogs (IRAS) are dropped where another catalog covers the band. A magnitude
+    with no error is left out: catalogs leave the error empty for saturated sources and
+    limits (e.g. AllWISE W1/W2 of a bright star), and such fluxes can be wrong by large factors.
+    """
+    rows = [
+        p
+        for p in star.photometry
+        if p.flux_jy is not None
+        and p.flux_jy > 0
+        and not (p.magnitude is not None and p.magnitude_err is None)
+    ]
+    others = [p.wavelength_um for p in rows if p.catalog not in LOW_RESOLUTION_CATALOGS]
+    rows = [
+        p
+        for p in rows
+        if p.catalog not in LOW_RESOLUTION_CATALOGS
+        or not any(
+            1 / REDUNDANT_WAVELENGTH_RATIO <= w / p.wavelength_um <= REDUNDANT_WAVELENGTH_RATIO
+            for w in others
+        )
+    ]
+    return Photometer(
+        wave_um=np.array([p.wavelength_um for p in rows], dtype=float),
+        flux_jy=np.array([p.flux_jy for p in rows], dtype=float),
+        err_jy=np.array([p.flux_err_jy if p.flux_err_jy is not None else np.nan for p in rows], dtype=float),
+        is_limit=np.array([bool(p.is_upper_limit) for p in rows], dtype=bool),
+    )
+
+
+def _measurement(session: Session, star: Star, catalog: str, parameter: str) -> float | None:
+    row = session.scalars(
+        select(Measurement)
+        .where(
+            Measurement.star_id == star.id, Measurement.catalog == catalog, Measurement.parameter == parameter
+        )
+        .order_by(Measurement.fetched_at.desc())
+    ).first()
+    return None if row is None else row.value
+
+
+def resolved_radius(star: Star) -> Quantity | None:
+    """A spatially resolved belt radius (not a limit), from the first regime in `RESOLVED_RADIUS_REGIMES`."""
+    for regime in RESOLVED_RADIUS_REGIMES:
+        candidates = [
+            o
+            for disk in star.disks
+            for o in disk.observations
+            if o.regime == regime and o.radius_au is not None and not o.radius_is_upper_limit
+        ]
+        if candidates:
+            best = min(candidates, key=lambda o: (not o.is_adopted, o.radius_err_hi_au or float("inf")))
+            return Quantity(best.radius_au, best.radius_err_lo_au, best.radius_err_hi_au)  # type: ignore[arg-type]
+    return None
+
+
+# --- star ---
+
+
+def _set_quantity(target: object, name: str, quantity: Quantity, suffix: str = "") -> None:
+    setattr(target, f"{name}{suffix}", quantity.value)
+    setattr(target, f"{name}_err_lo{suffix}", quantity.err_lo)
+    setattr(target, f"{name}_err_hi{suffix}", quantity.err_hi)
+
+
+def adopt_mass_and_age(session: Session, star: Star, luminosity: Quantity, samples: np.ndarray) -> str | None:
+    """Mass: Gaia FLAME, else MIST isochrones (not installed yet), else the main-sequence relation.
+
+    Age: Gaia FLAME only (kept when someone else set it, e.g. an uploaded value); MIST is not installed, the
+    main-sequence assumption gives no age, so it stays empty. Returns where the mass came from.
+    """
+    mass = _measurement(session, star, FLAME_CATALOG, "mass_flame")
+    if mass is not None:
+        low = _measurement(session, star, FLAME_CATALOG, "mass_flame_lower")
+        high = _measurement(session, star, FLAME_CATALOG, "mass_flame_upper")
+        star.mstar, star.mstar_source = mass, "gaia_flame"
+        star.mstar_err_lo = None if low is None else max(mass - low, 0.0)
+        star.mstar_err_hi = None if high is None else max(high - mass, 0.0)
+    else:
+        # MIST isochrones would go here; they are not installed, so use the main-sequence relation
+        value = float(main_sequence_mass(luminosity.value)[0])
+        quantity = percentile_errors(value, main_sequence_mass(samples)) if len(samples) else Quantity(value)
+        _set_quantity(star, "mstar", quantity)
+        star.mstar_source = "main_sequence"
+
+    age = _measurement(session, star, FLAME_CATALOG, "age_flame")  # Gyr
+    if age is not None and (star.age_myr is None or star.age_source == "gaia_flame"):
+        low = _measurement(session, star, FLAME_CATALOG, "age_flame_lower")
+        high = _measurement(session, star, FLAME_CATALOG, "age_flame_upper")
+        star.age_myr, star.age_source = age * 1000.0, "gaia_flame"
+        star.age_err_lo_myr = None if low is None else max(age - low, 0.0) * 1000.0
+        star.age_err_hi_myr = None if high is None else max(high - age, 0.0) * 1000.0
+    return star.mstar_source
+
+
+def _stellar_row(session: Session, star: Star) -> StellarFitRow:
+    row = session.scalars(select(StellarFitRow).where(StellarFitRow.star_id == star.id)).first()
+    if row is None:
+        row = StellarFitRow(star_id=star.id, status="pending")
+        session.add(row)
+    return row
+
+
+def fit_stellar(session: Session, star: Star, grid: PhoenixGrid) -> StellarFit | None:
+    """Fit the star, store Teff / R / L / mass and a `stellar_fits` row. None if it cannot be fitted."""
+    row = _stellar_row(session, star)
+    if star.distance_pc is None:
+        row.status, row.message = (
+            "no_distance",
+            "the star has no adopted distance (needs a positive parallax)",
+        )
+        return None
+    logg = _measurement(session, star, GAIA_CATALOG, "logg_gspphot")
+    teff_start = _measurement(session, star, GAIA_CATALOG, "teff_gspphot")
+    err = max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None
+    try:
+        fit = fit_star(
+            photometer_for(star),
+            star.distance_pc,
+            grid,
+            distance_err_pc=err,
+            teff_start=teff_start,
+            logg=4.5 if logg is None else logg,
+        )
+    except ValueError as error:
+        row.status, row.message = "too_few_points", str(error)
+        return None
+    except Exception as error:  # noqa: BLE001 - one bad star must not stop a batch
+        logger.exception("stellar fit failed for %s", star.main_id)
+        row.status, row.message = "failed", str(error)[:300]
+        return None
+
+    _set_quantity(star, "tstar", fit.teff)
+    _set_quantity(star, "rstar", fit.radius_rsun)
+    _set_quantity(star, "lstar", fit.luminosity_lsun)
+    adopt_mass_and_age(session, star, fit.luminosity_lsun, fit.luminosity_samples)
+    row.status, row.message = "ok", None
+    row.model_grid, row.n_points, row.chi2, row.dof, row.extinction_av = (
+        fit.model_grid, fit.n_points, fit.chi2, fit.dof, fit.av,
+    )  # fmt: skip
+    return fit
+
+
+# --- disk ---
+
+
+def _store_disk_fit(session: Session, star: Star, fit: DiskFit) -> None:
+    row = session.scalars(
+        select(SedFit).where(SedFit.star_id == star.id, SedFit.kind == fit.kind, SedFit.component == "cold")
+    ).first()
+    if row is None:
+        row = SedFit(star_id=star.id, kind=fit.kind, component="cold")
+        session.add(row)
+    row.status, row.message = fit.status, fit.message or None
+    row.n_points, row.chi2, row.dof, row.shape_free = fit.n_points, fit.chi2, fit.dof, fit.shape_free
+    for name, suffix, quantity in [
+        ("temperature", "_k", fit.temperature_k),
+        ("radius", "_au", fit.radius_au),
+        ("fractional_luminosity", "", fit.fractional_luminosity),
+        ("dust_mass", "_mearth", fit.dust_mass_mearth),
+        ("lambda0", "_um", fit.lambda0_um),
+        ("beta", "", fit.beta),
+    ]:
+        _set_quantity(row, name, quantity or Quantity(None), suffix)  # type: ignore[arg-type]
+
+
+def _write_sed_fit_disk(session: Session, star: Star, fit: DiskFit | None) -> None:
+    """Keep one `method="sed_fit"` disk row, filled from the free fit (removed without a usable fit)."""
+    for disk in [d for d in star.disks if d.method == "sed_fit" and d.component == "cold"]:
+        star.disks.remove(disk)
+    session.flush()  # delete the old row before a new primary one is inserted
+    if fit is None or fit.status != "ok":
+        return
+    disk = Disk(component="cold", method="sed_fit")
+    disk.is_primary = not any(d.is_primary for d in star.disks)
+    for name, suffix, quantity in [
+        ("fractional_luminosity", "", fit.fractional_luminosity),
+        ("dust_temperature", "_k", fit.temperature_k),
+        ("blackbody_radius", "_au", fit.radius_au),
+        ("dust_mass", "_mearth", fit.dust_mass_mearth),
+        ("lambda0", "_um", fit.lambda0_um),
+        ("beta", "", fit.beta),
+    ]:
+        if quantity is not None:
+            _set_quantity(disk, name, quantity, suffix)
+    star.disks.append(disk)
+
+
+def fit_disks(session: Session, star: Star, fit: StellarFit) -> dict[str, DiskFit]:
+    """The three disk fits for a star with a stellar fit; stores the results."""
+    inputs = DiskInputs(
+        phot=photometer_for(star),
+        star_flux_at=fit.flux_at,
+        distance_pc=float(star.distance_pc),  # type: ignore[arg-type]
+        distance_err_pc=max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None,
+        luminosity_lsun=fit.luminosity_lsun.value,
+        luminosity_samples=fit.luminosity_samples,
+    )
+    radius = resolved_radius(star)
+    fits: dict[str, DiskFit] = {}
+    for kind in KINDS:
+        try:
+            fits[kind] = fit_disk(inputs, kind, radius_au=radius)
+        except Exception as error:  # noqa: BLE001 - record and carry on with the other kinds
+            logger.exception("%s disk fit failed for %s", kind, star.main_id)
+            fits[kind] = DiskFit(kind, "failed", str(error)[:300])
+        _store_disk_fit(session, star, fits[kind])
+    session.flush()
+    _write_sed_fit_disk(session, star, fits.get("free"))
+    return fits
+
+
+def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = None) -> SedReport:
+    """Fit the star and its disk, store everything, and report the outcome of each step. Caller commits."""
+    report = SedReport(star=star.main_id)
+    stellar = fit_stellar(session, star, grid or load_grid())
+    row = _stellar_row(session, star)
+    report.stellar_status, report.stellar_message = row.status, row.message or ""
+    report.mass_source = star.mstar_source if stellar else None
+    if stellar is None:
+        for disk in [d for d in star.disks if d.method == "sed_fit"]:
+            star.disks.remove(disk)
+        return report
+    report.disk_status = {kind: fit.status for kind, fit in fit_disks(session, star, stellar).items()}
+    return report
+
+
+def fit_all_stars(session: Session, *, grid: PhoenixGrid | None = None) -> list[SedReport]:
+    """`fit_star_sed` for every star, committing after each so a failure keeps earlier results."""
+    grid = grid or load_grid()
+    reports = []
+    for star in session.scalars(select(Star)).all():
+        reports.append(fit_star_sed(session, star, grid=grid))
+        session.commit()
+    return reports

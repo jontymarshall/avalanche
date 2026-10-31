@@ -93,6 +93,9 @@ class Star(Base):
     age_err_lo_myr: Mapped[float | None] = mapped_column(Float)
     age_err_hi_myr: Mapped[float | None] = mapped_column(Float)
     age_source: Mapped[str | None] = mapped_column(String(50))  # catalog key or reference
+    # Moving group / association the star belongs to; "field" when it belongs to no known group
+    moving_group: Mapped[str] = mapped_column(String(50), default="field")
+    mstar_source: Mapped[str | None] = mapped_column(String(50))  # "gaia_flame", "mist" or "main_sequence"
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
@@ -250,6 +253,14 @@ class Disk(Base):
 
     # Shape of an eccentric disk: eccentricity of the belt's ellipse, and the orientation angle of its
     # pericentre direction (degrees, east of north, in the sky plane; same sense as the position angle).
+    # Modified-blackbody shape from the SED fit: emission falls as (lambda0 / lambda)**beta beyond lambda0
+    lambda0_um: Mapped[float | None] = mapped_column(Float)
+    lambda0_err_lo_um: Mapped[float | None] = mapped_column(Float)
+    lambda0_err_hi_um: Mapped[float | None] = mapped_column(Float)
+    beta: Mapped[float | None] = mapped_column(Float)
+    beta_err_lo: Mapped[float | None] = mapped_column(Float)
+    beta_err_hi: Mapped[float | None] = mapped_column(Float)
+
     eccentricity: Mapped[float | None] = mapped_column(Float)
     eccentricity_err_lo: Mapped[float | None] = mapped_column(Float)
     eccentricity_err_hi: Mapped[float | None] = mapped_column(Float)
@@ -264,6 +275,73 @@ class Disk(Base):
     observations: Mapped[list["DiskObservation"]] = relationship(
         back_populates="disk", cascade="all, delete-orphan"
     )
+
+
+class StellarFit(Base):
+    """How the star's fitted parameters were obtained (one row per star, replaced on each fit)."""
+
+    __tablename__ = "stellar_fits"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(20))  # "ok", "no_distance", "too_few_points", "failed"
+    message: Mapped[str | None] = mapped_column(String(300))
+    model_grid: Mapped[str | None] = mapped_column(String(100))  # e.g. "PHOENIX-ACES logg=4.5 [M/H]=0.0"
+    n_points: Mapped[int | None] = mapped_column(Integer)
+    chi2: Mapped[float | None] = mapped_column(Float)
+    dof: Mapped[int | None] = mapped_column(Integer)
+    extinction_av: Mapped[float | None] = mapped_column(Float)  # 0 within 100 pc
+    fitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    star: Mapped[Star] = relationship()
+
+
+class SedFit(Base):
+    """One disk SED fit. Each disk gets up to three, differing in what fixes the dust temperature:
+
+    "free"             modified blackbody with free temperature; the radius is the blackbody radius R_bb
+    "assumed_radius"   temperature set by the radius R0 * L**gamma (the REASONS size-luminosity relation)
+    "resolved_radius"  temperature set by the spatially resolved radius, when one is known
+    """
+
+    __tablename__ = "sed_fits"
+    __table_args__ = (UniqueConstraint("star_id", "kind", "component"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    component: Mapped[str] = mapped_column(String(30), default="cold")
+    status: Mapped[str] = mapped_column(String(20))  # "ok", "no_excess", "no_data", "no_radius", "failed"
+    message: Mapped[str | None] = mapped_column(String(300))
+    n_points: Mapped[int | None] = mapped_column(Integer)
+    chi2: Mapped[float | None] = mapped_column(Float)
+    dof: Mapped[int | None] = mapped_column(Integer)
+    shape_free: Mapped[bool] = mapped_column(Boolean, default=False)  # lambda0 and beta fitted, else fixed
+
+    temperature_k: Mapped[float | None] = mapped_column(Float)
+    temperature_err_lo_k: Mapped[float | None] = mapped_column(Float)
+    temperature_err_hi_k: Mapped[float | None] = mapped_column(Float)
+    radius_au: Mapped[float | None] = mapped_column(
+        Float
+    )  # R_bb for "free", else the radius that was assumed
+    radius_err_lo_au: Mapped[float | None] = mapped_column(Float)
+    radius_err_hi_au: Mapped[float | None] = mapped_column(Float)
+    fractional_luminosity: Mapped[float | None] = mapped_column(Float)
+    fractional_luminosity_err_lo: Mapped[float | None] = mapped_column(Float)
+    fractional_luminosity_err_hi: Mapped[float | None] = mapped_column(Float)
+    dust_mass_mearth: Mapped[float | None] = mapped_column(Float)
+    dust_mass_err_lo_mearth: Mapped[float | None] = mapped_column(Float)
+    dust_mass_err_hi_mearth: Mapped[float | None] = mapped_column(Float)
+    lambda0_um: Mapped[float | None] = mapped_column(Float)
+    lambda0_err_lo_um: Mapped[float | None] = mapped_column(Float)
+    lambda0_err_hi_um: Mapped[float | None] = mapped_column(Float)
+    beta: Mapped[float | None] = mapped_column(Float)
+    beta_err_lo: Mapped[float | None] = mapped_column(Float)
+    beta_err_hi: Mapped[float | None] = mapped_column(Float)
+
+    fitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    star: Mapped[Star] = relationship()
 
 
 class DiskObservation(Base):

@@ -38,6 +38,7 @@ src/stardb/db.py            engine/session factory, init_db()
 src/stardb/catalogs.py      load and validate catalogs.yaml
 src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py
 src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)
+src/stardb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
 src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry() (query_stars: with the API)
 src/stardb/api.py           FastAPI: /star/{name}, /stars?filters, /jobs/{id}
 src/stardb/dashboard/       Dash app: single-star page, group page
@@ -91,7 +92,26 @@ numbers and citations are stored, never paper text.
 Values the code derives itself after ingestion are not taken from papers: dust temperature T_dust, λ0, β, R_bb, f_d,
 dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them out of the CSVs. Goal: the code fits the
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.
-(Not yet done: the SED fit. The REASONS ingest already leaves these columns out.) Values are filed under `source_key` (default `paper_<bibcode>`).
+(Done by `stardb/sed/`; the REASONS ingest leaves these columns out.) Values are filed under `source_key` (default `paper_<bibcode>`).
+
+## SED fitting (`stardb/sed/`)
+`fit_star_sed(session, star)` (and `fit_all_stars`) is the only source of lstar/rstar/tstar/mstar, T_dust, R_bb, f_d,
+dust mass, lambda0 and beta. Needs the star's adopted distance and its photometry. Uses lmfit throughout; errors are
+16th/84th percentiles of draws from the fit covariance plus the distance and luminosity errors.
+- **Star**: PHOENIX-ACES grid in `data/phoenix/` (binned and cached to `data/phoenix_grid.npz` on first use), fitted to
+  0.3-4 micron photometry; R from the angular size and distance, L = 4 pi R^2 sigma T^4. Extinction: none within
+  100 pc, else the pysed rule (Av = distance in kpc, Fitzpatrick 1999). Stored on `stars`, with a `stellar_fits` row.
+- **Mass and age**: mass from Gaia FLAME (`gaia_dr3_apsis` catalog), else MIST isochrones (not installed yet), else
+  the main-sequence mass-luminosity relation (`mstar_source` says which). Age from FLAME only, never overwriting an
+  uploaded age; otherwise empty. `moving_group` defaults to "field".
+- **Disk**: modified blackbody on the flux left after subtracting the star, fitted three ways (`sed_fits` table):
+  `free` (temperature fitted, radius = R_bb = (278.3/T)^2 sqrt(L)), `assumed_radius` (R = R0 L^gamma from REASONS,
+  Matra et al. 2025: R0 = 92 au, gamma = 0.14; temperature then follows) and `resolved_radius` (from a resolved,
+  non-limit radius in `disk_observations`, mm then far-IR). The free fit also fills a `method="sed_fit"` row in `disks`.
+  Dust mass needs a measurement at 800 micron or longer (kappa = 1.7 cm^2/g at 850 micron).
+- **Photometry used**: magnitudes without an error (saturated) are dropped; IRAS points are dropped where another
+  catalog has a band within a factor 1.7 in wavelength; a flux without an error counts as 20% uncertain.
+- Not done: MIST isochrones, colour corrections, robust handling of cirrus-contaminated IRAS 100 micron points.
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.

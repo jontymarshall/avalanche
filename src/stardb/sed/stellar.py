@@ -1,0 +1,239 @@
+"""Stellar SED fit: effective temperature, radius and luminosity from photometry, plus mass relations.
+
+The photosphere is a PHOENIX model scaled by (R / d)^2 and reddened by a Fitzpatrick (1999) curve. Stars
+within 100 pc get no extinction; beyond that the pysed rule applies (Av = distance in kpc, Rv = 3.1).
+Fitting uses lmfit; asymmetric errors come from sampling the fit covariance (plus the distance error) and
+taking the
+16th and 84th percentiles of each fitted or derived quantity.
+"""
+
+import logging
+from dataclasses import dataclass, field
+
+import numpy as np
+from lmfit import Parameters, minimize
+
+from stardb.sed.phoenix import PhoenixGrid
+
+logger = logging.getLogger(__name__)
+
+SIGMA_SB = 5.670374419e-8  # W / m^2 / K^4
+L_SUN_W = 3.828e26
+R_SUN_M = 6.957e8
+PARSEC_M = 3.0856775814913673e16
+NO_EXTINCTION_WITHIN_PC = 100.0
+RV = 3.1
+
+STELLAR_MIN_UM = 0.3  # shortward of this, chromospheric / UV excess
+STELLAR_MAX_UM = 4.0  # longward of this, disks start to contribute
+MIN_STELLAR_POINTS = 4
+MISSING_ERROR_FRACTION = 0.20  # assumed uncertainty of a flux whose catalog gives no error (e.g. IRAS)
+ERROR_FLOOR = 0.03  # photometry errors are never smaller than 3% of the flux (calibration, saturation)
+SAMPLES = 2000
+
+
+@dataclass
+class Photometer:
+    """Photometry as arrays: wavelength (micron), flux and error (Jy), upper-limit flag."""
+
+    wave_um: np.ndarray
+    flux_jy: np.ndarray
+    err_jy: np.ndarray
+    is_limit: np.ndarray
+
+    def select(self, mask: np.ndarray) -> "Photometer":
+        return Photometer(self.wave_um[mask], self.flux_jy[mask], self.err_jy[mask], self.is_limit[mask])
+
+
+@dataclass
+class Quantity:
+    """A value with positive lower and upper 1-sigma errors (None when not determined)."""
+
+    value: float
+    err_lo: float | None = None
+    err_hi: float | None = None
+
+
+@dataclass
+class StellarFit:
+    teff: Quantity
+    radius_rsun: Quantity
+    luminosity_lsun: Quantity
+    chi2: float
+    dof: int
+    n_points: int
+    av: float
+    model_grid: str
+    luminosity_samples: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
+    flux_at: "callable" = field(repr=False, default=None)  # wavelength (micron) -> best-fit stellar flux (Jy)
+
+
+def extinction_av(distance_pc: float) -> float:
+    """Visual extinction assumed for a star: none within 100 pc, else 1 mag per kpc (the pysed rule)."""
+    return 0.0 if distance_pc <= NO_EXTINCTION_WITHIN_PC else distance_pc / 1000.0
+
+
+def reddening_factor(wave_um: np.ndarray, av: float) -> np.ndarray:
+    """Multiplicative flux factor 10^(-0.4 A_lambda) from a Fitzpatrick (1999) curve.
+
+    The curve is defined for 0.1-3.3 micron; longward of that the extinction is taken as zero (it is below 4%
+    of Av there) and shortward of it the 0.1 micron value is used.
+    """
+    wave = np.asarray(wave_um, dtype=float)
+    if av <= 0:
+        return np.ones_like(wave)
+    from dust_extinction.parameter_averages import F99
+
+    model = F99(Rv=RV)
+    x = 1.0 / np.clip(wave, 0.1, None)  # inverse micron
+    inside = (x >= 0.3) & (x <= 10.0)
+    a_lambda = np.zeros_like(wave)
+    a_lambda[inside] = av * model.evaluate(x[inside], RV)
+    return 10 ** (-0.4 * a_lambda)
+
+
+def effective_errors(flux: np.ndarray, err: np.ndarray, floor: float = ERROR_FLOOR) -> np.ndarray:
+    """Errors with the calibration floor applied; a flux without an error counts as 20% uncertain."""
+    err = np.where(np.isfinite(err) & (err > 0), err, MISSING_ERROR_FRACTION * flux)
+    return np.maximum(err, floor * flux)
+
+
+def sample_covariance(
+    mean: list[float], covar: np.ndarray | None, rng: np.random.Generator
+) -> np.ndarray | None:
+    """Draws from a normal distribution with the fit's covariance, or None when there is no usable covariance.
+
+    A covariance that is not quite positive semi-definite (common when a parameter sits on a bound) is
+    repaired by clipping its negative eigenvalues to zero.
+    """
+    if covar is None or not np.all(np.isfinite(covar)):
+        return None
+    symmetric = (covar + covar.T) / 2
+    values, vectors = np.linalg.eigh(symmetric)
+    repaired = (vectors * np.clip(values, 0.0, None)) @ vectors.T
+    return rng.multivariate_normal(mean, repaired, SAMPLES, check_valid="ignore")
+
+
+def percentile_errors(value: float, samples: np.ndarray) -> Quantity:
+    """`value` with lower/upper errors from the 16th and 84th percentiles of `samples` (never negative)."""
+    samples = samples[np.isfinite(samples)]
+    if len(samples) < 20:
+        return Quantity(value)
+    low, high = np.percentile(samples, [16, 84])
+    return Quantity(value, max(value - low, 0.0), max(high - value, 0.0))
+
+
+def stellar_luminosity_lsun(radius_rsun: np.ndarray, teff: np.ndarray) -> np.ndarray:
+    """L = 4 pi R^2 sigma Teff^4 in solar luminosities."""
+    return 4 * np.pi * (radius_rsun * R_SUN_M) ** 2 * SIGMA_SB * np.asarray(teff, dtype=float) ** 4 / L_SUN_W
+
+
+def _model_flux(
+    grid: PhoenixGrid, wave_um: np.ndarray, teff: float, radius_rsun: float, distance_pc: float,
+    logg: float, mh: float, av: float,
+) -> np.ndarray:  # fmt: skip
+    solid = (radius_rsun * R_SUN_M / (distance_pc * PARSEC_M)) ** 2
+    return grid.surface_flux_jy(wave_um, teff, logg, mh) * solid * reddening_factor(wave_um, av)
+
+
+def fit_star(
+    phot: Photometer,
+    distance_pc: float,
+    grid: PhoenixGrid,
+    *,
+    distance_err_pc: float | None = None,
+    teff_start: float | None = None,
+    logg: float = 4.5,
+    mh: float = 0.0,
+) -> StellarFit:
+    """Fit Teff and radius to the photometry between 0.3 and 4 micron (limits excluded).
+
+    The start temperature is the best node of the grid (each with its best scale) unless `teff_start` is
+    given.
+    Raises ValueError when fewer than four usable points are available.
+    """
+    keep = (
+        (phot.wave_um >= STELLAR_MIN_UM)
+        & (phot.wave_um <= STELLAR_MAX_UM)
+        & ~phot.is_limit
+        & (phot.flux_jy > 0)
+    )
+    data = phot.select(keep)
+    if len(data.wave_um) < MIN_STELLAR_POINTS:
+        raise ValueError(
+            f"only {len(data.wave_um)} photometry points between 0.3 and 4 micron; need {MIN_STELLAR_POINTS}"
+        )
+    sigma = effective_errors(data.flux_jy, data.err_jy)
+    av = extinction_av(distance_pc)
+
+    def chi2_for_node(teff: float) -> tuple[float, float]:
+        shape = _model_flux(grid, data.wave_um, teff, 1.0, distance_pc, logg, mh, av)  # per solar radius
+        scale = np.sum(data.flux_jy * shape / sigma**2) / np.sum(shape**2 / sigma**2)  # best (R/Rsun)^2
+        return float(np.sum(((data.flux_jy - scale * shape) / sigma) ** 2)), float(np.sqrt(max(scale, 1e-12)))
+
+    if teff_start is None:
+        scores = [(chi2_for_node(t)[0], t) for t in grid.teff]
+        teff_start = min(scores)[1]
+    radius_start = chi2_for_node(teff_start)[1]
+
+    params = Parameters()
+    params.add("teff", value=teff_start, min=float(grid.teff[0]), max=float(grid.teff[-1]))
+    params.add("radius", value=radius_start, min=0.02, max=1000.0)
+
+    def residual(p: Parameters) -> np.ndarray:
+        model = _model_flux(grid, data.wave_um, p["teff"].value, p["radius"].value, distance_pc, logg, mh, av)
+        return (data.flux_jy - model) / sigma
+
+    result = minimize(residual, params)
+    teff, radius = result.params["teff"].value, result.params["radius"].value
+    luminosity = float(stellar_luminosity_lsun(radius, teff))
+
+    rng = np.random.default_rng(0)
+    draws = sample_covariance([teff, radius], result.covar, rng)
+    if draws is None:
+        draws = np.tile([teff, radius], (SAMPLES, 1))
+    draws[:, 0] = np.clip(draws[:, 0], grid.teff[0], grid.teff[-1])
+    draws[:, 1] = np.abs(draws[:, 1])
+    # R follows from the angular size and the distance, so the distance error widens R and L
+    distance_draws = np.full(SAMPLES, distance_pc)
+    if distance_err_pc:
+        distance_draws = np.abs(rng.normal(distance_pc, distance_err_pc, SAMPLES))
+    radii = draws[:, 1] * distance_draws / distance_pc
+    luminosities = stellar_luminosity_lsun(radii, draws[:, 0])
+
+    def flux_at(wave_um: np.ndarray) -> np.ndarray:
+        return _model_flux(grid, np.asarray(wave_um, dtype=float), teff, radius, distance_pc, logg, mh, av)
+
+    return StellarFit(
+        teff=percentile_errors(teff, draws[:, 0]),
+        radius_rsun=percentile_errors(radius, radii),
+        luminosity_lsun=percentile_errors(luminosity, luminosities),
+        chi2=float(np.sum(result.residual**2)),
+        dof=max(len(data.wave_um) - 2, 1),
+        n_points=len(data.wave_um),
+        av=av,
+        model_grid=grid.describe(logg, mh),
+        luminosity_samples=luminosities,
+        flux_at=flux_at,
+    )
+
+
+# --- mass ---
+
+
+def main_sequence_mass(luminosity_lsun: np.ndarray) -> np.ndarray:
+    """Mass (solar) of a main-sequence star from its luminosity (inverts Salaris & Cassisi 2005).
+
+    L = 0.23 M^2.3 (M < 0.43), M^4 (0.43 <= M < 2), 1.4 M^3.5 (2 <= M < 55), 32000 M (M >= 55).
+    """
+    lum = np.atleast_1d(np.asarray(luminosity_lsun, dtype=float))
+    mass = np.empty_like(lum)
+    low, mid_high = 0.23 * 0.43**2.3, 2.0**4  # luminosity at the segment boundaries (0.43 and 2 Msun)
+    top = 1.4 * 55.0**3.5
+    mass[lum < low] = (lum[lum < low] / 0.23) ** (1 / 2.3)
+    sel = (lum >= low) & (lum < mid_high)
+    mass[sel] = lum[sel] ** 0.25
+    sel = (lum >= mid_high) & (lum < top)
+    mass[sel] = (lum[sel] / 1.4) ** (1 / 3.5)
+    mass[lum >= top] = lum[lum >= top] / 32000.0
+    return mass
