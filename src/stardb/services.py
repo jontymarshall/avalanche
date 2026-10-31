@@ -17,6 +17,7 @@ from stardb.catalogs import Catalog, load_catalogs
 from stardb.db import find_star_by_name
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, resolve_name
+from stardb.ingest.stored_sources import apply_stored_sources
 from stardb.ingest.vizier import QueryFunction, fetch_all_catalogs
 from stardb.models import Alias, Measurement, Star
 
@@ -95,6 +96,9 @@ def _fetch_and_adopt(
     fetch_all_catalogs(session, star, rest, query=query, **fetch_options)
     session.flush()
     adopt_astrometry(session, star)
+    # curated paper values go in the same database, so the SED fit reads everything from one place
+    apply_stored_sources(session, star)
+    session.flush()
 
 
 def get_or_fetch_star(
@@ -110,7 +114,8 @@ def get_or_fetch_star(
 
     A name already known as an alias is answered from the database with no network. Otherwise SIMBAD resolves
     the name; if that object is already stored under other names the new name is added as an alias and nothing
-    is refetched. A new star gets every catalog fetched (failures are recorded per catalog, not raised).
+    is refetched. A new star gets every catalog fetched (failures are recorded per catalog, not raised) and
+    the curated paper values applied (`apply_stored_sources`).
     `fetch_options` (attempts, backoff_seconds) go to the catalog fetches.
     Raises StarNotFoundError if SIMBAD does not know the name, SimbadError if SIMBAD cannot be reached.
     """

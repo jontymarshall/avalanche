@@ -111,8 +111,9 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   Dust mass needs a measurement at 800 micron or longer (kappa = 1.7 cm^2/g at 850 micron).
 - **Photometry used**: magnitudes without an error (saturated) are dropped; IRAS points are dropped where another
   catalog has a band within a factor 1.7 in wavelength; a flux without an error counts as 20% uncertain.
-- The fit only sees photometry that is in the database: catalog fetches (`get_or_fetch_star`) and paper values
-  (`get_data_from_pdf`, e.g. SONS 850 micron) are separate loads, and a star must have both before it is fitted.
+- The fit reads only the database. `get_or_fetch_star` / `refresh_star` fill it from the catalogs and then apply
+  the curated files (`config/papers/*.csv`, SONS tables) via `ingest/stored_sources.py`, so no separate load is needed.
+  A new paper CSV is picked up on the next refresh of each star it mentions.
 - Not done: MIST isochrones, colour corrections, robust handling of cirrus-contaminated IRAS 100 micron points.
 
 ## Conventions

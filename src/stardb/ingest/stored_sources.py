@@ -1,0 +1,76 @@
+"""Apply the values already held in the repository's files (paper CSVs, SONS tables) to a star.
+
+Fetching a star queries the live catalogs; this module adds what the project has curated from papers, so that
+everything the SED fit needs is in the database after one call and the fit never reads files:
+
+    config/papers/<bibcode>.csv     standard paper CSVs (see `stardb.ingest.papers`)
+    config/sons_*.csv               SONS survey tables 2-4 (see `stardb.ingest.sons`)
+
+No network is used. A star is matched by any of its stored names.
+"""
+
+import logging
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from stardb.ingest import papers, sons
+from stardb.models import Star, normalize_name
+
+logger = logging.getLogger(__name__)
+
+
+def bibcode_from_stem(stem: str) -> str:
+    """Undo `papers.paper_stem` for a file name: "2025A_A...693A.151M" -> "2025A&A...693A.151M"."""
+    return stem.replace("_", "&")
+
+
+def star_names(star: Star) -> set[str]:
+    """Every stored name of a star, normalised for comparison with a paper's labels."""
+    return {normalize_name(alias.name) for alias in star.aliases} | {normalize_name(star.main_id)}
+
+
+def apply_paper_csvs(session: Session, star: Star, directory: Path | None = None) -> list[str]:
+    """Store the rows of every paper CSV that mentions `star`; return their bibcodes. Caller commits."""
+    names = star_names(star)
+    applied = []
+    for path in sorted((directory or papers.CURATED_DIR).glob("*.csv")):
+        rows, problems = papers.read_paper_csv(path)
+        for problem in problems:
+            logger.warning("%s: %s", path.name, problem)
+        mine = [row for row in rows if normalize_name(row.label) in names]
+        if not mine:
+            continue
+        bibcode = bibcode_from_stem(path.stem)
+        papers.store_paper_rows(session, star, mine, bibcode, f"paper_{path.stem}")
+        applied.append(bibcode)
+    return applied
+
+
+def apply_sons_tables(
+    session: Session,
+    star: Star,
+    photometry_path: Path = sons.DEFAULT_SONS_PATH,
+    geometry_path: Path = sons.DEFAULT_GEOMETRY_PATH,
+) -> bool:
+    """Store the star's SONS photometry and geometry from the survey tables; True if it is in them. No commit.
+
+    Used only when no paper CSV holds the SONS paper for the star, so a point is never stored twice.
+    """
+    names = star_names(star)
+    photometry = [r for r in sons.read_csv(photometry_path) if normalize_name(r.name) in names]
+    geometry = [r for r in sons.read_geometry_csv(geometry_path) if normalize_name(r.name) in names]
+    for row in photometry:
+        sons.store_sons_row(session, star, row)
+    if photometry or geometry:
+        sons.store_sons_geometry(session, star, geometry)
+        sons.refresh_star_orientation(star)
+    return bool(photometry or geometry)
+
+
+def apply_stored_sources(session: Session, star: Star) -> list[str]:
+    """Apply every stored source that mentions `star`; return their bibcodes. Caller commits."""
+    applied = apply_paper_csvs(session, star)
+    if sons.SONS_BIBCODE not in applied and apply_sons_tables(session, star):
+        applied.append(sons.SONS_BIBCODE)
+    return applied
