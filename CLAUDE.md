@@ -106,11 +106,13 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   uploaded age; otherwise empty. `moving_group` defaults to "field".
 - **Disk**: modified blackbody on the flux left after subtracting the star, fitted three ways (`sed_fits` table):
   `free` (temperature fitted, radius = R_bb = (278.3/T)^2 sqrt(L)), `assumed_radius` (R = R0 L^gamma from REASONS,
-  Matra et al. 2025: R0 = 92 au, gamma = 0.14; temperature then follows) and `resolved_radius` (from a resolved,
+  Matra et al. 2025: R0 = 92 au, gamma = 0.14, confirmed; temperature then follows) and `resolved_radius` (from a resolved,
   non-limit radius in `disk_observations`, mm then far-IR). The free fit also fills a `method="sed_fit"` row in `disks`.
   Dust mass needs a measurement at 800 micron or longer (kappa = 1.7 cm^2/g at 850 micron).
 - **Photometry used**: magnitudes without an error (saturated) are dropped; IRAS points are dropped where another
   catalog has a band within a factor 1.7 in wavelength; a flux without an error counts as 20% uncertain.
+- The fit only sees photometry that is in the database: catalog fetches (`get_or_fetch_star`) and paper values
+  (`get_data_from_pdf`, e.g. SONS 850 micron) are separate loads, and a star must have both before it is fitted.
 - Not done: MIST isochrones, colour corrections, robust handling of cirrus-contaminated IRAS 100 micron points.
 
 ## Conventions

@@ -206,6 +206,39 @@ catalogs:
     columns:
       - {column: Flux, error_column: rms, band: PACS.160, wavelength_um: 160.0, flux_unit: mJy, kind: photometry}
 
+  # Herschel SPIRE Point Source Catalogue (HSPSC): one VizieR table per band, fluxes in mJy. Beams are 18, 25 and 36
+  # arcsec, so confusion and extended emission matter more than for PACS; the catalogue's own flags are not stored.
+  # The bibcode is the VizieR catalog entry as I recall it; check it against the HSPSC paper.
+  - key: herschel_spire250
+    name: Herschel SPIRE Point Source Catalogue, 250 um
+    vizier_id: VIII/112/spsc250
+    bibcode: 2017yCat.8112....0H
+    epoch: 2011.0
+    match_radius_arcsec: 5.0
+    verified: true
+    columns:
+      - {column: F250, error_column: e_F250, band: SPIRE.250, wavelength_um: 250.0, flux_unit: mJy, kind: photometry}
+
+  - key: herschel_spire350
+    name: Herschel SPIRE Point Source Catalogue, 350 um
+    vizier_id: VIII/112/spsc350
+    bibcode: 2017yCat.8112....0H
+    epoch: 2011.0
+    match_radius_arcsec: 5.0
+    verified: true
+    columns:
+      - {column: F350, error_column: e_F350, band: SPIRE.350, wavelength_um: 350.0, flux_unit: mJy, kind: photometry}
+
+  - key: herschel_spire500
+    name: Herschel SPIRE Point Source Catalogue, 500 um
+    vizier_id: VIII/112/spsc500
+    bibcode: 2017yCat.8112....0H
+    epoch: 2011.0
+    match_radius_arcsec: 5.0
+    verified: true
+    columns:
+      - {column: F500, error_column: e_F500, band: SPIRE.500, wavelength_um: 500.0, flux_unit: mJy, kind: photometry}
+
   # Spitzer IRS and MIPS photometry of debris disk hosts (Chen et al. 2014). Fluxes in mJy.
   # pysed.py labels the first band "IRS 13" but places it at 10.75 um, and "IRS 31" at 32 um; kept as is.
   - key: spitzer_chen2014

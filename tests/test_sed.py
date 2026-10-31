@@ -409,3 +409,17 @@ def test_iras_points_are_dropped_only_where_a_better_catalog_covers_the_band(ses
     phot = photometer_for(star)
     assert 9.0 not in phot.flux_jy  # make_star has a 12 micron point from another catalog
     assert 1.0 in phot.flux_jy  # nothing else is within a factor of 1.7 of 150 micron
+
+
+def test_fixed_temperature_fits_have_sensible_dust_mass_errors() -> None:
+    """The amplitude is refitted for each temperature draw, so the mass error stays comparable to the mass."""
+    fit = fit_disk(disk_inputs(50.0), "assumed_radius")
+    mass = fit.dust_mass_mearth
+    assert mass is not None and mass.value > 0 and mass.err_hi is not None
+    assert mass.err_hi < 5 * mass.value
+
+
+def test_best_log_omega_recovers_the_amplitude() -> None:
+    wave = np.array([70.0, 160.0, 850.0])
+    flux = modified_blackbody_jy(wave, 40.0, -12.0, 100.0, 1.0)
+    assert disk_module.best_log_omega(wave, flux, 0.1 * flux, 40.0, 100.0, 1.0) == pytest.approx(-12.0)

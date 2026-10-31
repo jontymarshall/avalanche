@@ -86,6 +86,14 @@ def assumed_radius_au(luminosity_lsun: np.ndarray, r0: float = R0_AU, gamma: flo
     return r0 * np.asarray(luminosity_lsun) ** gamma
 
 
+def best_log_omega(wave_um: np.ndarray, excess: np.ndarray, sigma: np.ndarray, temperature: float,
+                   lambda0: float, beta: float) -> float:  # fmt: skip
+    """The amplitude that best fits `excess` (weighted least squares) for a given temperature and shape."""
+    unit = modified_blackbody_jy(wave_um, temperature, 0.0, lambda0, beta)
+    omega = np.sum(unit * excess / sigma**2) / max(np.sum(unit**2 / sigma**2), 1e-300)
+    return float(np.log10(max(omega, 1e-30)))
+
+
 def dust_luminosity_lsun(
     distance_pc: float, temperature: float, log_omega: float, lambda0: float, beta: float
 ) -> float:
@@ -258,6 +266,16 @@ def fit_disk(
         draws["temperature"] = blackbody_temperature(radius_draws, lum_draws)
     else:
         radius_draws = blackbody_radius_au(draws["temperature"], lum_draws)
+    if kind != "free":
+        # the temperature is not fitted, so a different temperature draw needs its own best amplitude;
+        # reusing the best-fit amplitude would pair it with the wrong flux level and inflate the errors
+        det = ~far.is_limit
+        draws["log_omega"] = np.array(
+            [
+                best_log_omega(far.wave_um[det], excess[det], sigma[det], t, l0, b)
+                for t, l0, b in zip(draws["temperature"], draws["lambda0"], draws["beta"], strict=True)
+            ]
+        )
 
     f_draws = np.array(
         [
