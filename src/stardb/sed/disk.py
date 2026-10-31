@@ -10,6 +10,11 @@ Three fits are made for every disk, differing in what fixes the dust temperature
 with T = 278.3 K * L^0.25 / sqrt(R / au) for blackbody grains. The emission is Omega * B_nu(T), times
 (lambda0 / lambda)^beta beyond lambda0. Fitting uses lmfit; errors are percentiles of draws from the fit
 covariance together with the errors on the stellar luminosity, the radius and the distance.
+
+Each fit may add a second, warmer blackbody (free temperature and amplitude), fitted jointly with the cold
+component. It is kept only when it improves the Bayesian information criterion by WARM_BIC_IMPROVEMENT and is
+clearly warmer than the cold component; the fixed-radius fits need it most, because their cold temperature
+cannot move to follow warm emission at 10-30 micron.
 """
 
 import logging
@@ -50,6 +55,10 @@ EXCESS_MIN_UM = 12.0  # an excess must be seen at or beyond this wavelength ...
 EXCESS_MIN_SIGMA = 3.0  # ... at this significance for a disk to be fitted
 MASS_MIN_UM = 800.0  # dust mass needs a measurement at millimetre wavelengths
 CALIBRATION_FLOOR = 0.05
+WARM_MIN_POINTS = 8  # detections beyond 4 micron needed to try a second component (it adds two parameters)
+WARM_TEMPERATURE_RANGE_K = (50.0, 500.0)
+WARM_MIN_TEMPERATURE_RATIO = 1.3  # warm over cold temperature, or it is not a distinct second component
+WARM_BIC_IMPROVEMENT = 10.0  # decrease of the BIC needed to keep the second component
 
 KINDS = ("free", "assumed_radius", "resolved_radius")
 
@@ -69,6 +78,11 @@ def modified_blackbody_jy(
     wave = np.asarray(wave_um, dtype=float)
     shape = np.where(wave > lambda0, (lambda0 / wave) ** beta, 1.0)
     return 10**log_omega * planck_nu(wave, temperature) * shape * 1e26
+
+
+def warm_blackbody_jy(wave_um: np.ndarray, temperature: float, log_omega: float) -> np.ndarray:
+    """A plain blackbody component in Jy: Omega * B_nu(T)."""
+    return 10**log_omega * planck_nu(np.asarray(wave_um, dtype=float), temperature) * 1e26
 
 
 def blackbody_temperature(radius_au: np.ndarray, luminosity_lsun: np.ndarray) -> np.ndarray:
@@ -115,6 +129,16 @@ def dust_mass_mearth(
 
 
 @dataclass
+class WarmComponent:
+    """The second, warmer blackbody of a disk fit (the radius is its blackbody radius)."""
+
+    temperature_k: Quantity
+    radius_au: Quantity
+    fractional_luminosity: Quantity
+    bic_improvement: float
+
+
+@dataclass
 class DiskFit:
     kind: str
     status: str  # "ok", "no_excess", "no_data", "failed"
@@ -129,8 +153,10 @@ class DiskFit:
     dust_mass_mearth: Quantity | None = None
     lambda0_um: Quantity | None = None
     beta: Quantity | None = None
+    warm: WarmComponent | None = None
     model_wave_um: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
     model_flux_jy: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
+    model_warm_flux_jy: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
 
 
 @dataclass
@@ -196,6 +222,10 @@ def fit_disk(
         model = modified_blackbody_jy(
             far.wave_um, p["temperature"].value, p["log_omega"].value, p["lambda0"].value, p["beta"].value
         )
+        if "warm_temperature" in p:
+            model = model + warm_blackbody_jy(
+                far.wave_um, p["warm_temperature"].value, p["warm_log_omega"].value
+            )
         res = (excess - model) / sigma
         # an upper limit only counts against the model when the model exceeds it
         limit_room = np.maximum(far.flux_jy - star, 0.0)
@@ -219,6 +249,37 @@ def fit_disk(
     starts = [fixed_temperature] if fixed_temperature is not None else [30.0, 60.0, 100.0, 150.0]
     fits = [run(t) for t in starts]
     best = min(fits, key=lambda r: float(np.sum(r.residual**2)))  # type: ignore[attr-defined]
+
+    def run_with_warm(single: object, warm_start: float) -> object:
+        params = single.params.copy()  # type: ignore[attr-defined]
+        low, high = WARM_TEMPERATURE_RANGE_K
+        params.add("warm_temperature", value=warm_start, min=low, max=high)
+        params.add("warm_log_omega", value=-14.0, min=-22.0, max=-5.0)
+        # start the amplitude from the largest mid-infrared residual of the single-component fit
+        left = excess - modified_blackbody_jy(
+            far.wave_um, params["temperature"].value, params["log_omega"].value, params["lambda0"].value,
+            params["beta"].value,
+        )  # fmt: skip
+        usable = (far.wave_um < 40.0) & ~far.is_limit
+        if np.any(usable):
+            index = int(np.argmax(np.where(usable, left, -np.inf)))
+            unit = float(warm_blackbody_jy(far.wave_um[index : index + 1], warm_start, 0.0)[0])
+            if left[index] > 0:
+                params["warm_log_omega"].set(value=float(np.clip(np.log10(left[index] / unit), -22, -5)))
+        return minimize(residual, params)
+
+    def chi2_of(result: object) -> float:
+        return float(np.sum(result.residual**2))  # type: ignore[attr-defined]
+
+    bic_gain = 0.0
+    if int(np.sum(~far.is_limit)) >= WARM_MIN_POINTS:
+        joint = min((run_with_warm(best, t) for t in (80.0, 120.0, 200.0, 300.0)), key=chi2_of)
+        gain = chi2_of(best) - chi2_of(joint) - 2.0 * np.log(len(far.wave_um))
+        jp = joint.params  # type: ignore[attr-defined]
+        distinct = jp["warm_temperature"].value >= WARM_MIN_TEMPERATURE_RATIO * jp["temperature"].value
+        if gain >= WARM_BIC_IMPROVEMENT and distinct:
+            best, bic_gain = joint, float(gain)
+    has_warm = bic_gain > 0.0
     p = best.params  # type: ignore[attr-defined]
     temperature = p["temperature"].value
     log_omega, lambda0, beta = p["log_omega"].value, p["lambda0"].value, p["beta"].value
@@ -270,12 +331,23 @@ def fit_disk(
         # the temperature is not fitted, so a different temperature draw needs its own best amplitude;
         # reusing the best-fit amplitude would pair it with the wrong flux level and inflate the errors
         det = ~far.is_limit
+
+        def warm_at(i: int) -> np.ndarray | float:
+            if not has_warm:
+                return 0.0
+            return warm_blackbody_jy(
+                far.wave_um[det], draws["warm_temperature"][i], draws["warm_log_omega"][i]
+            )
+
         draws["log_omega"] = np.array(
             [
-                best_log_omega(far.wave_um[det], excess[det], sigma[det], t, l0, b)
-                for t, l0, b in zip(draws["temperature"], draws["lambda0"], draws["beta"], strict=True)
+                best_log_omega(
+                    far.wave_um[det], excess[det] - warm_at(i), sigma[det],
+                    draws["temperature"][i], draws["lambda0"][i], draws["beta"][i],
+                )
+                for i in range(SAMPLES)
             ]
-        )
+        )  # fmt: skip
 
     f_draws = np.array(
         [
@@ -306,7 +378,32 @@ def fit_disk(
         )
         mass_q = percentile_errors(mass_value, mass_draws)
 
+    warm = None
     wave = np.logspace(np.log10(4.0), 3.5, 200)
+    warm_model = np.zeros_like(wave)
+    if has_warm:
+        warm_t, warm_lo = p["warm_temperature"].value, p["warm_log_omega"].value
+        warm_f = np.array(
+            [
+                dust_luminosity_lsun(
+                    dist_draws[i], draws["warm_temperature"][i], draws["warm_log_omega"][i], 1e9, 0.0
+                )
+                / lum_draws[i]
+                for i in range(0, SAMPLES, 4)
+            ]
+        )
+        warm = WarmComponent(
+            temperature_k=percentile_errors(float(warm_t), draws["warm_temperature"]),
+            radius_au=percentile_errors(
+                float(blackbody_radius_au(warm_t, luminosity)),
+                blackbody_radius_au(draws["warm_temperature"], lum_draws),
+            ),
+            fractional_luminosity=percentile_errors(
+                float(dust_luminosity_lsun(distance, warm_t, warm_lo, 1e9, 0.0) / luminosity), warm_f
+            ),
+            bic_improvement=bic_gain,
+        )
+        warm_model = warm_blackbody_jy(wave, warm_t, warm_lo)
     return DiskFit(
         kind=kind,
         status="ok",
@@ -322,6 +419,8 @@ def fit_disk(
         if shape_free
         else Quantity(float(lambda0)),
         beta=percentile_errors(float(beta), draws["beta"]) if shape_free else Quantity(float(beta)),
+        warm=warm,
         model_wave_um=wave,
         model_flux_jy=modified_blackbody_jy(wave, temperature, log_omega, lambda0, beta),
+        model_warm_flux_jy=warm_model,
     )

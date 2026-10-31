@@ -116,7 +116,14 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   A new paper CSV is picked up on the next refresh of each star it mentions.
   REASONS is stored in `config/reasons_table.csv` (written from the survey pickle by `scripts/export_reasons.py`);
   its star-only ALMA flux (`ALMA.star`) is kept in the database but not fitted.
-- Not done: MIST isochrones, colour corrections, robust handling of cirrus-contaminated IRAS 100 micron points.
+- **Colour corrections** (`sed/colour.py`, tables in `config/colour_corrections.yaml`): WISE W1-W4 (power-law table,
+  Wright+2010) and AKARI S9W/L18W (black-body table 4.8.12 of the IRC manual). True flux = catalog flux / factor,
+  with the factor chosen by the slope of a first-pass fit at the band; `fit_star_sed` fits once, corrects, fits again.
+  Not corrected yet: Spitzer, IRAS, Herschel PACS/SPIRE.
+- **Second component**: every disk fit may add a warmer blackbody (`sed_fits` row with component `warm`), kept only if
+  the BIC improves by 10 and it is at least 1.3x the cold temperature. In the fixed-radius fits it mostly absorbs warm
+  small-grain emission that a blackbody at the belt radius cannot reach, so it is not evidence of an inner belt.
+- Not done: MIST isochrones, robust handling of cirrus-contaminated IRAS 100 micron points.
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.

@@ -311,7 +311,9 @@ def test_a_resolved_radius_from_observations_gives_the_third_fit(session) -> Non
     session.commit()
     report = fit_star_sed(session, star, grid=GRID)
     assert report.disk_status["resolved_radius"] == "ok"
-    fit = session.scalars(select(SedFit).where(SedFit.kind == "resolved_radius")).one()
+    fit = session.scalars(
+        select(SedFit).where(SedFit.kind == "resolved_radius", SedFit.component == "cold")
+    ).one()
     assert fit.radius_au == 80.0
 
 
@@ -330,7 +332,7 @@ def test_fitting_again_replaces_results(session) -> None:
     for _ in range(2):
         fit_star_sed(session, star, grid=GRID)
         session.commit()
-    assert len(session.scalars(select(SedFit)).all()) == 3
+    assert len(session.scalars(select(SedFit).where(SedFit.component == "cold")).all()) == 3
     assert len(session.scalars(select(StellarFitRow)).all()) == 1
     assert len([d for d in star.disks if d.method == "sed_fit"]) == 1
 
@@ -480,3 +482,32 @@ def test_photometer_corrects_wise_and_leaves_other_bands() -> None:
     assert flat.flux_jy[0] == pytest.approx(0.10 / 0.9169)
     assert flat.err_jy[0] == pytest.approx(0.01 / 0.9169)
     assert flat.flux_jy[1] == 1.0
+
+
+# --- second (warm) component ---
+
+
+def two_component_inputs(with_warm: bool) -> DiskInputs:
+    stellar = star_fit(photometry(None))
+    wave = np.array(STAR_BANDS + [8.0, 10.0, 12.0, 18.0, 24.0, 35.0, 60.0, 70.0, 100.0, 160.0, 450.0, 850.0])
+    flux = star_flux(wave)
+    mask = wave >= 8.0
+    flux[mask] += modified_blackbody_jy(wave[mask], 40.0, -11.8, 100.0, 1.0)
+    if with_warm:
+        flux[mask] += disk_module.warm_blackbody_jy(wave[mask], 150.0, -14.2)
+    phot = Photometer(wave, flux, 0.03 * flux, np.zeros(len(wave), dtype=bool))
+    return DiskInputs(
+        phot, stellar.flux_at, DISTANCE, None, stellar.luminosity_lsun.value, stellar.luminosity_samples
+    )
+
+
+def test_warm_component_is_found_when_the_data_need_it() -> None:
+    fit = fit_disk(two_component_inputs(True), "assumed_radius")
+    assert fit.status == "ok" and fit.warm is not None
+    assert fit.warm.temperature_k.value == pytest.approx(150.0, rel=0.2)
+    assert fit.warm.bic_improvement >= disk_module.WARM_BIC_IMPROVEMENT
+    assert len(fit.model_warm_flux_jy) == len(fit.model_wave_um)
+
+
+def test_no_warm_component_for_a_single_cold_disk() -> None:
+    assert fit_disk(two_component_inputs(False), "free").warm is None

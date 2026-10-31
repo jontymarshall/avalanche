@@ -226,7 +226,32 @@ def fit_stellar(
 # --- disk ---
 
 
+def _store_warm_fit(session: Session, star: Star, fit: DiskFit) -> None:
+    """The second blackbody of a fit as a `sed_fits` row with component "warm"; removed when there is none."""
+    row = session.scalars(
+        select(SedFit).where(SedFit.star_id == star.id, SedFit.kind == fit.kind, SedFit.component == "warm")
+    ).first()
+    if fit.warm is None:
+        if row is not None:
+            session.delete(row)
+        return
+    if row is None:
+        row = SedFit(star_id=star.id, kind=fit.kind, component="warm")
+        session.add(row)
+    row.status, row.message = "ok", f"second blackbody; BIC improved by {fit.warm.bic_improvement:.0f}"
+    row.n_points, row.chi2, row.dof, row.shape_free = fit.n_points, fit.chi2, fit.dof, False
+    for name, suffix, quantity in [
+        ("temperature", "_k", fit.warm.temperature_k),
+        ("radius", "_au", fit.warm.radius_au),
+        ("fractional_luminosity", "", fit.warm.fractional_luminosity),
+    ]:
+        _set_quantity(row, name, quantity, suffix)
+    for name, suffix in [("dust_mass", "_mearth"), ("lambda0", "_um"), ("beta", "")]:
+        _set_quantity(row, name, Quantity(None), suffix)  # type: ignore[arg-type]
+
+
 def _store_disk_fit(session: Session, star: Star, fit: DiskFit) -> None:
+    _store_warm_fit(session, star, fit)
     row = session.scalars(
         select(SedFit).where(SedFit.star_id == star.id, SedFit.kind == fit.kind, SedFit.component == "cold")
     ).first()
@@ -305,9 +330,10 @@ def _model_flux_at(star_fit: StellarFit, disk_fit: DiskFit | None) -> Callable[[
         wave = np.asarray(wave_um, dtype=float)
         total = np.asarray(star_fit.flux_at(wave), dtype=float)  # type: ignore[misc]
         if disk_fit is not None and disk_fit.status == "ok" and len(disk_fit.model_wave_um):
-            total = total + np.interp(
-                np.log(wave), np.log(disk_fit.model_wave_um), disk_fit.model_flux_jy, left=0.0, right=0.0
-            )
+            disk = disk_fit.model_flux_jy
+            if len(disk_fit.model_warm_flux_jy):
+                disk = disk + disk_fit.model_warm_flux_jy
+            total = total + np.interp(np.log(wave), np.log(disk_fit.model_wave_um), disk, left=0.0, right=0.0)
         return total
 
     return flux_at
