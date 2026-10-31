@@ -1,0 +1,8 @@
+object,parameter,value,err_lo,err_hi,is_upper_limit,is_lower_limit,unit,regime,instrument,wavelength_um,component,page,table,note,limit_sigma
+HD 10647,flux,200,2.0,2.0,,,mJy,thermal_ir,MIPS,24,,17,A1,Spitzer MIPS24; extended disc,
+HD 10647,flux,1200,6.6,6.6,,,mJy,far_ir,MIPS,70,,17,A1,Spitzer MIPS70; extended disc,
+HD 10647,flux,1000,58,58,,,mJy,far_ir,PACS,70,,17,A1,Herschel PACS70,
+HD 10647,flux,940,54,54,,,mJy,far_ir,PACS,100,,17,A1,Herschel PACS100,
+HD 10647,flux,650,42,42,,,mJy,far_ir,PACS,160,,17,A1,Herschel PACS160,
+HD 10700,flux,300,6.0,6.0,,,mJy,far_ir,PACS,70,,17,A1,Herschel PACS70; MIPS24 blank (saturated),
+HD 10700,flux,110,7.8,7.8,,,mJy,far_ir,PACS,160,,17,A1,Herschel PACS160; PACS100 blank,
