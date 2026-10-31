@@ -26,6 +26,7 @@ Standard CSV, one row per value (blank cells allowed except where noted):
     wavelength_um   observing wavelength (required for `flux`; stored with geometry)
     component       cold (default), warm, ...
     page, table, note   where in the paper the number is, for review
+    limit_sigma     significance of an upper-limit flux, e.g. 3 (stored with the photometry point)
 """
 
 import csv
@@ -67,6 +68,7 @@ CSV_COLUMNS = [
     "page",
     "table",
     "note",
+    "limit_sigma",
 ]
 REGIMES = {"scattered_light", "thermal_ir", "far_ir", "mm"}
 FLUX_UNITS = ("Jy", "mJy", "uJy")
@@ -149,6 +151,7 @@ class PaperRow:
     instrument: str
     wavelength_um: float | None
     component: str
+    limit_sigma: float | None
 
 
 @dataclass
@@ -199,6 +202,7 @@ def parse_row(number: int, raw: dict[str, str]) -> PaperRow:
         value = _number(raw.get("value") or "")
         err_lo, err_hi = _number(raw.get("err_lo") or ""), _number(raw.get("err_hi") or "")
         wavelength = _number(raw.get("wavelength_um") or "")
+        sigma = _number(raw.get("limit_sigma") or "")
     except ValueError as error:
         raise ValueError(f"not a number: {error}") from error
     if value is None:
@@ -237,9 +241,11 @@ def parse_row(number: int, raw: dict[str, str]) -> PaperRow:
 
     if upper or lower:
         err_lo = err_hi = None  # a limit carries no errors
+    instrument = (raw.get("instrument") or "").strip()
+    component = (raw.get("component") or "").strip() or "cold"
     return PaperRow(
         number, label, parameter, value, err_lo, err_hi, upper, lower, unit, regime,
-        (raw.get("instrument") or "").strip(), wavelength, (raw.get("component") or "").strip() or "cold",
+        instrument, wavelength, component, sigma if upper else None,
     )  # fmt: skip
 
 
@@ -317,7 +323,8 @@ def store_paper_rows(
                     fetch=fetch, band=point, wavelength_um=float(row.wavelength_um or 0.0),
                     flux_jy=row.value * scale,
                     flux_err_jy=None if _mean_error(row) is None else float(_mean_error(row) or 0) * scale,
-                    is_upper_limit=row.upper, catalog=catalog, bibcode=bibcode,
+                    is_upper_limit=row.upper, upper_limit_sigma=row.limit_sigma, catalog=catalog,
+                    bibcode=bibcode,
                 )
             )  # fmt: skip
         elif row.parameter.startswith("measurement:") or PARAMETERS[row.parameter].target == "measurement":
@@ -451,15 +458,30 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", "", text).upper()
 
 
-def locate_objects(pages: list[str], names: dict[str, list[str]]) -> dict[str, list[int]]:
-    """Pages (1-based) mentioning each object under any of its names, ignoring spacing and case."""
-    squashed = [_squash(page) for page in pages]
-    return {
-        label: [
-            n for n, page in enumerate(squashed, start=1) if any(_squash(alias) in page for alias in aliases)
-        ]
-        for label, aliases in names.items()
+def _row_start_patterns(aliases: list[str]) -> list[re.Pattern[str]]:
+    """Tables often list "HD 10647" as a bare "10647" at the start of a row: patterns for those."""
+    numbers = {
+        m.group(1) for alias in aliases if (m := re.fullmatch(r"(?:HD|HIP|HR)\s*(\d+)", alias.strip(), re.I))
     }
+    return [re.compile(rf"(?m)^\s*{number}(?!\d)") for number in numbers]
+
+
+def locate_objects(pages: list[str], names: dict[str, list[str]]) -> dict[str, list[int]]:
+    """Pages (1-based) mentioning each object, ignoring spacing and case.
+
+    Matches any of the object's names anywhere on the page, and a bare catalog number (HD/HIP/HR) at the start
+    of a line, which is how tables list stars.
+    """
+    squashed = [_squash(page) for page in pages]
+    found: dict[str, list[int]] = {}
+    for label, aliases in names.items():
+        row_starts = _row_start_patterns(aliases)
+        found[label] = [
+            number
+            for number, (page, text) in enumerate(zip(squashed, pages, strict=True), start=1)
+            if any(_squash(alias) in page for alias in aliases) or any(p.search(text) for p in row_starts)
+        ]
+    return found
 
 
 def prepare_paper(

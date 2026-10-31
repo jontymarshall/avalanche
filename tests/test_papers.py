@@ -21,7 +21,7 @@ HD 10647,inclination_deg,68,5,5,,,deg,mm,SCUBA-2,850,,12,4,
 HD 10647,position_angle_deg,156,3,3,,,deg,mm,SCUBA-2,850,,12,4,
 HD 10647,eccentricity,0.12,0.03,0.05,,,,,,,,13,5,
 HD 10647,flux,20.1,2.7,2.7,,,mJy,mm,SCUBA-2,850,,9,2,
-HD 10647,flux,2800,,,1,,mJy,mm,SCUBA-2,450,,9,2,5 sigma
+HD 10647,flux,2800,,,1,,mJy,mm,SCUBA-2,450,,9,2,5 sigma,5
 HD 10647,lstar,1.6,0.04,0.04,,,Lsun,,,,,12,3,
 HD 10647,measurement:beta,0.7,0.1,0.1,,,,,,,,12,3,
 q1 Eri b,radius_au,10,1,1,,,au,mm,ALMA,1300,,3,1,
@@ -120,6 +120,7 @@ def test_loads_several_objects_from_one_paper(session, tmp_path) -> None:
     flux, limit = sorted(star.photometry, key=lambda p: p.wavelength_um, reverse=True)
     assert flux.band == "SCUBA-2.850um" and flux.flux_jy == pytest.approx(20.1e-3)
     assert limit.is_upper_limit and limit.flux_jy == pytest.approx(2.8) and limit.flux_err_jy is None
+    assert limit.upper_limit_sigma == 5.0 and flux.upper_limit_sigma is None
     named = {m.parameter: (m.value, m.unit) for m in star.measurements}
     assert named == {"lstar": (1.6, "Lsun"), "beta": (0.7, None)}
 
@@ -224,3 +225,10 @@ def test_without_a_csv_the_paper_is_prepared_for_extraction(session, tmp_path, m
     assert list(report.unresolved_objects) == ["Nonsense 1"]
     assert report.csv_path == tmp_path / "curated" / "2017X.csv"
     assert session.scalars(select(Star)).all() == []  # nothing is stored until a CSV exists
+
+
+def test_locate_finds_bare_catalog_numbers_at_the_start_of_table_rows() -> None:
+    table = "Table 2\n10647 q1 Eri 2.0 P 20.1\n10700 4.0 P"
+    pages = ["see HD 99 elsewhere", table, "values 110647 and x10647"]
+    found = locate_objects(pages, {"HD 10647": ["HD 10647"], "HD 10700": ["HD 10700"]})
+    assert found == {"HD 10647": [2], "HD 10700": [2]}  # 110647 and x10647 are other numbers
