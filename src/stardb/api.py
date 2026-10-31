@@ -1,0 +1,201 @@
+"""FastAPI backend: look stars up, filter the group table, and run slow work as background jobs.
+
+    GET  /health                service status and number of stored stars
+    GET  /star/{name}           everything stored for one star (any known name); 404 if it is not stored
+    GET  /star/{name}?fetch=true  the same, or start a fetch job (202) when the star is not stored
+    GET  /stars                 the group table: filter, sort and page (see `stars` below)
+    GET  /stars/columns         the column names that filters and sorting accept
+    POST /jobs                  {"action": "fetch" | "refresh" | "fit", "name": "HD 10647"} -> 202 + job
+    GET  /jobs/{id}, GET /jobs  job state: queued, running, done or failed
+
+Run locally with `uv run uvicorn stardb.api:create_default_app --factory`. Network access and the SED model
+grid are injected into `create_app`, so the tests run offline.
+"""
+
+from collections.abc import Callable
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from stardb.db import find_star_by_name, init_db, make_engine, make_session_factory, wide_table
+from stardb.ingest.simbad import resolve_name
+from stardb.ingest.vizier import QueryFunction
+from stardb.jobs import JobManager, Work
+from stardb.models import Star
+from stardb.sed.fit import fit_star_sed
+from stardb.sed.phoenix import PhoenixGrid, load_grid
+from stardb.services import (
+    MAX_PAGE_SIZE,
+    Resolver,
+    UnknownColumnError,
+    get_or_fetch_star,
+    query_stars,
+    refresh_star,
+    star_detail,
+)
+
+RESERVED_QUERY_KEYS = {"sort", "desc", "limit", "offset", "q"}
+
+
+class JobRequest(BaseModel):
+    action: Literal["fetch", "refresh", "fit"]
+    name: str
+
+
+def _number(text: str) -> float:
+    try:
+        return float(text)
+    except ValueError as error:
+        raise HTTPException(422, f"{text!r} is not a number") from error
+
+
+def _value(text: str) -> object:
+    """A filter value as a flag, a number or text."""
+    if text.lower() in ("true", "false"):
+        return text.lower() == "true"
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def create_app(
+    session_factory: sessionmaker[Session],
+    *,
+    resolver: Resolver = resolve_name,
+    query: QueryFunction | None = None,
+    grid: PhoenixGrid | Callable[[], PhoenixGrid] | None = None,
+    jobs: JobManager | None = None,
+) -> FastAPI:
+    """Build the API around a session factory. `resolver`, `query` and `grid` replace the network and the
+    PHOENIX grid in tests; `jobs` lets a test run jobs on its own executor."""
+    app = FastAPI(title="stardb", description="Stars and their circumstellar disks.")
+    manager = jobs or JobManager(session_factory)
+
+    def stored_star(session: Session, name: str) -> Star:
+        star = find_star_by_name(session, name)
+        if star is None:
+            raise HTTPException(
+                404, f"{name!r} is not in the database; POST /jobs with action 'fetch' to add it"
+            )
+        return star
+
+    def work_for(action: str, name: str) -> Work:
+        def fetch(session: Session) -> tuple[str, str | None]:
+            star = get_or_fetch_star(session, name, resolver=resolver, query=query)
+            return "stored", star.main_id
+
+        def refresh(session: Session) -> tuple[str, str | None]:
+            star = refresh_star(session, name, query=query)
+            return "catalogs fetched again", star.main_id
+
+        def fit(session: Session) -> tuple[str, str | None]:
+            star = stored_star(session, name)
+            chosen = grid() if callable(grid) else (grid or load_grid())
+            report = fit_star_sed(session, star, grid=chosen)
+            session.commit()
+            disks = ", ".join(f"{kind}: {status}" for kind, status in report.disk_status.items())
+            return f"star {report.stellar_status}" + (f"; {disks}" if disks else ""), star.main_id
+
+        return {"fetch": fetch, "refresh": refresh, "fit": fit}[action]
+
+    @app.get("/health")
+    def health() -> dict[str, object]:
+        with session_factory() as session:
+            return {"status": "ok", "stars": session.scalar(select(func.count()).select_from(Star))}
+
+    @app.get("/star/{name:path}")
+    def star(name: str, fetch: bool = False) -> JSONResponse:
+        with session_factory() as session:
+            found = find_star_by_name(session, name)
+            if found is not None:
+                return JSONResponse(_json(star_detail(session, found)))
+        if not fetch:
+            raise HTTPException(
+                404, f"{name!r} is not in the database; use ?fetch=true or POST /jobs to add it"
+            )
+        job = manager.submit("fetch", name, work_for("fetch", name))
+        return JSONResponse(job.as_dict(), status_code=202)
+
+    @app.get("/stars/columns")
+    def columns() -> list[str]:
+        with session_factory() as session:
+            return ["star_id", *wide_table(session).reset_index().columns.drop("star_id")]
+
+    @app.get("/stars")
+    def stars(
+        request: Request,
+        q: Annotated[str | None, Query(description="part of a name, matched against every alias")] = None,
+        sort: str | None = None,
+        desc: bool = False,
+        limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 100,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> JSONResponse:
+        """Filter the group table. Besides the parameters above, any column name filters it: `min_<column>=5`
+        and `max_<column>=9` bound a number, `<column>=value` matches exactly (`moving_group=field`). A star
+        with no value in a bounded column is left out."""
+        minimum, maximum, equals = {}, {}, {}
+        for key, text in request.query_params.items():
+            if key in RESERVED_QUERY_KEYS:
+                continue
+            if key.startswith("min_"):
+                minimum[key.removeprefix("min_")] = _number(text)
+            elif key.startswith("max_"):
+                maximum[key.removeprefix("max_")] = _number(text)
+            else:
+                equals[key] = _value(text)
+        with session_factory() as session:
+            try:
+                total, rows = query_stars(
+                    session, minimum=minimum, maximum=maximum, equals=equals, name_contains=q,
+                    sort=sort, descending=desc, limit=limit, offset=offset,
+                )  # fmt: skip
+            except UnknownColumnError as error:
+                raise HTTPException(422, f"unknown column {error}; see GET /stars/columns") from error
+        return JSONResponse(_json({"total": total, "offset": offset, "limit": limit, "stars": rows}))
+
+    @app.post("/jobs", status_code=202)
+    def start_job(request: JobRequest) -> dict[str, str | None]:
+        name = request.name.strip()
+        if not name:
+            raise HTTPException(422, "name is empty")
+        if request.action in ("refresh", "fit"):
+            with session_factory() as session:
+                stored_star(session, name)
+        return manager.submit(request.action, name, work_for(request.action, name)).as_dict()
+
+    @app.get("/jobs/{job_id}")
+    def job(job_id: str) -> dict[str, str | None]:
+        found = manager.get(job_id)
+        if found is None:
+            raise HTTPException(404, f"no job {job_id!r} (jobs are kept only while the server runs)")
+        return found.as_dict()
+
+    @app.get("/jobs")
+    def recent_jobs(limit: Annotated[int, Query(ge=1, le=200)] = 50) -> list[dict[str, str | None]]:
+        return [j.as_dict() for j in manager.recent(limit)]
+
+    app.state.jobs = manager
+    return app
+
+
+def _json(data: object) -> object:
+    """Replace NaN and infinity (not valid JSON) by None, recursively."""
+    if isinstance(data, float) and data != data or data in (float("inf"), float("-inf")):
+        return None
+    if isinstance(data, dict):
+        return {key: _json(value) for key, value in data.items()}
+    if isinstance(data, list):
+        return [_json(value) for value in data]
+    return data
+
+
+def create_default_app() -> FastAPI:
+    """The app on the project's SQLite file (created if missing), for `uvicorn --factory`."""
+    engine = make_engine()
+    init_db(engine)
+    return create_app(make_session_factory(engine))

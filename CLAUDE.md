@@ -17,6 +17,11 @@ uv run pytest                # run tests (offline; network is mocked)
 uv run ruff check --fix .    # lint
 uv run ruff format .         # format
 ```
+
+API: `uv run uvicorn stardb.api:create_default_app --factory` (docs at /docs). `GET /star/{name}?fetch=true` starts a
+fetch job when the star is unknown; `POST /jobs {"action": "fetch"|"refresh"|"fit", "name": ...}`; filters on `/stars` are
+`min_<column>`, `max_<column>`, `<column>=value`, `q=<name part>`, `sort`, `desc`, `limit`, `offset` (columns: `/stars/columns`).
+Tests use httpx (dev dependency) with fake resolver/query and an inline job executor.
 uv was installed by winget. If `uv` is not on PATH, restart the shell.
 
 Network: this machine cannot reach the CDS (Strasbourg) servers, but the Harvard SIMBAD mirror works. Set
@@ -39,8 +44,9 @@ src/stardb/catalogs.py      load and validate catalogs.yaml
 src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py
 src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)
 src/stardb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
-src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry() (query_stars: with the API)
-src/stardb/api.py           FastAPI: /star/{name}, /stars?filters, /jobs/{id}
+src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry(), query_stars(), star_detail()
+src/stardb/jobs.py          JobManager: background fetch / refresh / fit jobs on worker threads, one session each
+src/stardb/api.py           FastAPI: /star/{name}, /stars (filters on any group-table column), /jobs, /health
 src/stardb/dashboard/       Dash app: single-star page, group page
 tests/                      pytest; recorded/fixture API responses, no live network
 ```

@@ -3,23 +3,27 @@
     get_or_fetch_star   look a star up by any name; on a miss resolve it in SIMBAD and fetch every catalog
     refresh_star        query the catalogs again for a stored star (the manual "refresh" button)
     adopt_astrometry    fill the star's adopted parallax, distance and proper motions from its measurements
+    query_stars         filter, sort and page the group table (any star, measurement or disk column)
+    star_detail         everything stored for one star as plain JSON-ready data
 
 Network access is injected (`resolver`, `query`), so everything here runs offline in tests.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from datetime import datetime
 
-from sqlalchemy import select
+import pandas as pd
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from stardb.catalogs import Catalog, load_catalogs
-from stardb.db import find_star_by_name
+from stardb.db import find_star_by_name, wide_table
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, resolve_name
 from stardb.ingest.stored_sources import apply_stored_sources
 from stardb.ingest.vizier import QueryFunction, fetch_all_catalogs
-from stardb.models import Alias, Measurement, Star
+from stardb.models import Alias, Measurement, SedFit, Star, StellarFit, normalize_name
 
 logger = logging.getLogger(__name__)
 
@@ -159,10 +163,103 @@ def known_names(session: Session, star: Star) -> list[str]:
     return list(session.scalars(select(Alias.name).where(Alias.star_id == star.id).order_by(Alias.name)))
 
 
+class UnknownColumnError(ValueError):
+    """A filter or sort named a column the group table does not have."""
+
+
+MAX_PAGE_SIZE = 1000
+
+
+def query_stars(
+    session: Session,
+    *,
+    minimum: Mapping[str, float] | None = None,
+    maximum: Mapping[str, float] | None = None,
+    equals: Mapping[str, object] | None = None,
+    name_contains: str | None = None,
+    sort: str | None = None,
+    descending: bool = False,
+    limit: int = 100,
+    offset: int = 0,
+) -> tuple[int, list[dict[str, object]]]:
+    """Filter the group table (`db.wide_table`) and return (number of matches, one page of rows).
+
+    `minimum` / `maximum` bound numeric columns (inclusive; a star with no value in that column is left out),
+    `equals` matches a column exactly (text, flag or number), `name_contains` matches part of the main id or
+    any alias, case-insensitively. Rows are sorted by `sort` (empty values last) and then cut to `limit` rows
+    from `offset`. Each row also carries `star_id`; missing values are None. Raises UnknownColumnError for a
+    column that is not in the table.
+    """
+    table = wide_table(session).reset_index()
+    for names in (minimum or {}, maximum or {}, equals or {}, [sort] if sort else []):
+        for column in names:
+            if column not in table.columns:
+                raise UnknownColumnError(column)
+    mask = pd.Series(True, index=table.index)
+    for column, bound in (minimum or {}).items():
+        mask &= pd.to_numeric(table[column], errors="coerce") >= bound
+    for column, bound in (maximum or {}).items():
+        mask &= pd.to_numeric(table[column], errors="coerce") <= bound
+    for column, value in (equals or {}).items():
+        mask &= table[column] == value
+    if name_contains:
+        wanted = normalize_name(name_contains)
+        matching = {
+            star_id
+            for (star_id,) in session.execute(
+                select(Alias.star_id).where(Alias.name_normalized.contains(wanted, autoescape=True))
+            )
+        }
+        mask &= table["star_id"].isin(matching) | table["main_id"].map(lambda m: wanted in normalize_name(m))
+    table = table[mask]
+    if sort:
+        table = table.sort_values(sort, ascending=not descending, na_position="last", kind="stable")
+    page = table.iloc[offset : offset + min(limit, MAX_PAGE_SIZE)]
+    rows = page.astype(object).where(page.notna(), None).to_dict("records")
+    return len(table), rows
+
+
+def _dump(row: object, leave_out: tuple[str, ...] = ()) -> dict[str, object]:
+    """The columns of an ORM row as JSON-ready values (ids that only link tables are left out)."""
+    skip = {"id", "star_id", "fetch_id", "disk_id", *leave_out}
+    values: dict[str, object] = {}
+    for column in inspect(type(row)).columns:
+        if column.key in skip:
+            continue
+        value = getattr(row, column.key)
+        values[column.key] = value.isoformat() if isinstance(value, datetime) else value
+    return values
+
+
+def star_detail(session: Session, star: Star) -> dict[str, object]:
+    """Everything stored for a star: adopted values, names, catalog fetches, photometry, measurements, disks
+    with their resolved observations, and the SED fits. Plain dicts and lists, ready to serialise."""
+    fits = session.scalars(
+        select(SedFit).where(SedFit.star_id == star.id).order_by(SedFit.kind, SedFit.component)
+    )
+    stellar = session.scalars(select(StellarFit).where(StellarFit.star_id == star.id)).first()
+    return {
+        "star": {"star_id": star.id, **_dump(star, ("simbad_oid",))},
+        "aliases": [a.name for a in sorted(star.aliases, key=lambda a: a.name)],
+        "catalog_fetches": [_dump(f) for f in sorted(star.fetches, key=lambda f: f.catalog)],
+        "photometry": [_dump(p) for p in sorted(star.photometry, key=lambda p: p.wavelength_um)],
+        "measurements": [_dump(m) for m in sorted(star.measurements, key=lambda m: (m.parameter, m.catalog))],
+        "disks": [
+            {**_dump(d), "observations": [_dump(o) for o in sorted(d.observations, key=lambda o: o.regime)]}
+            for d in sorted(star.disks, key=lambda d: (not d.is_primary, d.component))
+        ],
+        "stellar_fit": None if stellar is None else _dump(stellar),
+        "sed_fits": [_dump(fit) for fit in fits],
+    }
+
+
 __all__ = [
+    "UnknownColumnError",
     "adopt_astrometry",
     "default_catalogs",
     "get_or_fetch_star",
     "known_names",
+    "query_stars",
     "refresh_star",
+    "star_detail",
 ]
