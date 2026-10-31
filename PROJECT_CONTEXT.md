@@ -112,3 +112,9 @@ default servers (unset the mirror overrides first):
   from `artefact` (https://github.com/jontymarshall/artefact) to determine the dust size distribution, its exponent and
   the dust mass. The `free` modified-blackbody fit stays as the reference. The second-component logic in
   `stardb/sed/disk.py` (`warm` rows in `sed_fits`) exists only to absorb this mismatch and can then be revisited.
+- [ ] **Explore Pyphot (band-integrated model fluxes)** (added 2026-11-01). The stellar and disk fits compare the model with
+  each flux at a single wavelength (the band's effective wavelength), by least squares. Use Pyphot and each waveband's
+  filter response to integrate the model through the filter instead, and fit those synthetic fluxes to the observations.
+  This should give a more robust fit, especially for wide bands, and could replace the table-based colour corrections
+  (`stardb/sed/colour.py`) for the bands Pyphot covers. Needs the filter curves for every band in `catalogs.yaml` and
+  a decision on magnitudes (Vega/AB zero points) versus fluxes; paper fluxes that are already colour corrected need care.
