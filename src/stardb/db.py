@@ -72,6 +72,12 @@ PRIMARY_DISK_FIELDS = [
     "position_angle_deg",
     "position_angle_err_lo_deg",
     "position_angle_err_hi_deg",
+    "eccentricity",
+    "eccentricity_err_lo",
+    "eccentricity_err_hi",
+    "orientation_angle_deg",
+    "orientation_angle_err_lo_deg",
+    "orientation_angle_err_hi_deg",
 ]
 
 # Resolved-geometry fields of a disk observation, exposed per regime as disk_<regime>_* columns

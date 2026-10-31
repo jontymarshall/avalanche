@@ -248,6 +248,15 @@ class Disk(Base):
     position_angle_err_lo_deg: Mapped[float | None] = mapped_column(Float)
     position_angle_err_hi_deg: Mapped[float | None] = mapped_column(Float)
 
+    # Shape of an eccentric disk: eccentricity of the belt's ellipse, and the orientation angle of its
+    # pericentre direction (degrees, east of north, in the sky plane; same sense as the position angle).
+    eccentricity: Mapped[float | None] = mapped_column(Float)
+    eccentricity_err_lo: Mapped[float | None] = mapped_column(Float)
+    eccentricity_err_hi: Mapped[float | None] = mapped_column(Float)
+    orientation_angle_deg: Mapped[float | None] = mapped_column(Float)
+    orientation_angle_err_lo_deg: Mapped[float | None] = mapped_column(Float)
+    orientation_angle_err_hi_deg: Mapped[float | None] = mapped_column(Float)
+
     bibcode: Mapped[str | None] = mapped_column(String(30))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 

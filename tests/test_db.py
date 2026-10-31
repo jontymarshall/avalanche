@@ -334,3 +334,32 @@ def test_disk_orientation_uses_source_priority_within_regime(session) -> None:
     )
     update_disk_orientation(star.disks[0], catalog_priority=["reasons", "sons"])
     assert star.disks[0].inclination_deg == 55.0
+
+
+def test_eccentricity_and_orientation_angle_reach_the_group_view(session) -> None:
+    star = make_star()
+    star.disks = [
+        Disk(
+            method="literature",
+            is_primary=True,
+            eccentricity=0.12,
+            eccentricity_err_lo=0.03,
+            eccentricity_err_hi=0.05,
+            orientation_angle_deg=170.0,
+            orientation_angle_err_lo_deg=10.0,
+            orientation_angle_err_hi_deg=15.0,
+        )
+    ]
+    session.add(star)
+    session.commit()
+    row = wide_table(session, catalog_priority=[]).loc[star.id]
+    assert (row["disk_eccentricity"], row["disk_eccentricity_err_lo"], row["disk_eccentricity_err_hi"]) == (
+        0.12,
+        0.03,
+        0.05,
+    )
+    assert row["disk_orientation_angle_deg"] == 170.0
+    assert (row["disk_orientation_angle_err_lo_deg"], row["disk_orientation_angle_err_hi_deg"]) == (
+        10.0,
+        15.0,
+    )
