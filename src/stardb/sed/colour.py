@@ -8,9 +8,9 @@ sources in short bands.
 The tables are in `config/colour_corrections.yaml`, with their sources and how each is applied (divide or
 multiply). Fluxes taken from papers are assumed to be colour corrected already and catalog fluxes are not;
 the YAML lists exceptions. This module turns them into one number per band: `correction_for_band` returns
-the factor to DIVIDE a flux by. The factor depends on the source's own spectrum, so it is applied after a first fit:
-`local_index` reads the slope of the fitted model at the band, and `stardb.sed.fit` fits again with the
-corrected fluxes.
+the factor to DIVIDE a flux by. The factor depends on the source's own spectrum, so it is applied after a
+first fit: `local_index` reads the slope of the fitted model at the band, and `stardb.sed.fit` fits again
+with the corrected fluxes.
 
 Tables are of two kinds. Power-law tables are indexed by the slope directly. Black-body tables are indexed by
 temperature; the slope is converted to the temperature whose black body has that slope at the band's reference
