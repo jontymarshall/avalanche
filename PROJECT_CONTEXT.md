@@ -103,3 +103,12 @@ default servers (unset the mirror overrides first):
 - [ ] **ADS**: set `ADS_API_TOKEN`, then run `get_data_from_pdf(session, ["HD 10647"], "2017MNRAS.470.3606H")`
   without `pdf_path` (the download step has only been tested with stand-ins).
 - [ ] Re-check the TD-1 flux unit (`cW/m2/nm`, copied from pysed.py) against a bright star.
+
+## Future action items
+- [ ] **Replace the single-temperature belt model in the `assumed_radius` and `resolved_radius` fits** (added 2026-11-01).
+  A single blackbody temperature at the belt radius is the wrong model for HD 10647 and tau Ceti: the fits need a second
+  "warm" component, still fit poorly (chi2/dof about 10-30), and the free-temperature fit prefers a hotter belt than a
+  blackbody at the resolved radius gives (small grains). Replace the model with a 1D analytical radiative transfer model
+  from `artefact` (https://github.com/jontymarshall/artefact) to determine the dust size distribution, its exponent and
+  the dust mass. The `free` modified-blackbody fit stays as the reference. The second-component logic in
+  `stardb/sed/disk.py` (`warm` rows in `sed_fits`) exists only to absorb this mismatch and can then be revisited.
