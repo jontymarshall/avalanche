@@ -511,3 +511,31 @@ def test_warm_component_is_found_when_the_data_need_it() -> None:
 
 def test_no_warm_component_for_a_single_cold_disk() -> None:
     assert fit_disk(two_component_inputs(False), "free").warm is None
+
+
+def test_every_instrument_has_a_table_and_the_right_direction() -> None:
+    from stardb.sed.colour import blackbody_index, correction_for_band
+
+    # a Rayleigh-Jeans source in an IRAS band is divided by K > 1 (power-law table, beyond the black bodies)
+    assert correction_for_band("IRAS.12", 2.0) == pytest.approx(1.47)
+    # SPIRE factors are multiplied (K_ColP), so the divisor is their inverse
+    assert correction_for_band("SPIRE.250", -1.0) == pytest.approx(1.0)
+    assert correction_for_band("SPIRE.250", 2.0) == pytest.approx(1 / 0.9454)
+    # MIPS: the Rayleigh-Jeans power law is the reference
+    assert correction_for_band("Spitzer.MIPS70", 2.0) == pytest.approx(1.001)
+    # IRAC: a photosphere (Rayleigh-Jeans) uses the power-law table, 400 K dust the black-body table
+    assert correction_for_band("IRAC.3.6", 2.0) == pytest.approx(1.0111)
+    assert correction_for_band(
+        "IRAC.3.6", float(blackbody_index(3.544, np.array([400.0]))[0])
+    ) == pytest.approx(1.0614, abs=1e-3)
+    # PACS (black body only): a 10 K source in the 70 micron band
+    assert correction_for_band("PACS.70", float(blackbody_index(70.0, np.array([10.0]))[0])) == pytest.approx(
+        3.640, abs=1e-2
+    )
+
+
+def test_paper_photometry_names_are_not_corrected() -> None:
+    from stardb.sed.colour import CORRECTED_BANDS
+
+    assert "PACS.70" in CORRECTED_BANDS and "PACS.70um" not in CORRECTED_BANDS
+    assert "MIPS.24um" not in CORRECTED_BANDS  # published fluxes are used as given

@@ -116,10 +116,11 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   A new paper CSV is picked up on the next refresh of each star it mentions.
   REASONS is stored in `config/reasons_table.csv` (written from the survey pickle by `scripts/export_reasons.py`);
   its star-only ALMA flux (`ALMA.star`) is kept in the database but not fitted.
-- **Colour corrections** (`sed/colour.py`, tables in `config/colour_corrections.yaml`): WISE W1-W4 (power-law table,
-  Wright+2010) and AKARI S9W/L18W (black-body table 4.8.12 of the IRC manual). True flux = catalog flux / factor,
-  with the factor chosen by the slope of a first-pass fit at the band; `fit_star_sed` fits once, corrects, fits again.
-  Not corrected yet: Spitzer, IRAS, Herschel PACS/SPIRE.
+- **Colour corrections** (`sed/colour.py`, tables in `config/colour_corrections.yaml`, each with its source and whether
+  to divide or multiply): WISE, AKARI, Spitzer IRAC and MIPS, IRAS, Herschel PACS and SPIRE catalog bands. The factor
+  comes from the slope of a first-pass fit at the band (black-body tables where the slope is inside their range, else
+  power-law tables); `fit_star_sed` fits once, corrects, fits again. Fluxes loaded from papers are used as published.
+  Unchecked: whether the Chen+2014 Spitzer MIPS fluxes are already colour-corrected, and PACS/SPIRE catalog values.
 - **Second component**: every disk fit may add a warmer blackbody (`sed_fits` row with component `warm`), kept only if
   the BIC improves by 10 and it is at least 1.3x the cold temperature. In the fixed-radius fits it mostly absorbs warm
   small-grain emission that a blackbody at the belt radius cannot reach, so it is not evidence of an inner belt.
