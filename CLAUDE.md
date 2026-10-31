@@ -87,7 +87,9 @@ With `config/papers/<bibcode>.csv` present it loads the requested objects' rows.
 (ADS token in the `ADS_API_TOKEN` environment variable, then arXiv; or pass `pdf_path`), writes the text to
 `data/papers/`, and reports the pages mentioning each object. A Claude session then reads those pages and writes the
 standard CSV (schema in `ingest/papers.py`); the CSV is reviewed and committed, and the call is repeated. Only
-numbers and citations are stored, never paper text. Values are filed under `source_key` (default `paper_<bibcode>`).
+numbers and citations are stored, never paper text.
+Values the code derives itself after ingestion are not taken from papers: dust temperature T_dust, λ0, β and the
+stellar parameters (lstar, tstar, rstar, mstar, from the internal SED fit). Leave them out of the CSVs. Values are filed under `source_key` (default `paper_<bibcode>`).
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.
