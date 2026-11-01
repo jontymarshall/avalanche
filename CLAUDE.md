@@ -57,7 +57,7 @@ config/catalogs.yaml        catalog → VizieR ID (or TAP table), columns, units
 src/stardb/models.py        SQLAlchemy schema (stars, aliases, catalog_fetches, measurements, photometry, disks)
 src/stardb/db.py            engine/session factory, init_db() (also adds columns an older database lacks)
 src/stardb/catalogs.py      load and validate catalogs.yaml
-src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py
+src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py, limits.py (rate limits per service)
 src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)
 src/stardb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
 src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry(), query_stars(), star_detail()
@@ -69,6 +69,16 @@ src/stardb/dashboard/       Dash: app.py (routing, single-star page `/`), group_
                             figures.py (SED figure), assets/style.css. Reads only through the API.
 tests/                      pytest; recorded/fixture API responses, no live network
 ```
+
+## Fetching: concurrency, rate limits, cache
+A star's catalogs are queried at the same time (`vizier.fetch_all_catalogs`: up to `STARDB_FETCH_WORKERS`, default 6, threads
+that only do network work; results are stored one by one on the calling thread, which owns the session). Every request goes
+through the limiter of its service (`ingest/limits.py`): `simbad`, `vizier:<mirror host>`, `tap:<host>`; defaults 0.3 s
+apart / 2 at once (SIMBAD), 0.2 s / 3 (each VizieR mirror), 0.5 s / 2 (each TAP archive); override with
+`STARDB_RATE_SIMBAD|VIZIER|TAP="<min interval s>,<max concurrent>"`. Background jobs run `STARDB_JOB_WORKERS` (default 2)
+at a time and report progress ("7 of 22 catalogs (allwise)"). `refresh_star(max_age_days=N)` keeps catalogs fetched within
+N days that did not fail (errors are always retried); the API's single refresh queries everything unless `max_age_days` is
+given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown stars) uses `STARDB_CACHE_DAYS` (default 30).
 
 ## Data model rules
 - Canonical identity: SIMBAD `oid` (unique) + `main_id`. Every queried name is stored in `aliases`.

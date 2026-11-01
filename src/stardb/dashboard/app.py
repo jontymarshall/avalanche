@@ -76,7 +76,8 @@ def job_message(job: dict) -> tuple[str, str]:
         return "error", f"The job failed: {job['message']}"
     if job["status"] == "done":
         return "ok", f"Finished: {job['message'] or job['action']}."
-    return "busy", f"{word} {job['name']}… this can take a few minutes."
+    detail = job.get("progress") or "this can take a few minutes"
+    return "busy", f"{word} {job['name']}… {detail}."
 
 
 def render_star(api: ApiClient, search: str | None) -> tuple:

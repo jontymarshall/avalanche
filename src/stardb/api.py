@@ -9,6 +9,7 @@
     GET  /stars.csv             all matching stars as a CSV file
     GET  /stars/columns         the column names that filters and sorting accept
     GET  /stars/schema          the same columns with their kind and origin
+    POST /jobs/batch            {"action": ..., "names": [...]} -> one job per star, run a few at a time
     POST /jobs                  {"action": "fetch" | "refresh" | "fit", "name": "HD 10647"} -> 202 + job
     GET  /jobs/{id}, GET /jobs  job state: queued, running, done or failed
 
@@ -22,15 +23,15 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from stardb.db import find_star_by_name, init_db, make_engine, make_session_factory, wide_table
 from stardb.ingest.simbad import resolve_name
 from stardb.ingest.vizier import QueryFunction
-from stardb.jobs import JobManager, Work
-from stardb.models import Star
+from stardb.jobs import JobManager, ProgressFn, Work
+from stardb.models import Star, normalize_name
 from stardb.sed.curves import sed_curves
 from stardb.sed.fit import fit_star_sed
 from stardb.sed.phoenix import PhoenixGrid, load_grid
@@ -38,6 +39,8 @@ from stardb.services import (
     MAX_PAGE_SIZE,
     Resolver,
     UnknownColumnError,
+    cache_days,
+    fetch_summary,
     get_or_fetch_star,
     query_stars,
     refresh_star,
@@ -50,9 +53,20 @@ from stardb.services import (
 RESERVED_QUERY_KEYS = {"sort", "desc", "limit", "offset", "q", "columns"}
 
 
+MAX_BATCH = 500
+
+
 class JobRequest(BaseModel):
     action: Literal["fetch", "refresh", "fit"]
     name: str
+    # refresh only: keep catalogs fetched within this many days that did not fail (default: query them all)
+    max_age_days: float | None = Field(default=None, ge=0)
+
+
+class BatchRequest(BaseModel):
+    action: Literal["fetch", "refresh", "fit"]
+    names: list[str]
+    max_age_days: float | None = Field(default=None, ge=0)  # as for JobRequest; None here means cache_days()
 
 
 def _number(text: str) -> float:
@@ -122,16 +136,17 @@ def create_app(
             )
         return star
 
-    def work_for(action: str, name: str) -> Work:
-        def fetch(session: Session) -> tuple[str, str | None]:
-            star = get_or_fetch_star(session, name, resolver=resolver, query=query)
-            return "stored", star.main_id
+    def work_for(action: str, name: str, max_age_days: float | None = None) -> Work:
+        def fetch(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
+            star = get_or_fetch_star(session, name, resolver=resolver, query=query, progress=progress)
+            return fetch_summary(star), star.main_id
 
-        def refresh(session: Session) -> tuple[str, str | None]:
-            star = refresh_star(session, name, query=query)
-            return "catalogs fetched again", star.main_id
+        def refresh(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
+            star = refresh_star(session, name, query=query, max_age_days=max_age_days, progress=progress)
+            return fetch_summary(star), star.main_id
 
-        def fit(session: Session) -> tuple[str, str | None]:
+        def fit(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
+            progress("fitting the photosphere and the disk")
             star = stored_star(session, name)
             chosen = grid() if callable(grid) else (grid or load_grid())
             report = fit_star_sed(session, star, grid=chosen)
@@ -248,7 +263,36 @@ def create_app(
         if request.action in ("refresh", "fit"):
             with session_factory() as session:
                 stored_star(session, name)
-        return manager.submit(request.action, name, work_for(request.action, name)).as_dict()
+        work = work_for(request.action, name, request.max_age_days)
+        return manager.submit(request.action, name, work).as_dict()
+
+    @app.post("/jobs/batch", status_code=202)
+    def start_batch(request: BatchRequest) -> dict[str, object]:
+        """Queue one job per name; they run a few at a time and the services' rate limits apply.
+
+        `fetch` queues every name. `refresh` and `fit` queue the stored stars and list the others under
+        `skipped`. A batch refresh keeps catalogs fetched recently (`max_age_days`, default `cache_days()`).
+        """
+        distinct = {
+            normalize_name(n): n.strip() for n in reversed(request.names) if n.strip()
+        }  # spacing, case
+        names = list(reversed(distinct.values()))  # in the order given, the first spelling of each
+        if not names:
+            raise HTTPException(422, "no names given")
+        if len(names) > MAX_BATCH:
+            raise HTTPException(422, f"at most {MAX_BATCH} names in one batch")
+        max_age = request.max_age_days if request.max_age_days is not None else cache_days()
+        queued, skipped = [], []
+        with session_factory() as session:
+            known = {n: find_star_by_name(session, n) is not None for n in names}
+        for name in names:
+            if request.action in ("refresh", "fit") and not known[name]:
+                skipped.append(name)
+                continue
+            queued.append(
+                manager.submit(request.action, name, work_for(request.action, name, max_age)).as_dict()
+            )
+        return {"jobs": queued, "skipped": skipped}
 
     @app.get("/jobs/{job_id}")
     def job(job_id: str) -> dict[str, str | None]:

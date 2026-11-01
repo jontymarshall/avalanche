@@ -307,3 +307,65 @@ def test_schema_calls_numbers_numbers_even_when_some_stars_have_none(client, fac
     schema = {c["name"]: c["kind"] for c in client.get("/stars/schema").json()}
     assert schema["disk_mm_radius_au"] == "number" and schema["disk_mm_width_au"] == "number"
     assert schema["disk_mm_instrument"] == "text" and schema["disk_component"] == "text"
+
+
+# --- batches, summaries and the cache through the API ---
+
+
+def counting_client(factory):  # noqa: ANN001, ANN201
+    asked: list[str] = []
+
+    def counting(catalog, ra, dec):  # noqa: ANN001, ANN202
+        asked.append(catalog.key)
+        return None
+
+    app = create_app(factory, resolver=resolver, query=counting, jobs=JobManager(factory, InlineExecutor()))
+    return TestClient(app), asked
+
+
+def test_fetch_job_reports_how_the_catalogs_went(client) -> None:  # noqa: ANN001
+    job = client.post("/jobs", json={"action": "fetch", "name": "HD 7"}).json()
+    done = client.get(f"/jobs/{job['id']}").json()
+    assert done["status"] == "done" and done["message"].endswith(
+        " catalogs: " + done["message"].split(": ")[1]
+    )
+    assert "no match" in done["message"] and done["progress"] == ""
+
+
+def test_batch_fetch_queues_one_job_per_distinct_name(client) -> None:  # noqa: ANN001
+    response = client.post("/jobs/batch", json={"action": "fetch", "names": ["HD 7", " hd 7 ", "HD 8", ""]})
+    assert response.status_code == 202
+    body = response.json()
+    assert [j["name"] for j in body["jobs"]] == ["HD 7", "HD 8"] and body["skipped"] == []
+    # the fake resolver gives every name the same star, so the second job finds it already stored
+    assert all(client.get(f"/jobs/{j['id']}").json()["status"] == "done" for j in body["jobs"])
+
+
+def test_batch_refresh_and_fit_skip_stars_that_are_not_stored(client) -> None:  # noqa: ANN001
+    client.post("/jobs", json={"action": "fetch", "name": "HD 7"})
+    for action in ("refresh", "fit"):
+        body = client.post("/jobs/batch", json={"action": action, "names": ["HD 7", "HD 404"]}).json()
+        assert [j["name"] for j in body["jobs"]] == ["HD 7"] and body["skipped"] == ["HD 404"]
+
+
+def test_batches_must_have_names_and_stay_within_the_limit(client) -> None:  # noqa: ANN001
+    assert client.post("/jobs/batch", json={"action": "fetch", "names": []}).status_code == 422
+    assert client.post("/jobs/batch", json={"action": "fetch", "names": [" "]}).status_code == 422
+    too_many = [f"HD {n}" for n in range(501)]
+    assert client.post("/jobs/batch", json={"action": "fetch", "names": too_many}).status_code == 422
+    assert client.post("/jobs/batch", json={"action": "bogus", "names": ["HD 7"]}).status_code == 422
+
+
+def test_a_single_refresh_queries_everything_but_a_batch_refresh_uses_the_cache(factory) -> None:  # noqa: ANN001
+    client, asked = counting_client(factory)
+    client.post("/jobs", json={"action": "fetch", "name": "HD 7"})
+    first = len(asked)
+    assert first > 0
+    client.post("/jobs", json={"action": "refresh", "name": "HD 7"})
+    assert len(asked) == 2 * first  # the refresh button queries every catalog again
+    client.post("/jobs/batch", json={"action": "refresh", "names": ["HD 7"]})
+    assert len(asked) == 2 * first  # a batch keeps the catalogs fetched within the cache lifetime
+    client.post("/jobs/batch", json={"action": "refresh", "names": ["HD 7"], "max_age_days": 0})
+    assert len(asked) == 3 * first  # an age of 0 days is "everything is stale"
+    client.post("/jobs", json={"action": "refresh", "name": "HD 7", "max_age_days": 30})
+    assert len(asked) == 3 * first  # a single refresh can ask for the cache too

@@ -12,8 +12,9 @@ Network access is injected (`resolver`, `query`), so everything here runs offlin
 """
 
 import logging
+import os
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 from sqlalchemy import inspect, select
@@ -25,7 +26,7 @@ from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, resolve_name
 from stardb.ingest.stored_sources import apply_stored_sources
 from stardb.ingest.vizier import QueryFunction, fetch_all_catalogs
-from stardb.models import Alias, Measurement, SedFit, Star, StellarFit, normalize_name
+from stardb.models import Alias, CatalogFetch, Measurement, SedFit, Star, StellarFit, normalize_name
 
 logger = logging.getLogger(__name__)
 
@@ -85,21 +86,77 @@ def adopt_astrometry(session: Session, star: Star) -> None:
         setattr(star, f"{attribute}_err_hi_masyr", error)
 
 
+# a catalog fetched within this many days is not queried again by a cached refresh (STARDB_CACHE_DAYS)
+DEFAULT_CACHE_DAYS = 30.0
+FRESH_STATUSES = ("matched", "no_match")  # an error is never fresh: it is always tried again
+
+
+def cache_days() -> float:
+    """The cache lifetime in days: STARDB_CACHE_DAYS, default 30."""
+    try:
+        return float(os.environ.get("STARDB_CACHE_DAYS", DEFAULT_CACHE_DAYS))
+    except ValueError:
+        return DEFAULT_CACHE_DAYS
+
+
+def fresh_catalog_keys(
+    session: Session, star: Star, catalogs: list[Catalog], max_age_days: float, now: datetime | None = None
+) -> set[str]:
+    """Keys of `catalogs` that were fetched for `star` within `max_age_days` and did not fail."""
+    now = now or datetime.now(UTC)
+    wanted = {c.key for c in catalogs}
+    fresh = set()
+    for fetch in session.scalars(select(CatalogFetch).where(CatalogFetch.star_id == star.id)):
+        taken = fetch.fetched_at if fetch.fetched_at.tzinfo else fetch.fetched_at.replace(tzinfo=UTC)
+        recent = now - taken <= timedelta(days=max_age_days)
+        if fetch.catalog in wanted and fetch.status in FRESH_STATUSES and recent:
+            fresh.add(fetch.catalog)
+    return fresh
+
+
+def fetch_summary(star: Star) -> str:
+    """ "22 catalogs: 17 matched, 4 no match, 1 error", counting only the configured catalogs."""
+    known = {c.key for c in load_catalogs()}
+    counts: dict[str, int] = {}
+    for fetch in star.fetches:
+        if fetch.catalog in known:
+            counts[fetch.status] = counts.get(fetch.status, 0) + 1
+    total = sum(counts.values())
+    parts = [f"{counts[s]} {s.replace('_', ' ')}" for s in ("matched", "no_match", "error") if s in counts]
+    return f"{total} catalogs: {', '.join(parts)}" if parts else "no catalogs fetched"
+
+
 def _fetch_and_adopt(
     session: Session,
     star: Star,
     catalogs: list[Catalog] | None,
     query: QueryFunction | None,
     fetch_options: dict[str, float],
+    *,
+    max_age_days: float | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> None:
     chosen = default_catalogs() if catalogs is None else catalogs
+    fresh = fresh_catalog_keys(session, star, chosen, max_age_days) if max_age_days is not None else set()
+    todo = [c for c in chosen if c.key not in fresh]
     # Gaia first: its proper motion lets the other searches follow a fast-moving star to each catalog's epoch.
-    first = [c for c in chosen if c.key == PROPER_MOTION_CATALOG]
-    rest = [c for c in chosen if c.key != PROPER_MOTION_CATALOG]
-    fetch_all_catalogs(session, star, first, query=query, **fetch_options)
+    first = [c for c in todo if c.key == PROPER_MOTION_CATALOG]
+    rest = [c for c in todo if c.key != PROPER_MOTION_CATALOG]
+    total = len([c for c in chosen if c.columns])
+    already = len([c for c in chosen if c.columns and c.key in fresh])
+
+    def report(offset: int) -> Callable[[int, int, str], None] | None:
+        if progress is None:
+            return None
+        cached = f", {already} from the cache" if already else ""
+        return lambda done, _total, key: progress(
+            f"{already + offset + done} of {total} catalogs ({key}){cached}"
+        )
+
+    fetch_all_catalogs(session, star, first, query=query, progress=report(0), **fetch_options)
     session.flush()
     adopt_astrometry(session, star)
-    fetch_all_catalogs(session, star, rest, query=query, **fetch_options)
+    fetch_all_catalogs(session, star, rest, query=query, progress=report(len(first)), **fetch_options)
     session.flush()
     adopt_astrometry(session, star)
     # curated paper values go in the same database, so the SED fit reads everything from one place
@@ -114,6 +171,7 @@ def get_or_fetch_star(
     resolver: Resolver = resolve_name,
     query: QueryFunction | None = None,
     catalogs: list[Catalog] | None = None,
+    progress: Callable[[str], None] | None = None,
     **fetch_options: float,
 ) -> Star:
     """Return the star called `name`, fetching it first if it is not stored.
@@ -121,7 +179,8 @@ def get_or_fetch_star(
     A name already known as an alias is answered from the database with no network. Otherwise SIMBAD resolves
     the name; if that object is already stored under other names the new name is added as an alias and nothing
     is refetched. A new star gets every catalog fetched (failures are recorded per catalog, not raised) and
-    the curated paper values applied (`apply_stored_sources`).
+    the curated paper values applied (`apply_stored_sources`). The catalogs are queried at the same time,
+    within each service's rate limit. `progress` gets a line of text as each catalog finishes.
     `fetch_options` (attempts, backoff_seconds) go to the catalog fetches.
     Raises StarNotFoundError if SIMBAD does not know the name, SimbadError if SIMBAD cannot be reached.
     """
@@ -129,12 +188,14 @@ def get_or_fetch_star(
     if star is not None:
         return star
 
+    if progress is not None:
+        progress("resolving the name in SIMBAD")
     simbad_star = resolver(name)
     existing = session.scalars(select(Star).where(Star.simbad_oid == simbad_star.oid)).first()
     star = store_star(session, simbad_star, queried_name=name)
     session.flush()
     if existing is None:
-        _fetch_and_adopt(session, star, catalogs, query, fetch_options)
+        _fetch_and_adopt(session, star, catalogs, query, fetch_options, progress=progress)
     session.commit()
     return star
 
@@ -145,17 +206,23 @@ def refresh_star(
     *,
     query: QueryFunction | None = None,
     catalogs: list[Catalog] | None = None,
+    max_age_days: float | None = None,
+    progress: Callable[[str], None] | None = None,
     **fetch_options: float,
 ) -> Star:
-    """Query every catalog again for a stored star and recompute its adopted values.
+    """Query the catalogs again for a stored star and recompute its adopted values.
 
-    Each catalog's earlier fetch (and the rows it produced) is replaced, including after an earlier error.
+    By default every catalog is queried and its earlier fetch (and the rows it produced) replaced, including
+    after an earlier error. With `max_age_days` a catalog fetched within that many days that did not fail is
+    kept as it is (the cache; `cache_days()` is the usual value), which spares the services on big batches.
     Raises LookupError if the star is not stored; use `get_or_fetch_star` first.
     """
     star = find_star_by_name(session, name)
     if star is None:
         raise LookupError(f"star {name!r} is not in the database")
-    _fetch_and_adopt(session, star, catalogs, query, fetch_options)
+    _fetch_and_adopt(
+        session, star, catalogs, query, fetch_options, max_age_days=max_age_days, progress=progress
+    )
     session.commit()
     return star
 
@@ -340,10 +407,13 @@ def star_detail(session: Session, star: Star) -> dict[str, object]:
 __all__ = [
     "UnknownColumnError",
     "adopt_astrometry",
+    "cache_days",
     "default_catalogs",
     "get_or_fetch_star",
     "known_names",
+    "fetch_summary",
     "filtered_stars",
+    "fresh_catalog_keys",
     "query_stars",
     "refresh_star",
     "star_detail",

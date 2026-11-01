@@ -1,6 +1,7 @@
 """Background jobs: fetching a star takes minutes, so the API runs it on a worker thread and reports progress.
 
-    JobManager.submit("fetch", "HD 10647", work)    returns a Job at once; `work(session)` runs on a worker
+    JobManager.submit("fetch", "HD 10647", work)    returns a Job at once; `work(session, progress)` runs on
+                                                    a worker, and `progress("text")` tells what it is doing
     JobManager.get(job_id)                          the job's current state (queued, running, done, failed)
 
 Each job gets its own database session, so jobs never share a session with a request or with each other.
@@ -8,6 +9,7 @@ A second request for the same action on the same star while one is queued or run
 """
 
 import logging
+import os
 import threading
 import uuid
 from collections.abc import Callable
@@ -32,6 +34,7 @@ class Job:
     name: str  # the star name as requested
     status: str = "queued"  # queued, running, done or failed
     message: str = ""  # the error for a failed job, or a short result line
+    progress: str = ""  # what a running job is doing now, e.g. "7 of 22 catalogs (allwise)"
     star: str | None = None  # the star's main_id once known
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     finished_at: str | None = None
@@ -40,8 +43,18 @@ class Job:
         return asdict(self)
 
 
-# What a job does: gets its own session, returns a short result line and the star's main_id
-Work = Callable[[Session], tuple[str, str | None]]
+# What a job does: gets its own session and a function that reports progress; returns a short result line
+# and the star's main_id
+ProgressFn = Callable[[str], None]
+Work = Callable[[Session, ProgressFn], tuple[str, str | None]]
+DEFAULT_WORKERS = 2  # jobs that run at once (STARDB_JOB_WORKERS); the rest wait in the queue
+
+
+def job_workers() -> int:
+    try:
+        return max(int(os.environ.get("STARDB_JOB_WORKERS", DEFAULT_WORKERS)), 1)
+    except ValueError:
+        return DEFAULT_WORKERS
 
 
 class JobManager:
@@ -49,7 +62,9 @@ class JobManager:
 
     def __init__(self, session_factory: sessionmaker[Session], executor: Executor | None = None) -> None:
         self._session_factory = session_factory
-        self._executor = executor or ThreadPoolExecutor(max_workers=2, thread_name_prefix="stardb-job")
+        self._executor = executor or ThreadPoolExecutor(
+            max_workers=job_workers(), thread_name_prefix="stardb-job"
+        )
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
@@ -75,6 +90,10 @@ class JobManager:
         with self._lock:
             return sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)[:limit]
 
+    def _set_progress(self, job: Job, text: str) -> None:
+        with self._lock:
+            job.progress = text
+
     def _forget_old_jobs(self) -> None:
         finished = [j for j in self._jobs.values() if j.status not in ACTIVE]
         for job in sorted(finished, key=lambda j: j.created_at)[: max(len(self._jobs) - MAX_KEPT_JOBS, 0)]:
@@ -85,13 +104,14 @@ class JobManager:
             job.status = "running"
         try:
             with self._session_factory() as session:
-                message, star = work(session)
+                message, star = work(session, lambda text: self._set_progress(job, text))
             outcome = ("done", message, star)
         except Exception as error:  # noqa: BLE001 - a failed job is reported, never raised into the worker
             logger.exception("job %s (%s %s) failed", job.id, job.action, job.name)
             outcome = ("failed", f"{type(error).__name__}: {error}"[:500], None)
         with self._lock:
             job.status, job.message, job.star = outcome
+            job.progress = ""
             job.finished_at = datetime.now(UTC).isoformat()
 
     def shutdown(self) -> None:

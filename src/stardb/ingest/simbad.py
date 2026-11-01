@@ -9,6 +9,8 @@ from dataclasses import dataclass
 import numpy as np
 from astropy.table import Table
 
+from stardb.ingest.limits import limiter
+
 logger = logging.getLogger(__name__)
 
 # One row per matched object. `ident` maps the typed name to an object, `ids` holds every known name
@@ -53,7 +55,8 @@ def _run_tap_query(adql: str) -> Table:
 
     client = Simbad()
     client.server = os.environ.get("STARDB_SIMBAD_SERVER", DEFAULT_SIMBAD_SERVER)
-    return client.query_tap(adql)
+    with limiter("simbad").slot():
+        return client.query_tap(adql)
 
 
 def _query_with_retries(adql: str, *, attempts: int, backoff_seconds: float) -> Table:

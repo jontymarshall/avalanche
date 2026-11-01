@@ -14,7 +14,9 @@ import math
 import os
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 import numpy as np
 from astropy.table import Row, Table
@@ -22,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from stardb.catalogs import Catalog, ColumnMapping, flux_to_jy
+from stardb.ingest.limits import limiter
 from stardb.models import CatalogFetch, Measurement, Photometry, Star
 
 logger = logging.getLogger(__name__)
@@ -79,12 +82,26 @@ def check_response(text: str) -> None:
         raise VizierError("database unavailable or catalog not hosted")
 
 
+def read_response(client, response) -> object:  # noqa: ANN001
+    """The tables of a VizieR response, or a VizierError that says why there are none: an HTTP error status
+    (a mirror that is down answers "500 Internal Server Error"), a server-side failure inside a "200 OK"
+    page, or a page that is not a table at all."""
+    if getattr(response, "status_code", 200) != 200:
+        raise VizierError(f"HTTP {response.status_code}")
+    check_response(response.text)
+    tables = client._parse_result(response)
+    if tables is None:
+        raise VizierError("unreadable response")
+    return tables
+
+
 def _on_each_server(action: Callable[[str], Table | None]) -> Table | None:
     """Run `action(server)` on each configured server until one answers without error."""
     failures = []
     for server in _servers():
         try:
-            return action(server)
+            with limiter(f"vizier:{server}").slot():
+                return action(server)
         except Exception as error:  # noqa: BLE001 - requests/astroquery raise many unrelated types
             failures.append(f"{server}: {type(error).__name__}: {str(error)[:80]}")
     raise VizierError("; ".join(failures))
@@ -105,9 +122,8 @@ def _run_cone_query(catalog: Catalog, ra_deg: float, dec_deg: float) -> Table | 
         response = client.query_region_async(
             position, radius=catalog.match_radius_arcsec * u.arcsec, catalog=catalog.vizier_id
         )
-        check_response(response.text)
-        result = client._parse_result(response)
-        if len(result) == 0:
+        result = read_response(client, response)
+        if len(result) == 0:  # type: ignore[arg-type]
             return None
         return result[catalog.vizier_id] if catalog.vizier_id in result else result[0]
 
@@ -166,7 +182,8 @@ def _run_tap_query(catalog: Catalog, ra_deg: float, dec_deg: float) -> Table | N
 
     adql = build_adql(catalog, ra_deg, dec_deg)
     service = pyvo.dal.TAPService(str(catalog.tap_url))
-    table = service.run_sync(adql, maxrec=TAP_MAX_ROWS).to_table()
+    with limiter(f"tap:{urlparse(str(catalog.tap_url)).hostname}").slot():
+        table = service.run_sync(adql, maxrec=TAP_MAX_ROWS).to_table()
     return match_at_j2000(table, catalog, ra_deg, dec_deg)
 
 
@@ -175,7 +192,8 @@ def list_tap_columns(catalog: Catalog) -> list[str]:
     import pyvo
 
     service = pyvo.dal.TAPService(str(catalog.tap_url))
-    table = service.run_sync(f"SELECT TOP 1 * FROM {catalog.tap_table}", maxrec=1).to_table()
+    with limiter(f"tap:{urlparse(str(catalog.tap_url)).hostname}").slot():
+        table = service.run_sync(f"SELECT TOP 1 * FROM {catalog.tap_table}", maxrec=1).to_table()
     aliases = [s.rsplit(" AS ", 1)[1].strip() for s in catalog.tap_select if " AS " in s]
     return [*table.colnames, *aliases]
 
@@ -191,9 +209,8 @@ def list_columns(vizier_id: str) -> list[str]:
     def on_server(server: str) -> Table | None:
         client = _make_client(server, row_limit=1)
         response = client.get_catalogs_async(vizier_id)
-        check_response(response.text)
-        tables = client._parse_result(response)
-        if len(tables) == 0:
+        tables = read_response(client, response)
+        if len(tables) == 0:  # type: ignore[arg-type]
             raise VizierError(f"VizieR has no catalog {vizier_id!r}")
         return tables[vizier_id] if vizier_id in tables else tables[0]
 
@@ -368,6 +385,49 @@ def position_at_epoch(star: Star, epoch: float | None) -> tuple[float, float]:
     return ra, dec
 
 
+def store_catalog_error(session: Session, star: Star, catalog: Catalog, message: str) -> CatalogFetch:
+    """Replace this catalog's earlier fetch for `star` with one that records the error. Caller commits."""
+    old = session.scalars(
+        select(CatalogFetch).where(CatalogFetch.star_id == star.id, CatalogFetch.catalog == catalog.key)
+    ).first()
+    if old is not None:
+        session.delete(old)
+        session.flush()
+    fetch = CatalogFetch(star=star, catalog=catalog.key, status="error", error_message=message[:500])
+    session.add(fetch)
+    return fetch
+
+
+def search_position(star: Star, catalog: Catalog) -> tuple[float, float]:
+    """Where to search for the star: TAP catalogs match by moving each candidate to J2000, so they are
+    searched at J2000; other catalogs at the star's position at their epoch."""
+    if catalog.service == "tap":
+        return star.ra_deg, star.dec_deg
+    return position_at_epoch(star, catalog.epoch)
+
+
+def query_catalog(
+    catalog: Catalog,
+    ra_deg: float,
+    dec_deg: float,
+    *,
+    query: QueryFunction | None = None,
+    attempts: int = 3,
+    backoff_seconds: float = 2.0,
+) -> tuple[Table | None, str | None]:
+    """The network step of a fetch: (table, None) on success (None = no source), or (None, error message).
+
+    It touches no database, so many of these can run in threads at once.
+    """
+    try:
+        table = _query_with_retries(
+            query or _run_cone_query, catalog, ra_deg, dec_deg, attempts=attempts, backoff=backoff_seconds
+        )
+    except VizierError as error:
+        return None, str(error)
+    return table, None
+
+
 def fetch_catalog(
     session: Session,
     star: Star,
@@ -381,26 +441,27 @@ def fetch_catalog(
 
     `query` replaces the network call; tests use it to run offline. Caller commits.
     """
-    try:
-        # TAP catalogs match by moving each candidate to J2000, so they are searched at J2000
-        if catalog.service == "tap":
-            ra, dec = star.ra_deg, star.dec_deg
-        else:
-            ra, dec = position_at_epoch(star, catalog.epoch)
-        table = _query_with_retries(
-            query or _run_cone_query, catalog, ra, dec, attempts=attempts, backoff=backoff_seconds
-        )
-    except VizierError as error:
-        old = session.scalars(
-            select(CatalogFetch).where(CatalogFetch.star_id == star.id, CatalogFetch.catalog == catalog.key)
-        ).first()
-        if old is not None:
-            session.delete(old)
-            session.flush()
-        fetch = CatalogFetch(star=star, catalog=catalog.key, status="error", error_message=str(error)[:500])
-        session.add(fetch)
-        return fetch
+    ra, dec = search_position(star, catalog)
+    table, error = query_catalog(
+        catalog, ra, dec, query=query, attempts=attempts, backoff_seconds=backoff_seconds
+    )
+    if error is not None:
+        return store_catalog_error(session, star, catalog, error)
     return store_catalog_result(session, star, catalog, table)
+
+
+DEFAULT_FETCH_WORKERS = 6
+# progress(done, total, catalog key) after each catalog is stored
+Progress = Callable[[int, int, str], None]
+
+
+def fetch_workers() -> int:
+    """How many catalogs are queried at once (STARDB_FETCH_WORKERS, default 6); each service's rate
+    limit still applies on top of this."""
+    try:
+        return max(int(os.environ.get("STARDB_FETCH_WORKERS", DEFAULT_FETCH_WORKERS)), 1)
+    except ValueError:
+        return DEFAULT_FETCH_WORKERS
 
 
 def fetch_all_catalogs(
@@ -409,11 +470,44 @@ def fetch_all_catalogs(
     catalogs: list[Catalog],
     *,
     query: QueryFunction | None = None,
-    **kwargs: float,
+    workers: int | None = None,
+    progress: Progress | None = None,
+    attempts: int = 3,
+    backoff_seconds: float = 2.0,
 ) -> list[CatalogFetch]:
-    """Fetch every catalog that has columns configured (placeholders with `columns: []` are skipped)."""
-    return [
-        fetch_catalog(session, star, catalog, query=query, **kwargs)
-        for catalog in catalogs
-        if catalog.columns
-    ]
+    """Fetch every catalog that has columns configured (placeholders with `columns: []` are skipped).
+
+    The catalogs are queried by up to `workers` threads at once (default `fetch_workers()`); the results
+    are stored one at a time on the calling thread, which owns the session. `progress` is called after each
+    catalog is stored. The fetches come back in the order of `catalogs`. Caller commits.
+    """
+    chosen = [catalog for catalog in catalogs if catalog.columns]
+    positions = {catalog.key: search_position(star, catalog) for catalog in chosen}
+    fetches: dict[str, CatalogFetch] = {}
+
+    def run(catalog: Catalog) -> tuple[Table | None, str | None]:
+        ra, dec = positions[catalog.key]
+        return query_catalog(
+            catalog, ra, dec, query=query, attempts=attempts, backoff_seconds=backoff_seconds
+        )
+
+    def store(catalog: Catalog, table: Table | None, error: str | None) -> None:
+        if error is not None:
+            fetches[catalog.key] = store_catalog_error(session, star, catalog, error)
+        else:
+            fetches[catalog.key] = store_catalog_result(session, star, catalog, table)
+        if progress is not None:
+            progress(len(fetches), len(chosen), catalog.key)
+
+    count = fetch_workers() if workers is None else max(workers, 1)
+    if count == 1 or len(chosen) < 2:
+        for catalog in chosen:
+            store(catalog, *run(catalog))
+    else:
+        with ThreadPoolExecutor(
+            max_workers=min(count, len(chosen)), thread_name_prefix="stardb-fetch"
+        ) as pool:
+            pending = {pool.submit(run, catalog): catalog for catalog in chosen}
+            for done in as_completed(pending):
+                store(pending[done], *done.result())
+    return [fetches[catalog.key] for catalog in chosen]
