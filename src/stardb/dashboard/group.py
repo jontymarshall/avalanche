@@ -38,6 +38,35 @@ GRID_COLOUR = "rgba(134,142,150,0.25)"
 AXIS_COLOUR = "#868e96"
 
 
+# --- which columns the menus offer ---
+
+
+def is_error_column(name: str) -> bool:
+    """Error columns are drawn as error bars and never offered in a menu: `lstar_err_lo`, `distance_err_hi_pc`
+    and the Gaia FLAME interval ends `mass_flame_lower`, `age_flame_upper`."""
+    return "_err_" in name or name.endswith(("_lower", "_upper"))
+
+
+def is_hidden_column(name: str) -> bool:
+    """Columns left out of every menu: error columns, the parallax (the distance is derived from it) and every
+    distance except the adopted `distance_pc` (the rest are other imports', e.g. `distance_reasons`)."""
+    if is_error_column(name) or name.startswith("parallax"):
+        return True
+    return name.startswith("distance") and name != "distance_pc"
+
+
+def menu_columns(schema: list[dict]) -> tuple[list[str], list[str]]:
+    """(columns for menus that take any column, columns for menus that take numbers) from the table schema.
+
+    True/false flags (such as `..._is_upper_limit`) and the hidden columns are left out of both. Text columns
+    stay in the first list, where they make sense (columns to show, sort, colour by), but not in the second.
+    """
+    shown = [c for c in schema if c["name"] not in ("star_id", "main_id") and not is_hidden_column(c["name"])]
+    anything = [c["name"] for c in shown if c["kind"] != "flag"]
+    numbers = [c["name"] for c in shown if c["kind"] == "number"]
+    return anything, numbers
+
+
 # --- filters ---
 
 

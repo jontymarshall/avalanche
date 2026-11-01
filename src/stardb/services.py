@@ -281,8 +281,11 @@ def table_schema(session: Session) -> list[dict[str, str]]:
             kind = "number"
         elif pd.api.types.is_bool_dtype(values) or values.map(lambda v: isinstance(v, bool)).all():
             kind = "flag"
-        elif pd.api.types.is_numeric_dtype(values):
-            kind = "number"
+        elif (
+            pd.api.types.is_numeric_dtype(values)
+            or values.map(lambda v: isinstance(v, int | float) and not isinstance(v, bool)).all()
+        ):
+            kind = "number"  # numbers can also sit in an object column, when some rows are missing
         else:
             kind = "text"
         origin = (

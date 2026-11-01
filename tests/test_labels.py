@@ -35,6 +35,7 @@ def test_axis_titles_say_the_name_the_scale_and_the_unit() -> None:
 def test_menus_use_readable_labels_and_leave_out_error_columns() -> None:
     assert options(["distance_pc"]) == [{"label": "Distance (pc)", "value": "distance_pc"}]
     assert is_error_column("lstar_err_lo") and is_error_column("distance_err_hi_pc")
+    assert is_error_column("mass_flame_lower") and is_error_column("age_flame_upper")  # Gaia FLAME intervals
     assert not is_error_column("lstar") and not is_error_column("disk_mm_width_is_upper_limit")
 
 
@@ -74,3 +75,23 @@ def test_table_headers_are_readable() -> None:
     headers = [th.children for th in table.children.children[0].children.children]
     assert headers == ["Name", "Distance (pc)"]
     assert "rows10" in table.className
+
+
+def test_menus_leave_out_flags_parallax_and_other_distances() -> None:
+    columns = {
+        "star_id": "number", "main_id": "text", "distance_pc": "number", "distance_gspphot": "number",
+        "distance_reasons": "number", "distance_err_lo_pc": "number", "parallax_mas": "number",
+        "parallax": "number", "parallax_source": "text", "lstar": "number", "mass_flame_lower": "number",
+        "moving_group": "text", "disk_mm_radius_is_upper_limit": "flag", "disk_dust_mass_mearth": "number",
+    }  # fmt: skip
+    schema = [{"name": name, "kind": kind} for name, kind in columns.items()]
+    anything, numbers = group.menu_columns(schema)
+    assert anything == [
+        "distance_pc",
+        "lstar",
+        "moving_group",
+        "disk_dust_mass_mearth",
+    ]  # text stays for colour / sort
+    assert numbers == ["distance_pc", "lstar", "disk_dust_mass_mearth"]  # menus of numbers get no text
+    assert group.is_hidden_column("distance_reasons") and not group.is_hidden_column("distance_pc")
+    assert group.is_hidden_column("parallax_mas") and group.is_hidden_column("parallax")

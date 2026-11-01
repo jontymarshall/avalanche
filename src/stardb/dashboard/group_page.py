@@ -55,9 +55,7 @@ def options(names: list[str]) -> list[dict[str, str]]:
     return [{"label": label_with_unit(name), "value": name} for name in names]
 
 
-def is_error_column(name: str) -> bool:
-    """Error columns (`lstar_err_lo`, `distance_err_hi_pc`) are error bars, never menu entries."""
-    return "_err_" in name
+is_error_column = group.is_error_column  # kept here for the callers that import it from this module
 
 
 def default_choice(current: str | None, preferred: str | None, names: list[str]) -> str | None:
@@ -227,12 +225,7 @@ def register(app: Dash, api: ApiClient) -> None:
     def fill_controls(schema: list[dict] | None, columns, x, y, hist, colour):  # noqa: ANN001, ANN202
         if not schema:
             return no_update
-        names = [
-            c["name"]
-            for c in schema
-            if c["name"] not in ("star_id", "main_id") and not is_error_column(c["name"])
-        ]
-        numbers = [c["name"] for c in schema if c["kind"] == "number" and c["name"] in names]
+        names, numbers = group.menu_columns(schema)
         try:
             groups = sorted({g for g in api.points({"columns": "moving_group"})["moving_group"] if g})
         except ApiError:

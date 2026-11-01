@@ -289,3 +289,21 @@ def test_schema_gives_kind_and_origin(client, three_stars) -> None:  # noqa: ANN
     assert schema["distance_pc"] == {"name": "distance_pc", "kind": "number", "origin": "star"}
     assert schema["moving_group"]["kind"] == "text" and schema["main_id"]["kind"] == "text"
     assert schema["disk_dust_mass_mearth"]["origin"] == "disk"
+
+
+def test_schema_calls_numbers_numbers_even_when_some_stars_have_none(client, factory) -> None:  # noqa: ANN001
+    from stardb.models import DiskObservation
+
+    star_id = add_star(factory, 1, "HD 1")
+    add_star(factory, 2, "HD 2")  # no disk at all
+    with factory() as session:
+        disk = Disk(component="cold", method="literature", is_primary=True)
+        disk.observations.append(
+            DiskObservation(regime="mm", instrument="ALMA", source="reasons", radius_au=100.0, width_au=70.0)
+        )
+        star = session.get(Star, star_id)
+        star.disks.append(disk)
+        session.commit()
+    schema = {c["name"]: c["kind"] for c in client.get("/stars/schema").json()}
+    assert schema["disk_mm_radius_au"] == "number" and schema["disk_mm_width_au"] == "number"
+    assert schema["disk_mm_instrument"] == "text" and schema["disk_component"] == "text"
