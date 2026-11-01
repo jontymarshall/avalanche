@@ -28,6 +28,13 @@ class ApiClient:
             raise ApiError(f"the stardb API failed: {response.status_code} {response.text[:200]}")
         return response
 
+    def health(self) -> dict:
+        """The API's status; raises ApiError when it cannot be reached."""
+        response = self._request("GET", "/health")
+        if response.status_code != 200:
+            raise ApiError(f"the stardb API answered {response.status_code} to /health")
+        return response.json()
+
     def star(self, name: str) -> dict | None:
         """Everything stored for a star, or None if it is not in the database."""
         response = self._request("GET", f"/star/{name}")

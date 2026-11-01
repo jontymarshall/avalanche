@@ -24,11 +24,14 @@ fetch job when the star is unknown; `POST /jobs {"action": "fetch"|"refresh"|"fi
 `columns=a,b` (columns: `/stars/columns`, kinds: `/stars/schema`). `/stars/points?columns=...` gives every match as one
 list per column (for plots) and `/stars.csv` every match as a CSV file; both take the same filters, without paging.
 Tests use httpx (dev dependency) with fake resolver/query and an inline job executor.
-Dashboard: start the API, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
+Dashboard: `uv run python -m stardb.serve` starts the API (:8000) and the dashboard (:8050) together; the pages only
+work while both processes run (a page left open after they stop does nothing, and shows an API warning if only the API
+is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
 `STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
 Dashboard pages: `/?star=HD%2010647` (one star) and `/group` (filters, table, scatter and histogram of any columns, CSV
 export; a click on a scatter point opens that star). Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
-`group.build_view`) so tests need no browser.
+`group.build_view`) so tests need no browser. `dashboard/labels.py` gives columns readable names, units and power-of-ten
+scales (axes read "Disk fractional luminosity (×10⁻⁶)"); error columns (`*_err_*`) are never menu entries.
 uv was installed by winget. If `uv` is not on PATH, restart the shell.
 
 Network: this machine cannot reach the CDS (Strasbourg) servers, but the Harvard SIMBAD mirror works. Set

@@ -33,6 +33,9 @@ button:focus-visible, .name-input:focus-visible { outline: 2px solid var(--accen
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; margin: 0; }
 dt { color: var(--muted); } dd { margin: 0; font-family: var(--font-data); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .scroll { overflow-x: auto; }
+.rows10 { max-height: 23rem; overflow-y: auto; }  /* about ten rows, then it scrolls */
+.rows10 th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+button.small { padding: 5px 10px; font-size: 0.85rem; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
@@ -69,3 +72,9 @@ a { color: var(--accent); }
 .dash-dropdown { max-width: 100%; min-width: 0; overflow: hidden; }
 .dash-dropdown-value-item { overflow: hidden; text-overflow: ellipsis; }
 .dash-dropdown-wrapper { max-width: 100%; overflow: hidden; }
+/* Dash wraps inputs and dropdowns in containers; size those, not the elements inside */
+.filter-row > .dash-input-container { flex: 1 1 120px; min-width: 0; }
+.filter-row > .dash-dropdown-wrapper { flex: 1 1 200px; min-width: 0; }
+.filter-row > .dash-dropdown-wrapper:has(.wide) { flex: 3 1 360px; }
+.filter-row > .dash-dropdown-wrapper:has(.narrow) { flex: 0 0 90px; }
+.rows10 { max-height: 26rem; }

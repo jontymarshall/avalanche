@@ -20,6 +20,7 @@ from stardb.dashboard.figures import FIT_COLOURS, sed_figure
 JOB_ACTIONS = {"btn-fetch": "fetch", "btn-refresh": "refresh", "btn-fit": "fit"}
 JOB_WORDS = {"fetch": "Fetching", "refresh": "Refreshing the catalogs of", "fit": "Fitting the SED of"}
 POLL_MILLISECONDS = 1500
+API_CHECK_MILLISECONDS = 8000
 
 
 def star_from_search(search: str | None) -> str | None:
@@ -129,6 +130,7 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
             dcc.Store(id="job"),
             dcc.Store(id="reload", data=0),
             dcc.Store(id="curves"),
+            dcc.Interval(id="api-check", interval=API_CHECK_MILLISECONDS),
             dcc.Interval(id="poll", interval=POLL_MILLISECONDS, disabled=True),
             html.Header(
                 [
@@ -220,6 +222,7 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
                 id="page-star",
                 className="star-page",
             ),
+            html.Div(id="api-banner"),
             group_page.layout(),
         ],
         className="page",
@@ -235,6 +238,18 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
     def choose_page(pathname: str | None):  # noqa: ANN202
         on_group = (pathname or "/").rstrip("/") == "/group"
         return on_group, not on_group, "" if on_group else "current", "current" if on_group else ""
+
+    @app.callback(Output("api-banner", "children"), Input("api-check", "n_intervals"))
+    def check_api(_ticks: int | None):  # noqa: ANN202
+        """A warning across the page whenever the API cannot be reached (nothing else would work)."""
+        try:
+            api.health()
+        except ApiError as error:
+            return html.Div(
+                f"{error}. Start it with: uv run uvicorn stardb.api:create_default_app --factory",
+                className="notice error",
+            )
+        return None
 
     group_page.register(app, api)
 

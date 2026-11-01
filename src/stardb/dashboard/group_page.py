@@ -7,6 +7,7 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from stardb.dashboard import group
 from stardb.dashboard.client import ApiClient, ApiError
+from stardb.dashboard.labels import label_with_unit
 
 # control name -> (component id, property); the filter rows are f0_col, f0_min, f0_max, ...
 CONTROLS: dict[str, tuple[str, str]] = {
@@ -50,7 +51,13 @@ def state_from(values: dict) -> dict:
 
 
 def options(names: list[str]) -> list[dict[str, str]]:
-    return [{"label": name, "value": name} for name in names]
+    """Menu entries: the readable name and unit as the label, the column name as the value."""
+    return [{"label": label_with_unit(name), "value": name} for name in names]
+
+
+def is_error_column(name: str) -> bool:
+    """Error columns (`lstar_err_lo`, `distance_err_hi_pc`) are error bars, never menu entries."""
+    return "_err_" in name
 
 
 def default_choice(current: str | None, preferred: str | None, names: list[str]) -> str | None:
@@ -74,13 +81,16 @@ def layout() -> html.Div:
                 dcc.Input(id=f"g-f{i}-min", type="text", debounce=True, placeholder="min", className="bound"),
                 dcc.Input(id=f"g-f{i}-max", type="text", debounce=True, placeholder="max", className="bound"),
             ],
+            id=f"g-frow{i}",
             className="filter-row",
+            hidden=i > 0,  # one filter to start with; "Add filter" shows the next
         )
         for i in range(group.FILTER_ROWS)
     ]
     return html.Div(
         [
             dcc.Store(id="schema"),
+            dcc.Store(id="g-nfilters", data=1),
             dcc.Store(id="g-page", data=0),
             dcc.Store(id="g-total", data={"total": 0, "size": group.PAGE_SIZES[1]}),
             html.Section(
@@ -95,6 +105,7 @@ def layout() -> html.Div:
                         className="filter-row",
                     ),
                     *filter_rows,
+                    html.Button("Add filter", id="g-add-filter", n_clicks=0, className="small"),
                 ],
                 className="card",
             ),
@@ -202,7 +213,7 @@ def register(app: Dash, api: ApiClient) -> None:
             "columns": (Output("g-columns", "options"), Output("g-columns", "value")),
             "x": (Output("g-x", "options"), Output("g-x", "value")),
             "y": (Output("g-y", "options"), Output("g-y", "value")),
-            "colour": Output("g-colour", "options"),
+            "colour": (Output("g-colour", "options"), Output("g-colour", "value")),
             "hist": (Output("g-hcol", "options"), Output("g-hcol", "value")),
             "group": Output("g-group", "options"),
         },
@@ -211,12 +222,17 @@ def register(app: Dash, api: ApiClient) -> None:
         State("g-x", "value"),
         State("g-y", "value"),
         State("g-hcol", "value"),
+        State("g-colour", "value"),
     )
-    def fill_controls(schema: list[dict] | None, columns, x, y, hist):  # noqa: ANN001, ANN202
+    def fill_controls(schema: list[dict] | None, columns, x, y, hist, colour):  # noqa: ANN001, ANN202
         if not schema:
             return no_update
-        names = [c["name"] for c in schema if c["name"] not in ("star_id", "main_id")]
-        numbers = [c["name"] for c in schema if c["kind"] == "number" and c["name"] != "star_id"]
+        names = [
+            c["name"]
+            for c in schema
+            if c["name"] not in ("star_id", "main_id") and not is_error_column(c["name"])
+        ]
+        numbers = [c["name"] for c in schema if c["kind"] == "number" and c["name"] in names]
         try:
             groups = sorted({g for g in api.points({"columns": "moving_group"})["moving_group"] if g})
         except ApiError:
@@ -228,10 +244,25 @@ def register(app: Dash, api: ApiClient) -> None:
             "columns": (options(names), shown),
             "x": (options(numbers), default_choice(x, PREFERRED["x"], numbers)),
             "y": (options(numbers), default_choice(y, PREFERRED["y"], numbers)),
-            "colour": options([group.NO_COLOUR, *names]),
+            "colour": (
+                [{"label": "(none)", "value": group.NO_COLOUR}, *options(names)],
+                colour if colour in names else group.NO_COLOUR,
+            ),
             "hist": (options(numbers), default_choice(hist, PREFERRED["hist_column"], numbers)),
             "group": options(groups),
         }
+
+    @app.callback(
+        Output("g-nfilters", "data"),
+        Output("g-add-filter", "disabled"),
+        *[Output(f"g-frow{i}", "hidden") for i in range(group.FILTER_ROWS)],
+        Input("g-add-filter", "n_clicks"),
+        State("g-nfilters", "data"),
+    )
+    def add_filter(_clicks: int, shown: int):  # noqa: ANN202
+        """ "Add filter" reveals one more filter row, up to FILTER_ROWS."""
+        count = min((shown or 1) + (1 if ctx.triggered_id == "g-add-filter" else 0), group.FILTER_ROWS)
+        return count, count >= group.FILTER_ROWS, *[i >= count for i in range(group.FILTER_ROWS)]
 
     @app.callback(
         Output("g-page", "data"),

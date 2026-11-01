@@ -11,9 +11,10 @@ import numpy as np
 import plotly.graph_objects as go
 from dash import dcc, html
 
+from stardb.dashboard.labels import axis_title, label_with_unit, scale_exponent, split_column
 from stardb.dashboard.view import DASH, number
 
-FILTER_ROWS = 4
+FILTER_ROWS = 6  # the page shows one and adds the rest on request
 PAGE_SIZES = [25, 50, 100, 250]
 DEFAULT_COLUMNS = [
     "spectral_type",
@@ -117,14 +118,14 @@ def star_table(rows: list[dict], columns: list[str]) -> html.Div:
     """The page of stars as a table; the name links to the single-star page."""
     if not rows:
         return html.P("No stars match these filters.", className="muted")
-    head = html.Thead(html.Tr([html.Th("star"), *(html.Th(c) for c in columns)]))
+    head = html.Thead(html.Tr([html.Th("Name"), *(html.Th(label_with_unit(c)) for c in columns)]))
     body = html.Tbody(
         [
             html.Tr([html.Td(star_link(row["main_id"])), *(html.Td(cell(row.get(c))) for c in columns)])
             for row in rows
         ]
     )
-    return html.Div(html.Table([head, body]), className="scroll")
+    return html.Div(html.Table([head, body]), className="scroll rows10")  # ten rows tall, then scrolls
 
 
 def page_status(total: int, offset: int, shown: int) -> str:
@@ -168,24 +169,27 @@ def scatter_figure(
     leaves out values that are not positive. Returns the figure and the number of stars plotted.
     """
     figure = go.Figure()
-    xs, ys = _clean(points[x]), _clean(points[y])
+    exp_x, exp_y = scale_exponent(points[x]), scale_exponent(points[y])  # axes in units of 10^exponent
+    xs = [None if v is None else v / 10**exp_x for v in _clean(points[x])]
+    ys = [None if v is None else v / 10**exp_y for v in _clean(points[y])]
     names = points["main_id"]
     keep = [
         i for i in range(len(xs))
         if xs[i] is not None and ys[i] is not None and (not log_x or xs[i] > 0) and (not log_y or ys[i] > 0)
     ]  # fmt: skip
-    _axes(figure, x, y, log_x, log_y)
+    _axes(figure, axis_title(x, exp_x), axis_title(y, exp_y), log_x, log_y)
     if not keep:
         return figure, 0
 
-    def errors(column: str, values: list, indices: list[int]) -> dict | None:
+    def errors(column: str, exponent: int, indices: list[int]) -> dict | None:
         pair = error_columns(column, points.keys())
         if pair is None:
             return None
         low, high = _clean(points[pair[0]]), _clean(points[pair[1]])
         return {
             "type": "data", "symmetric": False, "thickness": 1, "width": 0,
-            "array": [high[i] or 0.0 for i in indices], "arrayminus": [low[i] or 0.0 for i in indices],
+            "array": [(high[i] or 0.0) / 10**exponent for i in indices],
+            "arrayminus": [(low[i] or 0.0) / 10**exponent for i in indices],
             "color": "rgba(134,142,150,0.55)",
         }  # fmt: skip
 
@@ -194,19 +198,23 @@ def scatter_figure(
             x=[xs[i] for i in indices], y=[ys[i] for i in indices], mode="markers", name=name or "stars",
             showlegend=name is not None, customdata=[names[i] for i in indices],
             text=[names[i] for i in indices],
-            marker={"size": 8, **marker}, error_x=errors(x, xs, indices), error_y=errors(y, ys, indices),
-            hovertemplate="%{text}<br>" + f"{x}=%{{x:.4g}}<br>{y}=%{{y:.4g}}<extra></extra>",
+            marker={"size": 8, **marker}, error_x=errors(x, exp_x, indices),
+            error_y=errors(y, exp_y, indices),
+            hovertemplate="%{text}<br>" + f"{split_column(x)[0]}: %{{x:.4g}}<br>"
+            f"{split_column(y)[0]}: %{{y:.4g}}<extra></extra>",
         )  # fmt: skip
 
     if colour and colour in points and kinds.get(colour) == "number":
-        values = _clean(points[colour])
+        exp_c = scale_exponent(points[colour])
+        values = [None if v is None else v / 10**exp_c for v in _clean(points[colour])]
         with_value = [i for i in keep if values[i] is not None]
         without = [i for i in keep if values[i] is None]
         if without:
             add(without, "no value", {"color": AXIS_COLOUR, "opacity": 0.5})
         add(with_value, None, {"color": [values[i] for i in with_value], "colorscale": "Viridis",
                                "showscale": True,
-                               "colorbar": {"title": {"text": colour}, "thickness": 12}})  # fmt: skip
+                               "colorbar": {"title": {"text": axis_title(colour, exp_c)},
+                                            "thickness": 12}})  # fmt: skip
     elif colour and colour in points:
         groups: dict[str, list[int]] = {}
         for i in keep:
@@ -223,10 +231,12 @@ def scatter_figure(
 def histogram_figure(points: dict[str, list], column: str, bins: int = 20, log: bool = False) -> go.Figure:
     """Counts of stars per bin of `column` (log-spaced bins for a log axis, which skips values <= 0)."""
     figure = go.Figure()
+    exponent = scale_exponent(points[column])
     values = np.array(
-        [v for v in _clean(points[column]) if v is not None and (v > 0 or not log)], dtype=float
+        [v / 10**exponent for v in _clean(points[column]) if v is not None and (v > 0 or not log)],
+        dtype=float,
     )
-    _axes(figure, column, "number of stars", log, False)
+    _axes(figure, axis_title(column, exponent), "Number of stars", log, False)
     if values.size == 0:
         return figure
     bins = max(int(bins), 1)
