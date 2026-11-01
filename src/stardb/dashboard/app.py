@@ -61,11 +61,12 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
     """Everything the page shows for the star in `search`, in the order of `show_star`'s outputs.
 
     (name box, message, content hidden, fetch / refresh / fit buttons hidden, then the summary, disk, fits,
-    observations, photometry and catalog sections, and the SED curves.) An unknown star offers the fetch
-    button only; a star without a fit shows its photometry and offers the re-fit button.
+    observations, photometry and catalog sections, the titles of the last two (they carry the counts), and
+    the SED curves.) An unknown star offers the fetch button only; a star without a fit shows its photometry
+    and offers the re-fit button.
     """
     name = star_from_search(search)
-    sections = (no_update,) * 6
+    sections = (no_update,) * 8
     if name is None:
         hint = html.P("Enter a star name to see what the database holds about it.", className="muted")
         return "", hint, True, True, True, True, *sections, None
@@ -90,6 +91,8 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
         table(view.observation_rows(detail)),
         table(view.photometry_rows(points)),
         table(view.catalog_rows(detail)),
+        f"Photometry ({len(points)} points)",
+        f"Catalog queries ({len(detail['catalog_fetches'])})",
         curves,
     )  # fmt: skip
 
@@ -208,11 +211,20 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
                                 [html.H2("Resolved disk observations"), html.Div(id="observations")],
                                 className="card",
                             ),
-                            html.Section(
-                                [html.H2("Photometry"), html.Div(id="photometry")], className="card"
+                            # long tables start closed; the summary line is the button that opens them
+                            html.Details(
+                                [
+                                    html.Summary("Photometry", id="photometry-title"),
+                                    html.Div(id="photometry"),
+                                ],
+                                className="card collapsible",
                             ),
-                            html.Section(
-                                [html.H2("Catalog queries"), html.Div(id="catalogs")], className="card"
+                            html.Details(
+                                [
+                                    html.Summary("Catalog queries", id="catalogs-title"),
+                                    html.Div(id="catalogs"),
+                                ],
+                                className="card collapsible",
                             ),
                         ],
                         id="content",
@@ -277,6 +289,8 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
         Output("observations", "children"),
         Output("photometry", "children"),
         Output("catalogs", "children"),
+        Output("photometry-title", "children"),
+        Output("catalogs-title", "children"),
         Output("curves", "data"),
         Input("url", "search"),
         Input("reload", "data"),

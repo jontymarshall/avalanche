@@ -102,7 +102,11 @@ def test_page_for_a_fitted_star(api, fitted) -> None:  # noqa: ANN001
     name, message, content_hidden, fetch_hidden, refresh_hidden, fit_hidden, *sections, curves = result
     assert name == "hd 1" and message is None and content_hidden is False
     assert (fetch_hidden, refresh_hidden, fit_hidden) == (True, False, False)
-    assert len(sections) == 6 and all(section is not no_update for section in sections)
+    assert len(sections) == 8 and all(section is not no_update for section in sections)
+    assert (
+        sections[6] == f"Photometry ({len(api.star('HD 1')['photometry'])} points)"
+    )  # the counts head the tables
+    assert sections[7] == "Catalog queries (0)"
     assert curves is not None and set(curves["fits"]) >= {"free"}
 
 
@@ -136,7 +140,7 @@ def test_star_without_a_fit_shows_photometry_and_offers_the_fit(api, factory) ->
     with factory() as session:
         stored_star(session)  # photometry, but no fit yet
     name, message, content_hidden, *_rest = render_star(api, "?star=HD 1")
-    *_, photometry, _catalogs, curves = _rest[3:]
+    *_, photometry, _catalogs, _photometry_title, _catalogs_title, curves = _rest[3:]
     assert content_hidden is False and curves is None
     assert "No SED fit yet" in str(_rest[5]) or "No SED fit yet" in str(_rest[5].children)
     assert photometry is not no_update
@@ -206,3 +210,14 @@ def test_the_page_builds_and_serves() -> None:
     client = app.server.test_client()
     assert client.get("/").status_code == 200 and client.get("/_dash-layout").status_code == 200
     assert client.get("/assets/style.css").status_code == 200
+
+
+def test_photometry_and_catalog_queries_start_collapsed() -> None:
+    from dash import html
+
+    app = create_dash_app(UnreachableClient())
+    details = {
+        d.children[0].id: d for d in app.layout._traverse() if isinstance(d, html.Details)
+    }  # the title of each collapsible section -> the section
+    assert {"photometry-title", "catalogs-title"} <= set(details)
+    assert not any(d.open for d in details.values() if getattr(d, "open", None) is not None)

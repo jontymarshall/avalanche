@@ -125,3 +125,8 @@ default servers (unset the mirror overrides first):
   centre the prior on it with the catalogue's own uncertainty instead of the defaults, recording the source in
   `stellar_fits.message`. Needs a priority order between catalogues (as for parallax) and the same menu rule: show the
   fitted `logg` / `feh`, hide the raw catalogue copies.
+- [ ] **Download everything about a star as JSON** (added 2026-11-02). A button on the star page that downloads one JSON
+  file with all stored data for the source: adopted values, names, catalog queries, photometry, measurements, disks and
+  observations, the stellar and disk SED fits (including the warm component and the priors used), and the SED curves.
+  `GET /star/{name}` and `GET /sed/{name}` already return most of it; this needs one combined endpoint and a download
+  button (`dcc.Download`), plus a version number in the file so its layout can change.
