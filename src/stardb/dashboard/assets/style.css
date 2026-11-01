@@ -40,6 +40,8 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
 td { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+tr.dim td { color: var(--muted); }
+tr.bad td { color: var(--bad); }
 .collapsible > summary { cursor: pointer; font-size: 1.05rem; font-weight: 600; padding: 2px 0; }
 .collapsible[open] > summary { margin-bottom: 10px; }
 .collapsible > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

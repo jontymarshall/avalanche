@@ -221,3 +221,65 @@ def test_photometry_and_catalog_queries_start_collapsed() -> None:
     }  # the title of each collapsible section -> the section
     assert {"photometry-title", "catalogs-title"} <= set(details)
     assert not any(d.open for d in details.values() if getattr(d, "open", None) is not None)
+
+
+# --- the catalog and photometry tables ---
+
+
+def test_catalog_notes_carry_the_vizier_id_and_a_short_error() -> None:
+    long_error = "VizierError: VizieR server reported an error (database unavailable or catalog not hosted)"
+    old_message = f"II/59B: vizier.nao.ac.jp: {long_error}; vizier.china-vo.org: {long_error}"
+    detail = {
+        "catalog_fetches": [
+            {"catalog": "allwise", "status": "matched", "vizier_id": "II/328/allwise", "error_message": None},
+            {"catalog": "td1", "status": "error", "vizier_id": "II/59B", "error_message": old_message},
+            {"catalog": "gaia_dr3", "status": "matched", "vizier_id": None, "error_message": None},
+        ]
+    }
+    notes = {row["catalog"]: row["note"] for row in view.catalog_rows(detail)}
+    assert notes["allwise"] == "VizieR II/328/allwise"
+    assert notes["td1"] == (
+        "VizieR II/59B · vizier.nao.ac.jp: VizierError: database unavailable or catalog not hosted; "
+        "vizier.china-vo.org: VizierError: database unavailable or catalog not hosted"
+    )
+    assert (
+        "VizieR server reported" not in notes["td1"] and notes["gaia_dr3"] == ""
+    )  # a TAP catalog has no VizieR id
+
+
+def test_rows_are_faded_or_red_by_what_they_show() -> None:
+    from stardb.dashboard.app import catalog_row_class, photometry_row_class, table
+
+    assert (
+        photometry_row_class({"used in fit": "no"}) == "dim"
+        and photometry_row_class({"used in fit": "yes"}) is None
+    )
+    assert (
+        catalog_row_class({"status": "no match"}) == "dim" and catalog_row_class({"status": "error"}) == "bad"
+    )
+    assert catalog_row_class({"status": "matched"}) is None
+    rows = [{"status": "matched"}, {"status": "no match"}, {"status": "error"}]
+    body = table(rows, catalog_row_class).children.children[1].children
+    assert [tr.className for tr in body] == [None, "dim", "bad"]
+
+
+def test_api_gives_the_vizier_id_of_each_catalog_query(api) -> None:  # noqa: ANN001
+    api.start_job("fetch", "HD 7")
+    detail = api.star("HD 7")
+    ids = {f["catalog"]: f["vizier_id"] for f in detail["catalog_fetches"]}
+    assert (
+        ids["allwise"] == "II/328/allwise" and ids["gaia_dr3"] is None
+    )  # Gaia is read over TAP, not from VizieR
+
+
+def test_fluxes_are_written_without_scientific_notation() -> None:
+    assert view.flux_text(16080.0, 210.0) == "16080 ± 210"  # not 1.608e+04 ± 2.1e+02
+    assert view.flux_text(6642.0, 2300.0) == "6642 ± 2300"
+    assert view.flux_text(0.5234, 0.031) == "0.523 ± 0.031"
+    assert view.flux_text(1151.0, 19.0) == "1151 ± 19" and view.flux_text(649.7, 8.4) == "649.7 ± 8.4"
+    assert view.flux_text(822.0) == "822.0" and view.flux_text(0.001234) == "0.001234"
+    assert view.flux_text(2800.0, 5.0, upper=True) == "< 2800"  # a limit has no error
+    assert view.flux_text(2.5e7, 1e6) == "25000000 ± 1000000"  # still no exponent for huge values
+    assert "e" not in view.flux_text(3e-9, 1e-10)
+    for text in (view.flux_text(1.608e4, 2.1e2), view.flux_text(4675.0, 9.6e2), view.flux_text(5e-3, 2e-4)):
+        assert "e+" not in text and "e-" not in text

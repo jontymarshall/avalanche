@@ -313,3 +313,37 @@ def test_vizier_search_is_centred_at_the_catalog_epoch(session) -> None:
     old_catalog = twomass_like().model_copy(update={"epoch": 1990.0})
     fetch_catalog(session, star, old_catalog, query=query)
     assert seen[0][1] == pytest.approx(-20 / 3600)  # moving north at 2"/yr, so it was 20" south in 1990
+
+
+def test_a_server_side_failure_is_stored_with_the_mirror_and_a_short_message(monkeypatch) -> None:
+    from stardb.ingest.vizier import VizierError, _on_each_server, check_response
+
+    with pytest.raises(VizierError) as short:
+        check_response("<INFO>Status: STDB_ERR Postgres connect error</INFO>")
+    assert str(short.value) == "database unavailable or catalog not hosted"  # not the long VizieR wording
+
+    monkeypatch.setenv("STARDB_VIZIER_SERVER", "vizier.nao.ac.jp,vizier.china-vo.org")
+
+    def action(server: str):
+        check_response("<INFO>STDB_ERR</INFO>")
+
+    with pytest.raises(VizierError) as both:
+        _on_each_server(action)
+    assert str(both.value) == (
+        "vizier.nao.ac.jp: VizierError: database unavailable or catalog not hosted; "
+        "vizier.china-vo.org: VizierError: database unavailable or catalog not hosted"
+    )
+
+
+def test_the_stored_error_does_not_repeat_the_catalog_id(session) -> None:
+    from stardb.ingest.vizier import fetch_catalog
+
+    star = Star(simbad_oid=3, main_id="HD 3", ra_deg=1.0, dec_deg=2.0)
+    session.add(star)
+    session.flush()
+
+    def broken(catalog, ra, dec):  # noqa: ANN001, ANN202
+        raise ConnectionError("boom")
+
+    fetch = fetch_catalog(session, star, gaia(), query=broken, attempts=1, backoff_seconds=0)
+    assert fetch.status == "error" and fetch.error_message == "boom"  # the id (vizier_id) is shown beside it

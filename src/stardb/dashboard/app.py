@@ -9,6 +9,7 @@ and reloads the star when it finishes.
     uv run python -m stardb.dashboard        # http://127.0.0.1:8050, API at STARDB_API_URL (default :8000)
 """
 
+from collections.abc import Callable
 from urllib.parse import parse_qs, quote
 
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
@@ -29,13 +30,34 @@ def star_from_search(search: str | None) -> str | None:
     return values[0].strip() or None if values else None
 
 
-def table(rows: list[dict[str, str]]) -> html.Div:
-    """A plain table (scrolls sideways on a narrow screen); an empty message for no rows."""
+def table(
+    rows: list[dict[str, str]], row_class: Callable[[dict[str, str]], str | None] | None = None
+) -> html.Div:
+    """A plain table (scrolls sideways on a narrow screen); an empty message for no rows.
+
+    `row_class` gives a CSS class for a row ("dim" fades it, "bad" turns it red) from its values."""
     if not rows:
         return html.P("Nothing stored yet.", className="muted")
     head = html.Thead(html.Tr([html.Th(name) for name in rows[0]]))
-    body = html.Tbody([html.Tr([html.Td(value) for value in row.values()]) for row in rows])
+    body = html.Tbody(
+        [
+            html.Tr(
+                [html.Td(value) for value in row.values()], className=row_class(row) if row_class else None
+            )
+            for row in rows
+        ]
+    )
     return html.Div(html.Table([head, body]), className="scroll")
+
+
+def photometry_row_class(row: dict[str, str]) -> str | None:
+    """Points the fit did not use are shown in a fainter colour."""
+    return "dim" if row.get("used in fit") == "no" else None
+
+
+def catalog_row_class(row: dict[str, str]) -> str | None:
+    """Catalogs with no match are faded, and ones that failed are red."""
+    return {"no match": "dim", "error": "bad"}.get(row.get("status", ""))
 
 
 def key_values(rows: list[tuple[str, str]]) -> html.Dl:
@@ -89,8 +111,8 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
         disk_view(detail),
         table(view.fit_rows(detail)) if detail["sed_fits"] else (no_fit or table([])),
         table(view.observation_rows(detail)),
-        table(view.photometry_rows(points)),
-        table(view.catalog_rows(detail)),
+        table(view.photometry_rows(points), photometry_row_class),
+        table(view.catalog_rows(detail), catalog_row_class),
         f"Photometry ({len(points)} points)",
         f"Catalog queries ({len(detail['catalog_fetches'])})",
         curves,

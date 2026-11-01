@@ -316,10 +316,16 @@ def star_detail(session: Session, star: Star) -> dict[str, object]:
         select(SedFit).where(SedFit.star_id == star.id).order_by(SedFit.kind, SedFit.component)
     )
     stellar = session.scalars(select(StellarFit).where(StellarFit.star_id == star.id)).first()
+    vizier_ids = {
+        c.key: c.vizier_id for c in load_catalogs() if c.service == "vizier"
+    }  # None for other sources
     return {
         "star": {"star_id": star.id, **_dump(star, ("simbad_oid",))},
         "aliases": [a.name for a in sorted(star.aliases, key=lambda a: a.name)],
-        "catalog_fetches": [_dump(f) for f in sorted(star.fetches, key=lambda f: f.catalog)],
+        "catalog_fetches": [
+            {**_dump(f), "vizier_id": vizier_ids.get(f.catalog)}
+            for f in sorted(star.fetches, key=lambda f: f.catalog)
+        ],
         "photometry": [_dump(p) for p in sorted(star.photometry, key=lambda p: p.wavelength_um)],
         "measurements": [_dump(m) for m in sorted(star.measurements, key=lambda m: (m.parameter, m.catalog))],
         "disks": [

@@ -4,6 +4,8 @@ Nothing here knows about Dash, so it is tested directly. Values with asymmetric 
 "6249 (-21 / +22)", symmetric ones as "1.07 ± 0.05", limits with "<" or ">".
 """
 
+import math
+
 FIT_LABELS = {
     "free": "Free temperature",
     "assumed_radius": "Assumed radius",
@@ -152,6 +154,28 @@ def observation_rows(detail: dict) -> list[dict[str, str]]:
     ]
 
 
+LONG_VIZIER_ERROR = "VizieR server reported an error (database unavailable or catalog not hosted)"
+SHORT_VIZIER_ERROR = "database unavailable or catalog not hosted"
+
+
+def clean_error(text: str, vizier_id: str | None = None) -> str:
+    """An older fetch's error message, shortened: the catalog id (shown on its own) and the long VizieR
+    wording go; the mirror addresses stay ("vizier.nao.ac.jp: VizierError: database unavailable ...")."""
+    if vizier_id and text.startswith(f"{vizier_id}: "):
+        text = text.removeprefix(f"{vizier_id}: ")
+    return text.replace(LONG_VIZIER_ERROR, SHORT_VIZIER_ERROR)
+
+
+def catalog_note(fetch: dict) -> str:
+    """The notes of a catalog query: its VizieR catalog id, then the error if there was one."""
+    parts = []
+    if fetch.get("vizier_id"):
+        parts.append(f"VizieR {fetch['vizier_id']}")
+    if fetch.get("error_message"):
+        parts.append(clean_error(fetch["error_message"], fetch.get("vizier_id")))
+    return " · ".join(parts)
+
+
 def catalog_rows(detail: dict) -> list[dict[str, str]]:
     """One row per catalog query: what was found and how well it matched."""
     return [
@@ -161,7 +185,7 @@ def catalog_rows(detail: dict) -> list[dict[str, str]]:
             "match": fetch.get("source_id") or DASH,
             "separation (″)": number(fetch.get("separation_arcsec"), 3),
             "candidates": str(fetch["n_candidates"]) if fetch.get("n_candidates") is not None else DASH,
-            "note": (fetch.get("error_message") or "")[:120],
+            "note": catalog_note(fetch),
         }
         for fetch in detail["catalog_fetches"]
     ]
@@ -181,13 +205,30 @@ def points_from_photometry(photometry: list[dict]) -> list[dict]:
     ]  # fmt: skip
 
 
+MAX_FLUX_DECIMALS = 6
+
+
+def flux_text(value: float, error: float | None = None, upper: bool = False) -> str:
+    """A flux written in fixed notation, never as "1.6e+04", so a column of fluxes reads consistently.
+
+    With an error, the value and the error share the same decimals, chosen so the error has two significant
+    digits ("6642 ± 2300", "0.52 ± 0.031"). Without one the value gets four significant digits. A limit
+    is written "< value" and carries no error.
+    """
+    if error is not None and error > 0 and not upper:
+        places = min(max(1 - math.floor(math.log10(error)), 0), MAX_FLUX_DECIMALS)
+        return f"{value:.{places}f} ± {error:.{places}f}"
+    decimals = 3 - math.floor(math.log10(abs(value))) if value else 0
+    text = f"{value:.{min(max(decimals, 0), MAX_FLUX_DECIMALS)}f}"
+    return f"< {text}" if upper else text
+
+
 def photometry_rows(points: list[dict]) -> list[dict[str, str]]:
     """Every photometry point in mJy with its status in the fit and its colour correction."""
     rows = []
     for p in points:
-        flux = limited(p["flux_jy"] * 1e3, upper=p["is_upper_limit"])
-        if p["error_jy"] is not None and not p["is_upper_limit"]:
-            flux += f" ± {number(p['error_jy'] * 1e3, 2)}"
+        error_mjy = None if p["error_jy"] is None else p["error_jy"] * 1e3
+        flux = flux_text(p["flux_jy"] * 1e3, error_mjy, p["is_upper_limit"])
         rows.append(
             {
                 "band": p["band"],

@@ -76,7 +76,7 @@ def _make_client(server: str, row_limit: int = 50):
 def check_response(text: str) -> None:
     """Raise if a VizieR VOTable reports a server-side failure and carries no data rows."""
     if "<TR>" not in text and ("STDB_ERR" in text or "ERROR" in text):
-        raise VizierError("VizieR server reported an error (database unavailable or catalog not hosted)")
+        raise VizierError("database unavailable or catalog not hosted")
 
 
 def _on_each_server(action: Callable[[str], Table | None]) -> Table | None:
@@ -219,7 +219,9 @@ def _query_with_retries(
         except Exception as error:  # noqa: BLE001 - requests/astroquery raise many unrelated types
             logger.warning("VizieR %s failed (attempt %d/%d): %s", catalog.key, attempt, attempts, error)
             if attempt == attempts:
-                raise VizierError(f"{catalog.vizier_id}: {error}") from error
+                raise VizierError(
+                    str(error)
+                ) from error  # the catalog id is shown beside it, not repeated here
             time.sleep(backoff * attempt)
     raise AssertionError("unreachable")
 

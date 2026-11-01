@@ -30,7 +30,10 @@ is down). Or start them apart: the API as above, then `uv run python -m stardb.d
 `STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
 Dashboard pages: `/?star=HD%2010647` (one star) and `/group` (filters, table, scatter and histogram of any columns, CSV
 export; a click on a scatter point opens that star). Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
-`group.build_view`) so tests need no browser. `dashboard/labels.py` gives columns readable names, units and power-of-ten
+`group.build_view`) so tests need no browser. Star-page tables fade rows that did not take part (photometry not used in the fit, catalogs with no match) and show failed
+catalog queries in red; a VizieR query's notes give its catalog id, and stored VizieR errors are short ("vizier.nao.ac.jp:
+VizierError: database unavailable or catalog not hosted"). Fluxes are written in fixed notation (`view.flux_text`).
+`dashboard/labels.py` gives columns readable names, units and power-of-ten
 scales (axes read "Disk fractional luminosity (×10⁻⁶)"); menus (`group.menu_columns`) leave out error columns (`*_err_*`, `*_lower`, `*_upper`), true/false flags, the parallax and
 every distance except the adopted `distance_pc`, duplicates of adopted values (proper motion, age, mass, Teff) and
 photometry (the Stromgren indices); text columns appear only where categories make sense (columns, sort, colour).
