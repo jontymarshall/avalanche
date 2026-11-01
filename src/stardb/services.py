@@ -4,13 +4,15 @@
     refresh_star        query the catalogs again for a stored star (the manual "refresh" button)
     adopt_astrometry    fill the star's adopted parallax, distance and proper motions from its measurements
     query_stars         filter, sort and page the group table (any star, measurement or disk column)
+    star_points         the same filters, all matches, one list per column (for plots)
+    table_schema        the group table's columns with their kind, for building controls
     star_detail         everything stored for one star as plain JSON-ready data
 
 Network access is injected (`resolver`, `query`), so everything here runs offline in tests.
 """
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 
 import pandas as pd
@@ -18,7 +20,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
 from stardb.catalogs import Catalog, load_catalogs
-from stardb.db import find_star_by_name, wide_table
+from stardb.db import STAR_FIELDS, find_star_by_name, wide_table
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, resolve_name
 from stardb.ingest.stored_sources import apply_stored_sources
@@ -170,28 +172,27 @@ class UnknownColumnError(ValueError):
 MAX_PAGE_SIZE = 1000
 
 
-def query_stars(
+def filtered_stars(
     session: Session,
     *,
     minimum: Mapping[str, float] | None = None,
     maximum: Mapping[str, float] | None = None,
     equals: Mapping[str, object] | None = None,
+    present: Sequence[str] = (),
     name_contains: str | None = None,
     sort: str | None = None,
     descending: bool = False,
-    limit: int = 100,
-    offset: int = 0,
-) -> tuple[int, list[dict[str, object]]]:
-    """Filter the group table (`db.wide_table`) and return (number of matches, one page of rows).
+) -> pd.DataFrame:
+    """The group table (`db.wide_table`) with the filters applied and the rows sorted; `star_id` is a column.
 
     `minimum` / `maximum` bound numeric columns (inclusive; a star with no value in that column is left out),
-    `equals` matches a column exactly (text, flag or number), `name_contains` matches part of the main id or
-    any alias, case-insensitively. Rows are sorted by `sort` (empty values last) and then cut to `limit` rows
-    from `offset`. Each row also carries `star_id`; missing values are None. Raises UnknownColumnError for a
-    column that is not in the table.
+    `equals` matches a column exactly (text, flag or number), `present` keeps only stars that have a value in
+    each listed column, and `name_contains` matches part of the main id or any alias, case-insensitively.
+    Rows are sorted by `sort` with empty values last. Raises UnknownColumnError for a column that is not in
+    the table.
     """
     table = wide_table(session).reset_index()
-    for names in (minimum or {}, maximum or {}, equals or {}, [sort] if sort else []):
+    for names in (minimum or {}, maximum or {}, equals or {}, present, [sort] if sort else []):
         for column in names:
             if column not in table.columns:
                 raise UnknownColumnError(column)
@@ -202,6 +203,8 @@ def query_stars(
         mask &= pd.to_numeric(table[column], errors="coerce") <= bound
     for column, value in (equals or {}).items():
         mask &= table[column] == value
+    for column in present:
+        mask &= table[column].notna()
     if name_contains:
         wanted = normalize_name(name_contains)
         matching = {
@@ -214,9 +217,81 @@ def query_stars(
     table = table[mask]
     if sort:
         table = table.sort_values(sort, ascending=not descending, na_position="last", kind="stable")
-    page = table.iloc[offset : offset + min(limit, MAX_PAGE_SIZE)]
-    rows = page.astype(object).where(page.notna(), None).to_dict("records")
-    return len(table), rows
+    return table
+
+
+def _records(table: pd.DataFrame) -> list[dict[str, object]]:
+    """Rows as dicts of plain Python values, with None for missing ones."""
+    return table.astype(object).where(table.notna(), None).to_dict("records")
+
+
+def _keep_columns(table: pd.DataFrame, columns: Sequence[str] | None) -> pd.DataFrame:
+    """Only `columns` (plus star_id and main_id, always first); raises UnknownColumnError for a bad name."""
+    if columns is None:
+        return table
+    for column in columns:
+        if column not in table.columns:
+            raise UnknownColumnError(column)
+    return table[list(dict.fromkeys(["star_id", "main_id", *columns]))]
+
+
+def query_stars(
+    session: Session,
+    *,
+    columns: Sequence[str] | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    **filters: object,
+) -> tuple[int, list[dict[str, object]]]:
+    """Filter the group table (see `filtered_stars` for the filters) and return (number of matches, one page).
+
+    The page holds `limit` rows (at most MAX_PAGE_SIZE) from `offset`, with only `columns` when given. Each
+    row carries `star_id`; missing values are None.
+    """
+    table = filtered_stars(session, **filters)  # type: ignore[arg-type]
+    page = _keep_columns(table.iloc[offset : offset + min(limit, MAX_PAGE_SIZE)], columns)
+    return len(table), _records(page)
+
+
+def star_points(session: Session, columns: Sequence[str], **filters: object) -> dict[str, list[object]]:
+    """All matching stars as one list of values per column, for plotting (star_id and main_id come first).
+
+    Unlike `query_stars` there is no paging; columns of values are also much smaller than rows.
+    """
+    table = _keep_columns(filtered_stars(session, **filters), columns)  # type: ignore[arg-type]
+    rows = _records(table)
+    return {name: [row[name] for row in rows] for name in table.columns}
+
+
+def stars_csv(session: Session, columns: Sequence[str] | None = None, **filters: object) -> str:
+    """All matching stars as CSV text (header row, empty cells for missing values)."""
+    table = _keep_columns(filtered_stars(session, **filters), columns)  # type: ignore[arg-type]
+    return table.to_csv(index=False)
+
+
+def table_schema(session: Session) -> list[dict[str, str]]:
+    """Every column of the group table with its kind (number, flag or text) and where it comes from
+    (star, disk or measurement), for building filter and plot controls."""
+    table = wide_table(session).reset_index()
+    star_columns = set(STAR_FIELDS)
+    schema = []
+    for name in table.columns:
+        values = table[name].dropna()
+        if values.empty:
+            kind = "number"
+        elif pd.api.types.is_bool_dtype(values) or values.map(lambda v: isinstance(v, bool)).all():
+            kind = "flag"
+        elif pd.api.types.is_numeric_dtype(values):
+            kind = "number"
+        else:
+            kind = "text"
+        origin = (
+            "star"
+            if name in star_columns or name in ("star_id", "main_id")
+            else ("disk" if name.startswith("disk_") else "measurement")
+        )
+        schema.append({"name": name, "kind": kind, "origin": origin})
+    return schema
 
 
 def _dump(row: object, leave_out: tuple[str, ...] = ()) -> dict[str, object]:
@@ -259,7 +334,11 @@ __all__ = [
     "default_catalogs",
     "get_or_fetch_star",
     "known_names",
+    "filtered_stars",
     "query_stars",
     "refresh_star",
     "star_detail",
+    "star_points",
+    "stars_csv",
+    "table_schema",
 ]

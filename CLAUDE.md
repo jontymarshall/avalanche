@@ -20,11 +20,15 @@ uv run ruff format .         # format
 
 API: `uv run uvicorn stardb.api:create_default_app --factory` (docs at /docs). `GET /star/{name}?fetch=true` starts a
 fetch job when the star is unknown; `POST /jobs {"action": "fetch"|"refresh"|"fit", "name": ...}`; filters on `/stars` are
-`min_<column>`, `max_<column>`, `<column>=value`, `q=<name part>`, `sort`, `desc`, `limit`, `offset` (columns: `/stars/columns`).
+`min_<column>`, `max_<column>`, `has_<column>=true`, `<column>=value`, `q=<name part>`, `sort`, `desc`, `limit`, `offset`,
+`columns=a,b` (columns: `/stars/columns`, kinds: `/stars/schema`). `/stars/points?columns=...` gives every match as one
+list per column (for plots) and `/stars.csv` every match as a CSV file; both take the same filters, without paging.
 Tests use httpx (dev dependency) with fake resolver/query and an inline job executor.
 Dashboard: start the API, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
 `STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
-Dashboard logic lives in plain functions (`render_star`, `step_job`, `view.py`) so tests need no browser.
+Dashboard pages: `/?star=HD%2010647` (one star) and `/group` (filters, table, scatter and histogram of any columns, CSV
+export; a click on a scatter point opens that star). Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
+`group.build_view`) so tests need no browser.
 uv was installed by winget. If `uv` is not on PATH, restart the shell.
 
 Network: this machine cannot reach the CDS (Strasbourg) servers, but the Harvard SIMBAD mirror works. Set
@@ -51,7 +55,8 @@ src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometr
 src/stardb/jobs.py          JobManager: background fetch / refresh / fit jobs on worker threads, one session each
 src/stardb/api.py           FastAPI: /star/{name}, /sed/{name} (plot curves), /stars (filters), /jobs, /health
 src/stardb/sed/curves.py    sed_curves(): photometry points and fitted curves rebuilt from stored values (no refit)
-src/stardb/dashboard/       Dash: app.py (single-star page; group page to come), client.py (API client), view.py (text/rows),
+src/stardb/dashboard/       Dash: app.py (routing, single-star page `/`), group_page.py (layout + callbacks of `/group`),
+                            group.py (filters, table, scatter, histogram), client.py (API client), view.py (text/rows),
                             figures.py (SED figure), assets/style.css. Reads only through the API.
 tests/                      pytest; recorded/fixture API responses, no live network
 ```

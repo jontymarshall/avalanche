@@ -236,3 +236,56 @@ def test_sed_endpoint_needs_a_stellar_fit(client, factory) -> None:  # noqa: ANN
     add_star(factory, 8, "HD 8")
     response = client.get("/sed/HD 8")
     assert response.status_code == 404 and "action 'fit'" in response.json()["detail"]
+
+
+# --- group table: columns, presence filter, points, CSV, schema ---
+
+
+def test_stars_can_be_cut_down_to_some_columns(client, three_stars) -> None:  # noqa: ANN001
+    rows = client.get("/stars", params={"columns": "distance_pc,lstar", "sort": "distance_pc"}).json()[
+        "stars"
+    ]
+    assert list(rows[0]) == ["star_id", "main_id", "distance_pc", "lstar"]
+    assert client.get("/stars", params={"columns": "nonsense"}).status_code == 422
+
+
+def test_has_filter_keeps_stars_with_a_value(client, three_stars) -> None:  # noqa: ANN001
+    assert names(client.get("/stars", params={"has_lstar": "true", "sort": "lstar"})) == ["HD 1", "HD 2"]
+    assert names(client.get("/stars", params={"has_lstar": "false", "sort": "main_id"})) == [
+        "HD 1",
+        "HD 2",
+        "HD 3",
+    ]
+    assert client.get("/stars", params={"has_nonsense": "true"}).status_code == 422
+
+
+def test_points_come_as_one_list_per_column(client, three_stars) -> None:  # noqa: ANN001
+    data = client.get("/stars/points", params={"columns": "distance_pc,lstar", "sort": "distance_pc"}).json()
+    assert data["main_id"] == ["HD 1", "HD 3", "HD 2"] and data["distance_pc"] == [10.0, 20.0, 30.0]
+    assert data["lstar"] == [1.0, None, 5.0]
+    filtered = client.get("/stars/points", params={"columns": "lstar", "min_distance_pc": 15}).json()
+    assert sorted(filtered["main_id"]) == ["HD 2", "HD 3"]
+    assert client.get("/stars/points").status_code == 422  # the columns are required
+    assert client.get("/stars/points", params={"columns": "nonsense"}).status_code == 422
+
+
+def test_csv_export_has_every_match_and_the_chosen_columns(client, three_stars) -> None:  # noqa: ANN001
+    response = client.get(
+        "/stars.csv", params={"columns": "distance_pc", "max_distance_pc": 25, "sort": "distance_pc"}
+    )
+    assert response.headers["content-type"].startswith("text/csv")
+    assert "attachment" in response.headers["content-disposition"]
+    lines = response.text.strip().splitlines()
+    assert lines[0] == "star_id,main_id,distance_pc" and [line.split(",")[1] for line in lines[1:]] == [
+        "HD 1",
+        "HD 3",
+    ]
+    assert client.get("/stars.csv", params={"columns": "nonsense"}).status_code == 422
+    assert len(client.get("/stars.csv").text.strip().splitlines()) == 4  # all columns, all three stars
+
+
+def test_schema_gives_kind_and_origin(client, three_stars) -> None:  # noqa: ANN001
+    schema = {c["name"]: c for c in client.get("/stars/schema").json()}
+    assert schema["distance_pc"] == {"name": "distance_pc", "kind": "number", "origin": "star"}
+    assert schema["moving_group"]["kind"] == "text" and schema["main_id"]["kind"] == "text"
+    assert schema["disk_dust_mass_mearth"]["origin"] == "disk"

@@ -43,3 +43,29 @@ td { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 main[hidden], [hidden] { display: none !important; }
 main { display: grid; gap: 14px; }
 @media (min-width: 900px) { .two-columns { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; } .two-columns h2:first-child { grid-column: 1; } }
+
+/* header, navigation and the group page */
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 24px; }
+nav { display: flex; gap: 6px; }
+nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; border: 1px solid transparent; }
+nav a.current { color: var(--fg); border-color: var(--line); background: var(--panel); }
+a { color: var(--accent); }
+.star-page, .group-page { display: grid; gap: 14px; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.filter-row > input { flex: 1 1 110px; min-width: 0; box-sizing: border-box; padding: 8px 10px; font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.filter-row > .dash-dropdown, .filter-row > .Select, .filter-row > div[id^="g-"] { flex: 1 1 180px; min-width: 0; }
+.filter-row > .wide { flex: 3 1 360px; }
+.filter-row > .narrow { flex: 0 0 90px; min-width: 90px; }
+.flag label { color: var(--fg); white-space: nowrap; }
+.plot { height: min(60vh, 460px); min-height: 320px; }
+:root {
+  --Dash-Fill-Inverse-Strong: var(--panel); --Dash-Fill-Interactive-Strong: var(--accent);
+  --Dash-Fill-Interactive-Weak: var(--line); --Dash-Fill-Primary-Hover: var(--line); --Dash-Fill-Primary-Active: var(--line);
+  --Dash-Text-Primary: var(--fg); --Dash-Text-Strong: var(--fg); --Dash-Text-Weak: var(--muted);
+  --Dash-Text-Disabled: var(--muted); --Dash-Stroke-Strong: var(--line); --Dash-Stroke-Weak: var(--line);
+}
+.dash-dropdown, .dash-dropdown-content, .Select-control, .Select-menu-outer { background: var(--panel); color: var(--fg); border-color: var(--line); }
+.filter-row > * { min-width: 0; max-width: 100%; }
+.dash-dropdown { max-width: 100%; min-width: 0; overflow: hidden; }
+.dash-dropdown-value-item { overflow: hidden; text-overflow: ellipsis; }
+.dash-dropdown-wrapper { max-width: 100%; overflow: hidden; }

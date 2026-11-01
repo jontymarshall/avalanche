@@ -48,3 +48,25 @@ class ApiClient:
     def job(self, job_id: str) -> dict | None:
         response = self._request("GET", f"/jobs/{job_id}")
         return response.json() if response.status_code == 200 else None
+
+    def _checked(self, path: str, params: dict[str, str]) -> requests.Response:
+        response = self._request("GET", path, params=params)
+        if response.status_code != 200:
+            raise ApiError(response.json().get("detail", response.text))
+        return response
+
+    def schema(self) -> list[dict]:
+        """The group table's columns, each with its kind (number, flag, text) and origin."""
+        return self._checked("/stars/schema", {}).json()
+
+    def stars(self, params: dict[str, str]) -> dict:
+        """One page of the group table: {"total", "offset", "limit", "stars": [row, ...]}."""
+        return self._checked("/stars", params).json()
+
+    def points(self, params: dict[str, str]) -> dict[str, list]:
+        """Every matching star as one list of values per column (`columns` is required)."""
+        return self._checked("/stars/points", params).json()
+
+    def csv(self, params: dict[str, str]) -> str:
+        """Every matching star as CSV text."""
+        return self._checked("/stars.csv", params).text

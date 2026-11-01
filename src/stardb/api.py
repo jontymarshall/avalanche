@@ -5,7 +5,10 @@
     GET  /star/{name}?fetch=true  the same, or start a fetch job (202) when the star is not stored
     GET  /sed/{name}            photometry points and fitted SED curves of a stored star, for plotting
     GET  /stars                 the group table: filter, sort and page (see `stars` below)
+    GET  /stars/points          all matching stars, one list of values per column (for plots)
+    GET  /stars.csv             all matching stars as a CSV file
     GET  /stars/columns         the column names that filters and sorting accept
+    GET  /stars/schema          the same columns with their kind and origin
     POST /jobs                  {"action": "fetch" | "refresh" | "fit", "name": "HD 10647"} -> 202 + job
     GET  /jobs/{id}, GET /jobs  job state: queued, running, done or failed
 
@@ -18,7 +21,7 @@ from collections.abc import Callable
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -39,9 +42,12 @@ from stardb.services import (
     query_stars,
     refresh_star,
     star_detail,
+    star_points,
+    stars_csv,
+    table_schema,
 )
 
-RESERVED_QUERY_KEYS = {"sort", "desc", "limit", "offset", "q"}
+RESERVED_QUERY_KEYS = {"sort", "desc", "limit", "offset", "q", "columns"}
 
 
 class JobRequest(BaseModel):
@@ -64,6 +70,35 @@ def _value(text: str) -> object:
         return float(text)
     except ValueError:
         return text
+
+
+def _filters(request: Request, q: str | None, sort: str | None, desc: bool) -> dict[str, object]:
+    """The group-table filters in a request's query string, as keyword arguments for `filtered_stars`.
+
+    `min_<column>` and `max_<column>` bound a number, `has_<column>=true` keeps stars with a value in the
+    column, and any other `<column>=value` matches exactly.
+    """
+    minimum, maximum, equals, present = {}, {}, {}, []
+    for key, text in request.query_params.items():
+        if key in RESERVED_QUERY_KEYS:
+            continue
+        if key.startswith("min_"):
+            minimum[key.removeprefix("min_")] = _number(text)
+        elif key.startswith("max_"):
+            maximum[key.removeprefix("max_")] = _number(text)
+        elif key.startswith("has_"):
+            if _value(text) is True:
+                present.append(key.removeprefix("has_"))
+        else:
+            equals[key] = _value(text)
+    return {
+        "minimum": minimum, "maximum": maximum, "equals": equals, "present": present,
+        "name_contains": q, "sort": sort, "descending": desc,
+    }  # fmt: skip
+
+
+def _column_list(columns: str | None) -> list[str] | None:
+    return [c.strip() for c in columns.split(",") if c.strip()] if columns else None
 
 
 def create_app(
@@ -139,6 +174,15 @@ def create_app(
         with session_factory() as session:
             return ["star_id", *wide_table(session).reset_index().columns.drop("star_id")]
 
+    @app.get("/stars/schema")
+    def schema() -> list[dict[str, str]]:
+        """Every column with its kind (number, flag or text) and origin (star, disk or measurement)."""
+        with session_factory() as session:
+            return table_schema(session)
+
+    def bad_column(error: UnknownColumnError) -> HTTPException:
+        return HTTPException(422, f"unknown column {error}; see GET /stars/columns")
+
     @app.get("/stars")
     def stars(
         request: Request,
@@ -147,29 +191,54 @@ def create_app(
         desc: bool = False,
         limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 100,
         offset: Annotated[int, Query(ge=0)] = 0,
+        columns: Annotated[str | None, Query(description="comma-separated columns to return")] = None,
     ) -> JSONResponse:
         """Filter the group table. Besides the parameters above, any column name filters it: `min_<column>=5`
-        and `max_<column>=9` bound a number, `<column>=value` matches exactly (`moving_group=field`). A star
-        with no value in a bounded column is left out."""
-        minimum, maximum, equals = {}, {}, {}
-        for key, text in request.query_params.items():
-            if key in RESERVED_QUERY_KEYS:
-                continue
-            if key.startswith("min_"):
-                minimum[key.removeprefix("min_")] = _number(text)
-            elif key.startswith("max_"):
-                maximum[key.removeprefix("max_")] = _number(text)
-            else:
-                equals[key] = _value(text)
+        and `max_<column>=9` bound a number, `has_<column>=true` needs a value, `<column>=value` matches
+        exactly (`moving_group=field`). A star with no value in a bounded column is left out."""
         with session_factory() as session:
             try:
                 total, rows = query_stars(
-                    session, minimum=minimum, maximum=maximum, equals=equals, name_contains=q,
-                    sort=sort, descending=desc, limit=limit, offset=offset,
+                    session, columns=_column_list(columns), limit=limit, offset=offset,
+                    **_filters(request, q, sort, desc),
                 )  # fmt: skip
             except UnknownColumnError as error:
-                raise HTTPException(422, f"unknown column {error}; see GET /stars/columns") from error
+                raise bad_column(error) from error
         return JSONResponse(_json({"total": total, "offset": offset, "limit": limit, "stars": rows}))
+
+    @app.get("/stars/points")
+    def points(
+        request: Request,
+        columns: Annotated[str, Query(description="comma-separated columns to return")],
+        q: str | None = None,
+        sort: str | None = None,
+        desc: bool = False,
+    ) -> JSONResponse:
+        """Every matching star as one list of values per column (same filters as /stars, no paging)."""
+        with session_factory() as session:
+            try:
+                data = star_points(session, _column_list(columns) or [], **_filters(request, q, sort, desc))
+            except UnknownColumnError as error:
+                raise bad_column(error) from error
+        return JSONResponse(_json(data))
+
+    @app.get("/stars.csv")
+    def stars_as_csv(
+        request: Request,
+        q: str | None = None,
+        sort: str | None = None,
+        desc: bool = False,
+        columns: str | None = None,
+    ) -> Response:
+        """Every matching star as a CSV file (same filters as /stars, no paging)."""
+        with session_factory() as session:
+            try:
+                text = stars_csv(session, _column_list(columns), **_filters(request, q, sort, desc))
+            except UnknownColumnError as error:
+                raise bad_column(error) from error
+        return Response(
+            text, media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="stars.csv"'}
+        )
 
     @app.post("/jobs", status_code=202)
     def start_job(request: JobRequest) -> dict[str, str | None]:

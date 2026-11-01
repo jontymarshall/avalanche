@@ -1,4 +1,6 @@
-"""The single-star page: look a star up, see its parameters, SED and fits, and start slow jobs.
+"""The dashboard: a single-star page (`/`) and a group page (`/group`, see `group_page.py`).
+
+The star page looks a star up, shows its parameters, SED and fits, and starts slow jobs.
 
 The page shows nothing it cannot get from the API (`stardb.api`). The star is part of the address
 (`?star=HD%2010647`), so a page can be bookmarked or shared. Slow work runs as an API job; the page polls it
@@ -11,7 +13,7 @@ from urllib.parse import parse_qs, quote
 
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
-from stardb.dashboard import view
+from stardb.dashboard import group_page, view
 from stardb.dashboard.client import ApiClient, ApiError
 from stardb.dashboard.figures import FIT_COLOURS, sed_figure
 
@@ -129,67 +131,112 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
             dcc.Store(id="curves"),
             dcc.Interval(id="poll", interval=POLL_MILLISECONDS, disabled=True),
             html.Header(
-                [html.H1("stardb"), html.P("Stars and their circumstellar disks", className="muted")]
-            ),
-            html.Div(
                 [
-                    dcc.Input(
-                        id="name",
-                        type="text",
-                        debounce=False,
-                        n_submit=0,
-                        placeholder="Star name, e.g. HD 10647 or tau Cet",
-                        className="name-input",
+                    html.Div(
+                        [html.H1("stardb"), html.P("Stars and their circumstellar disks", className="muted")]
                     ),
-                    html.Button("Look up", id="lookup", n_clicks=0, className="primary"),
-                ],
-                className="search",
-            ),  # fmt: skip
-            html.Div(
-                [
-                    html.Button(
-                        "Fetch from catalogs", id="btn-fetch", n_clicks=0, className="primary", hidden=True
-                    ),
-                    html.Button("Refresh catalogs", id="btn-refresh", n_clicks=0, hidden=True),
-                    html.Button("Re-fit SED", id="btn-fit", n_clicks=0, hidden=True),
-                ],
-                className="actions",
-            ),
-            html.Div(id="message"),
-            html.Div(id="job-status"),
-            html.Main(
-                [
-                    html.Section(
-                        [html.H2("Star"), html.Div(id="summary"), html.H3("Disk"), html.Div(id="disk")],
-                        className="card two-columns",
-                    ),
-                    html.Section(
+                    html.Nav(
                         [
-                            html.H2("Spectral energy distribution"),
-                            dcc.Checklist(
-                                id="shown-fits",
-                                options=fit_options,
-                                value=list(FIT_COLOURS),
-                                inline=True,
-                                className="checklist",
-                            ),
-                            dcc.Graph(id="sed", config={"displaylogo": False}, className="sed"),
-                        ],
-                        className="card",
+                            dcc.Link("Star", href="/", id="nav-star"),
+                            dcc.Link("Group", href="/group", id="nav-group"),
+                        ]
                     ),
-                    html.Section([html.H2("SED fits"), html.Div(id="fits")], className="card"),
-                    html.Section(
-                        [html.H2("Resolved disk observations"), html.Div(id="observations")], className="card"
-                    ),
-                    html.Section([html.H2("Photometry"), html.Div(id="photometry")], className="card"),
-                    html.Section([html.H2("Catalog queries"), html.Div(id="catalogs")], className="card"),
                 ],
-                id="content",
-                hidden=True,
-            ),  # fmt: skip
+                className="top",
+            ),
+            html.Div(
+                [
+                    html.Div(
+                        [
+                            dcc.Input(
+                                id="name",
+                                type="text",
+                                debounce=False,
+                                n_submit=0,
+                                placeholder="Star name, e.g. HD 10647 or tau Cet",
+                                className="name-input",
+                            ),
+                            html.Button("Look up", id="lookup", n_clicks=0, className="primary"),
+                        ],
+                        className="search",
+                    ),  # fmt: skip
+                    html.Div(
+                        [
+                            html.Button(
+                                "Fetch from catalogs",
+                                id="btn-fetch",
+                                n_clicks=0,
+                                className="primary",
+                                hidden=True,
+                            ),
+                            html.Button("Refresh catalogs", id="btn-refresh", n_clicks=0, hidden=True),
+                            html.Button("Re-fit SED", id="btn-fit", n_clicks=0, hidden=True),
+                        ],
+                        className="actions",
+                    ),
+                    html.Div(id="message"),
+                    html.Div(id="job-status"),
+                    html.Main(
+                        [
+                            html.Section(
+                                [
+                                    html.H2("Star"),
+                                    html.Div(id="summary"),
+                                    html.H3("Disk"),
+                                    html.Div(id="disk"),
+                                ],
+                                className="card two-columns",
+                            ),
+                            html.Section(
+                                [
+                                    html.H2("Spectral energy distribution"),
+                                    dcc.Checklist(
+                                        id="shown-fits",
+                                        options=fit_options,
+                                        value=list(FIT_COLOURS),
+                                        inline=True,
+                                        className="checklist",
+                                    ),
+                                    dcc.Graph(id="sed", config={"displaylogo": False}, className="sed"),
+                                ],
+                                className="card",
+                            ),
+                            html.Section([html.H2("SED fits"), html.Div(id="fits")], className="card"),
+                            html.Section(
+                                [html.H2("Resolved disk observations"), html.Div(id="observations")],
+                                className="card",
+                            ),
+                            html.Section(
+                                [html.H2("Photometry"), html.Div(id="photometry")], className="card"
+                            ),
+                            html.Section(
+                                [html.H2("Catalog queries"), html.Div(id="catalogs")], className="card"
+                            ),
+                        ],
+                        id="content",
+                        hidden=True,
+                    ),  # fmt: skip
+                ],
+                id="page-star",
+                className="star-page",
+            ),
+            group_page.layout(),
         ],
         className="page",
     )
+
+    @app.callback(
+        Output("page-star", "hidden"),
+        Output("page-group", "hidden"),
+        Output("nav-star", "className"),
+        Output("nav-group", "className"),
+        Input("url", "pathname"),
+    )
+    def choose_page(pathname: str | None):  # noqa: ANN202
+        on_group = (pathname or "/").rstrip("/") == "/group"
+        return on_group, not on_group, "" if on_group else "current", "current" if on_group else ""
+
+    group_page.register(app, api)
 
     @app.callback(
         Output("url", "search"),
