@@ -118,3 +118,10 @@ default servers (unset the mirror overrides first):
   This should give a more robust fit, especially for wide bands, and could replace the table-based colour corrections
   (`stardb/sed/colour.py`) for the bands Pyphot covers. Needs the filter curves for every band in `catalogs.yaml` and
   a decision on magnitudes (Vega/AB zero points) versus fluxes; paper fluxes that are already colour corrected need care.
+- [ ] **Take [Fe/H] (and log g) from stellar-parameter catalogues** (added 2026-11-02). Photometry does not constrain
+  [Fe/H] (it barely constrains log g), so the PHOENIX fit uses priors (log g around the Gaia GSP-Phot value, sigma 0.3,
+  else 4.4 +- 0.5; [Fe/H] 0 +- 0.3; decided, kept). Ingest catalogues of spectroscopic or other stellar parameters (Gaia
+  and others, as `kind: measurement` columns in `catalogs.yaml`) and, where a star has a catalogue [Fe/H] or log g,
+  centre the prior on it with the catalogue's own uncertainty instead of the defaults, recording the source in
+  `stellar_fits.message`. Needs a priority order between catalogues (as for parallax) and the same menu rule: show the
+  fitted `logg` / `feh`, hide the raw catalogue copies.
