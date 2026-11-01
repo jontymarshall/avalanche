@@ -47,10 +47,21 @@ def is_error_column(name: str) -> bool:
     return "_err_" in name or name.endswith(("_lower", "_upper"))
 
 
+# Raw catalog values that the table also holds as an adopted or fitted column (shown there instead):
+# proper motion (`pm_ra_masyr`), age (`age_myr`), mass (`mstar`) and temperature (`tstar`).
+DUPLICATE_COLUMNS = {"pm_ra", "pm_dec", "age", "age_flame", "mass_flame", "teff_gspphot"}
+# Photometry is not offered: only physical or model-derived parameters. (The Stromgren indices are stored as
+# measurements, so they reach the table.)
+PHOTOMETRY_PREFIXES = ("strom_",)
+
+
 def is_hidden_column(name: str) -> bool:
-    """Columns left out of every menu: error columns, the parallax (the distance is derived from it) and every
-    distance except the adopted `distance_pc` (the rest are other imports', e.g. `distance_reasons`)."""
-    if is_error_column(name) or name.startswith("parallax"):
+    """Columns left out of every menu, so that the menus offer one physical or fitted value per quantity:
+    error columns, the parallax (the distance is derived from it), every distance except the adopted
+    `distance_pc`, duplicates of adopted values (`DUPLICATE_COLUMNS`) and photometry."""
+    if is_error_column(name) or name.startswith("parallax") or name in DUPLICATE_COLUMNS:
+        return True
+    if name.startswith(PHOTOMETRY_PREFIXES):
         return True
     return name.startswith("distance") and name != "distance_pc"
 

@@ -95,3 +95,12 @@ def test_menus_leave_out_flags_parallax_and_other_distances() -> None:
     assert numbers == ["distance_pc", "lstar", "disk_dust_mass_mearth"]  # menus of numbers get no text
     assert group.is_hidden_column("distance_reasons") and not group.is_hidden_column("distance_pc")
     assert group.is_hidden_column("parallax_mas") and group.is_hidden_column("parallax")
+
+
+def test_menus_offer_one_value_per_quantity_and_no_photometry() -> None:
+    kept = ["pm_ra_masyr", "pm_dec_masyr", "age_myr", "mstar", "tstar", "logg_gspphot", "lstar"]
+    dropped = ["pm_ra", "pm_dec", "age", "age_flame", "mass_flame", "teff_gspphot",
+               "strom_v", "strom_b_y", "strom_m1", "strom_c1", "strom_beta"]  # fmt: skip
+    schema = [{"name": name, "kind": "number"} for name in [*kept, *dropped]]
+    anything, numbers = group.menu_columns(schema)
+    assert anything == kept and numbers == kept
