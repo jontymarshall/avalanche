@@ -65,7 +65,7 @@ def test_error_columns_with_and_without_a_unit() -> None:
 
 
 def test_cells_pages_and_status() -> None:
-    assert group.cell(None) == "–" and group.cell(True) == "yes" and group.cell(12345.678) == "1.235e+04"
+    assert group.cell(None) == "–" and group.cell(True) == "yes" and group.cell(12345.678) == "12346"
     assert group.cell("G2V") == "G2V" and group.cell(7) == "7"
     assert (
         group.clamp_page(9, 120, 50) == 2

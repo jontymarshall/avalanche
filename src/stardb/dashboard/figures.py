@@ -92,7 +92,7 @@ def sed_figure(curves: dict | None, shown: tuple[str, ...] = tuple(FIT_COLOURS))
                         ("diamond" if name.startswith("Paper") else "circle")},
                 error_y=None if limit else {"type": "data", "array": _error_bars(chosen), "color": colour,
                                             "thickness": 1, "width": 2},
-                hovertemplate="%{text}<br>%{x:.4g} µm  %{y:.4g} Jy<extra></extra>",
+                hovertemplate="%{text}<br>%{x:.4~r} µm  %{y:.4~r} Jy<extra></extra>",
             )  # fmt: skip
     unused = [p for p in curves["points"] if not p["used"]]
     if unused:
@@ -100,7 +100,7 @@ def sed_figure(curves: dict | None, shown: tuple[str, ...] = tuple(FIT_COLOURS))
             x=[p["wavelength_um"] for p in unused], y=[p["flux_jy"] for p in unused], mode="markers",
             name="Not used in the fit", text=[f"{p['band']} ({p['catalog']})" for p in unused],
             marker={"color": STAR_COLOUR, "size": 7, "symbol": "x"},
-            hovertemplate="%{text}<br>%{x:.4g} µm  %{y:.4g} Jy<extra></extra>",
+            hovertemplate="%{text}<br>%{x:.4~r} µm  %{y:.4~r} Jy<extra></extra>",
         )  # fmt: skip
     moved = [p for p in curves["points"] if p["used"] and abs(p["correction"] - 1) > MOVED_BY_CORRECTION]
     if moved:
@@ -110,7 +110,7 @@ def sed_figure(curves: dict | None, shown: tuple[str, ...] = tuple(FIT_COLOURS))
             text=[f"{p['band']}: corrected by 1/{p['correction']:.3f}" for p in moved],
             marker={"color": "rgba(0,0,0,0)", "size": 9, "symbol": "circle-open",
                     "line": {"color": STAR_COLOUR, "width": 1.2}},
-            hovertemplate="%{text}<br>%{x:.4g} µm  %{y:.4g} Jy<extra></extra>",
+            hovertemplate="%{text}<br>%{x:.4~r} µm  %{y:.4~r} Jy<extra></extra>",
         )  # fmt: skip
 
     fluxes = [p["corrected_jy"] for p in curves["points"] if p["used"]] or [1e-3]

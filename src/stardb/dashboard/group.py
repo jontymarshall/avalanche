@@ -241,8 +241,8 @@ def scatter_figure(
             text=[names[i] for i in indices],
             marker={"size": 8, **marker}, error_x=errors(x, exp_x, indices),
             error_y=errors(y, exp_y, indices),
-            hovertemplate="%{text}<br>" + f"{split_column(x)[0]}: %{{x:.4g}}<br>"
-            f"{split_column(y)[0]}: %{{y:.4g}}<extra></extra>",
+            hovertemplate="%{text}<br>" + f"{split_column(x)[0]}: %{{x:.4~r}}<br>"
+            f"{split_column(y)[0]}: %{{y:.4~r}}<extra></extra>",
         )  # fmt: skip
 
     if colour and colour in points and kinds.get(colour) == "number":
@@ -290,7 +290,7 @@ def histogram_figure(points: dict[str, list], column: str, bins: int = 20, log: 
     counts, edges = np.histogram(values, bins=edges)
     centres = ((edges[:-1] + edges[1:]) / 2).tolist()
     figure.add_bar(x=centres, y=counts.tolist(), width=np.diff(edges).tolist(), marker={"color": PALETTE[1]},
-                   hovertemplate="%{x:.4g}: %{y} stars<extra></extra>")  # fmt: skip
+                   hovertemplate="%{x:.4~r}: %{y} stars<extra></extra>")  # fmt: skip
     return figure
 
 

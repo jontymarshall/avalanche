@@ -15,9 +15,19 @@ COMPONENT_LABELS = {"cold": "cold", "warm": "+ warm blackbody"}
 DASH = "–"
 
 
+MAX_DECIMALS = 15  # enough for 1e-12 with four significant digits
+
+
 def number(value: float | None, digits: int = 4) -> str:
-    """A number with up to `digits` significant digits, or a dash when it is missing."""
-    return DASH if value is None else f"{value:.{digits}g}"
+    """A number with up to `digits` significant digits in fixed notation (never "1.5e-05" or "1.2e+04"), or a
+    dash when it is missing. Large numbers keep all their integer digits and trailing zeros are dropped."""
+    if value is None:
+        return DASH
+    if value == 0:
+        return "0"
+    places = min(max(digits - 1 - math.floor(math.log10(abs(value))), 0), MAX_DECIMALS)
+    text = f"{value:.{places}f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def with_errors(

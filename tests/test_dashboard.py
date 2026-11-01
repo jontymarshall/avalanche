@@ -283,3 +283,27 @@ def test_fluxes_are_written_without_scientific_notation() -> None:
     assert "e" not in view.flux_text(3e-9, 1e-10)
     for text in (view.flux_text(1.608e4, 2.1e2), view.flux_text(4675.0, 9.6e2), view.flux_text(5e-3, 2e-4)):
         assert "e+" not in text and "e-" not in text
+
+
+def test_no_table_number_uses_scientific_notation() -> None:
+    assert view.number(0.00001234) == "0.00001234" and view.number(1.1e-12) == "0.0000000000011"
+    assert (
+        view.number(12345.678) == "12346"
+        and view.number(25_000_000.0) == "25000000"
+        and view.number(0.0) == "0"
+    )
+    assert view.number(6249.4) == "6249" and view.number(0.5) == "0.5" and view.number(None) == "–"
+    assert view.with_errors(2.99e-4, 2.3e-5, 1.4e-5, 3) == "0.000299 (-0.000023 / +0.000014)"
+    assert view.with_errors(1.1e-12, 1.1e-12, 1.1e-12, 3) == "0.0000000000011 ± 0.0000000000011"
+    fit = {
+        "kind": "assumed_radius", "component": "cold", "status": "ok", "chi2": 145.0, "dof": 15,
+        "message": None,
+        "temperature_k": 31.1, "temperature_err_lo_k": 1.0, "temperature_err_hi_k": 1.1,
+        "radius_au": 97.2, "radius_err_lo_au": 6.3, "radius_err_hi_au": 6.2,
+        "fractional_luminosity": 1.1e-12, "fractional_luminosity_err_lo": 1.1e-12,
+        "fractional_luminosity_err_hi": 3e-13,
+        "dust_mass_mearth": 3.77e-9, "dust_mass_err_lo_mearth": 1e-9, "dust_mass_err_hi_mearth": 2e-9,
+    }  # fmt: skip
+    detail = {"sed_fits": [fit]}
+    for value in view.fit_rows(detail)[0].values():
+        assert "e-" not in value and "e+" not in value, value
