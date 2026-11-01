@@ -110,6 +110,9 @@ def test_rows_of_a_fitted_star(api, fitted) -> None:  # noqa: ANN001
     detail = api.star("HD 1")
     summary = dict(view.summary_rows(detail))
     assert summary["Main identifier"] == "HD 1" and summary["Teff (K)"].startswith("5")
+    assert (
+        summary["log g (cgs)"] == "4.5" and summary["[Fe/H]"] == "0"
+    )  # the one-node test grid keeps its start values
     fits = view.fit_rows(detail)
     assert {row["fit"] for row in fits} >= {"Free temperature", "Assumed radius"}
     assert all(row["component"] in ("cold", "+ warm blackbody") for row in fits)

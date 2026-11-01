@@ -21,6 +21,9 @@ from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, local_index
 from stardb.sed.disk import KINDS, DiskFit, DiskInputs, fit_disk
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.sed.stellar import (
+    FEH_PRIOR,
+    LOGG_PRIOR,
+    LOGG_PRIOR_SIGMA_GAIA,
     Photometer,
     Quantity,
     StellarFit,
@@ -200,6 +203,8 @@ def fit_stellar(
         return None
     logg = _measurement(session, star, GAIA_CATALOG, "logg_gspphot")
     teff_start = _measurement(session, star, GAIA_CATALOG, "teff_gspphot")
+    # log g and [Fe/H] are fitted with priors: around the Gaia log g if there is one, else for a dwarf
+    logg_prior = LOGG_PRIOR if logg is None else (logg, LOGG_PRIOR_SIGMA_GAIA)
     err = max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None
     try:
         fit = fit_star(
@@ -208,7 +213,9 @@ def fit_stellar(
             grid,
             distance_err_pc=err,
             teff_start=teff_start,
-            logg=4.5 if logg is None else logg,
+            logg=logg_prior[0],
+            logg_prior=logg_prior,
+            mh_prior=FEH_PRIOR,
         )
     except ValueError as error:
         row.status, row.message = "too_few_points", str(error)
@@ -221,8 +228,15 @@ def fit_stellar(
     _set_quantity(star, "tstar", fit.teff)
     _set_quantity(star, "rstar", fit.radius_rsun)
     _set_quantity(star, "lstar", fit.luminosity_lsun)
+    _set_quantity(star, "logg", fit.logg)
+    _set_quantity(star, "feh", fit.feh)
     adopt_mass_and_age(session, star, fit.luminosity_lsun, fit.luminosity_samples)
-    row.status, row.message = "ok", None
+    row.status = "ok"
+    where = "Gaia GSP-Phot" if logg is not None else "default"
+    row.message = (
+        f"priors: log g {logg_prior[0]:.2f} +- {logg_prior[1]:.2f} ({where}), "
+        f"[Fe/H] {FEH_PRIOR[0]:+.1f} +- {FEH_PRIOR[1]:.1f}"
+    )
     row.model_grid, row.n_points, row.chi2, row.dof, row.extinction_av = (
         fit.model_grid, fit.n_points, fit.chi2, fit.dof, fit.av,
     )  # fmt: skip

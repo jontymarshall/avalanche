@@ -60,10 +60,10 @@ def sed_curves(session: Session, star: Star, grid: PhoenixGrid) -> dict[str, obj
     """
     if star.tstar is None or star.rstar is None or not star.distance_pc:
         return None
-    logg = _measurement(session, star, GAIA_CATALOG, "logg_gspphot")
+    logg = star.logg if star.logg is not None else _measurement(session, star, GAIA_CATALOG, "logg_gspphot")
     star_jy = _model_flux(
-        grid, WAVE_UM, star.tstar, star.rstar, star.distance_pc, 4.5 if logg is None else logg, 0.0,
-        extinction_av(star.distance_pc),
+        grid, WAVE_UM, star.tstar, star.rstar, star.distance_pc, 4.5 if logg is None else logg,
+        0.0 if star.feh is None else star.feh, extinction_av(star.distance_pc),
     )  # fmt: skip
 
     stored = session.scalars(

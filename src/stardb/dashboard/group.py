@@ -48,8 +48,9 @@ def is_error_column(name: str) -> bool:
 
 
 # Raw catalog values that the table also holds as an adopted or fitted column (shown there instead):
-# proper motion (`pm_ra_masyr`), age (`age_myr`), mass (`mstar`) and temperature (`tstar`).
-DUPLICATE_COLUMNS = {"pm_ra", "pm_dec", "age", "age_flame", "mass_flame", "teff_gspphot"}
+# proper motion (`pm_ra_masyr`), age (`age_myr`), mass (`mstar`), temperature (`tstar`) and log g (`logg`,
+# from the PHOENIX fit; the Gaia value `logg_gspphot` only starts that fit).
+DUPLICATE_COLUMNS = {"pm_ra", "pm_dec", "age", "age_flame", "mass_flame", "teff_gspphot", "logg_gspphot"}
 # Photometry is not offered: only physical or model-derived parameters. (The Stromgren indices are stored as
 # measurements, so they reach the table.)
 PHOTOMETRY_PREFIXES = ("strom_",)

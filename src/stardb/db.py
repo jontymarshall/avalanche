@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import Engine, create_engine, event, select
+from sqlalchemy import Engine, create_engine, event, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from stardb.catalogs import load_catalogs
@@ -39,6 +39,12 @@ STAR_FIELDS = [
     "tstar",
     "tstar_err_lo",
     "tstar_err_hi",
+    "logg",
+    "logg_err_lo",
+    "logg_err_hi",
+    "feh",
+    "feh_err_lo",
+    "feh_err_hi",
     "mstar",
     "mstar_err_lo",
     "mstar_err_hi",
@@ -194,9 +200,36 @@ def make_engine(url: str | None = None) -> Engine:
     return engine
 
 
+def add_missing_columns(engine: Engine) -> list[str]:
+    """Add columns that the models have and an existing table lacks, so an older database keeps working.
+
+    Only nullable columns can be added to a table that already holds rows; a missing required column raises.
+    Returns "table.column" for each column added.
+    """
+    added = []
+    inspector = inspect(engine)
+    for table in Base.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        present = {column["name"] for column in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in present:
+                continue
+            if not column.nullable:
+                raise RuntimeError(
+                    f"{table.name}.{column.name} is required but missing: rebuild the database"
+                )
+            kind = column.type.compile(dialect=engine.dialect)
+            with engine.begin() as connection:
+                connection.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {kind}'))
+            added.append(f"{table.name}.{column.name}")
+    return added
+
+
 def init_db(engine: Engine) -> None:
-    """Create all tables that do not exist yet."""
+    """Create all tables that do not exist yet, and add any columns an older database is missing."""
     Base.metadata.create_all(engine)
+    add_missing_columns(engine)
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

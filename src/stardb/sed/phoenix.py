@@ -39,29 +39,36 @@ class PhoenixGrid:
     wave_um: np.ndarray  # bin centres, ascending
     log_flux_nu: np.ndarray
 
-    def nearest(self, logg: float, mh: float) -> tuple[int, int]:
-        """Indices of the grid's logg and [M/H] closest to the requested values."""
-        return int(np.argmin(abs(self.logg - logg))), int(np.argmin(abs(self.mh - mh)))
+    @staticmethod
+    def _bracket(axis: np.ndarray, value: float) -> tuple[int, int, float]:
+        """The two neighbouring nodes of `axis` around `value` (clamped to its range) and the weight of the
+        upper one; a one-node axis gives (0, 0, 0)."""
+        if len(axis) == 1:
+            return 0, 0, 0.0
+        value = float(np.clip(value, axis[0], axis[-1]))
+        upper = int(np.clip(np.searchsorted(axis, value), 1, len(axis) - 1))
+        return upper - 1, upper, (value - axis[upper - 1]) / (axis[upper] - axis[upper - 1])
 
     def describe(self, logg: float, mh: float) -> str:
-        i_logg, i_mh = self.nearest(logg, mh)
-        return f"PHOENIX-ACES logg={self.logg[i_logg]:.1f} [M/H]={self.mh[i_mh]:+.1f}"
+        return f"PHOENIX-ACES logg={logg:.2f} [M/H]={mh:+.2f} (interpolated between grid nodes)"
 
     def surface_flux_jy(
         self, wave_um: np.ndarray, teff: float, logg: float = 4.5, mh: float = 0.0
     ) -> np.ndarray:
-        """Surface F_nu (Jy) at the given wavelengths for a temperature between the grid nodes.
+        """Surface F_nu (Jy) at the given wavelengths for a temperature, log g and [M/H] between grid nodes.
 
-        The nearest logg and [M/H] are used; the temperature is interpolated linearly in log flux.
-        Wavelengths past the model's end follow a Rayleigh-Jeans tail from its last bin.
+        The log flux is interpolated linearly in Teff, log g and [M/H]; values outside the grid take its
+        edge. Wavelengths past the model's end follow a Rayleigh-Jeans tail from its last bin.
         """
-        i_logg, i_mh = self.nearest(logg, mh)
-        teff = float(np.clip(teff, self.teff[0], self.teff[-1]))
-        upper = int(np.clip(np.searchsorted(self.teff, teff), 1, len(self.teff) - 1))
-        lower = upper - 1
-        weight = (teff - self.teff[lower]) / (self.teff[upper] - self.teff[lower])
-        spectra = self.log_flux_nu[i_mh, i_logg]
-        log_flux = (1 - weight) * spectra[lower] + weight * spectra[upper]
+        t_low, t_high, t_weight = self._bracket(self.teff, teff)
+        g_low, g_high, g_weight = self._bracket(self.logg, logg)
+        m_low, m_high, m_weight = self._bracket(self.mh, mh)
+        log_flux = 0.0
+        for i_mh, w_mh in ((m_low, 1 - m_weight), (m_high, m_weight)):
+            for i_logg, w_logg in ((g_low, 1 - g_weight), (g_high, g_weight)):
+                spectra = self.log_flux_nu[i_mh, i_logg]
+                at_teff = (1 - t_weight) * spectra[t_low] + t_weight * spectra[t_high]
+                log_flux = log_flux + w_mh * w_logg * at_teff
 
         wave = np.asarray(wave_um, dtype=float)
         inside = np.interp(np.log10(wave), np.log10(self.wave_um), log_flux)

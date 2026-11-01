@@ -363,3 +363,21 @@ def test_eccentricity_and_orientation_angle_reach_the_group_view(session) -> Non
         10.0,
         15.0,
     )
+
+
+def test_init_db_adds_columns_an_older_database_lacks(tmp_path) -> None:  # noqa: ANN001
+    from sqlalchemy import inspect, text
+
+    from stardb.db import add_missing_columns, init_db, make_engine
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'old.sqlite'}")
+    init_db(engine)
+    with engine.begin() as connection:  # make it look like a database from before log g and [Fe/H] existed
+        for column in ("logg", "logg_err_lo", "feh"):
+            connection.execute(text(f"ALTER TABLE stars DROP COLUMN {column}"))
+    assert "logg" not in {c["name"] for c in inspect(engine).get_columns("stars")}
+
+    assert add_missing_columns(engine) == ["stars.logg", "stars.logg_err_lo", "stars.feh"]
+    assert {"logg", "logg_err_lo", "feh"} <= {c["name"] for c in inspect(engine).get_columns("stars")}
+    assert add_missing_columns(engine) == []  # nothing left to add
+    init_db(engine)  # and init_db is safe to run again

@@ -51,7 +51,7 @@ SIMBAD matches names case- and whitespace-insensitively, but only registered ide
 ```
 config/catalogs.yaml        catalog → VizieR ID (or TAP table), columns, units, parameter names
 src/stardb/models.py        SQLAlchemy schema (stars, aliases, catalog_fetches, measurements, photometry, disks)
-src/stardb/db.py            engine/session factory, init_db()
+src/stardb/db.py            engine/session factory, init_db() (also adds columns an older database lacks)
 src/stardb/catalogs.py      load and validate catalogs.yaml
 src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py
 src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)
@@ -122,6 +122,11 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
 - **Star**: PHOENIX-ACES grid in `data/phoenix/` (binned and cached to `data/phoenix_grid.npz` on first use), fitted to
   0.3-4 micron photometry; R from the angular size and distance, L = 4 pi R^2 sigma T^4. Extinction: none within
   100 pc, else the pysed rule (Av = distance in kpc, Fitzpatrick 1999). Stored on `stars`, with a `stellar_fits` row.
+  The fit also sets **log g and [Fe/H]** (`stars.logg`, `stars.feh`, with `_err_lo` / `_err_hi`): the grid is interpolated
+  between its nodes and both are fitted with Gaussian priors (log g around the Gaia GSP-Phot value, sigma 0.3, or 4.4 +- 0.5
+  without one; [Fe/H] 0 +- 0.3), because photometry alone barely constrains them and, free, they inflate the Teff and
+  radius errors tenfold. The `stellar_fits.message` records the priors. Treat log g and [Fe/H] as prior-dominated unless
+  their errors are well inside the prior width. The Gaia `logg_gspphot` only starts the fit and is hidden from the menus.
 - **Mass and age**: mass from Gaia FLAME (`gaia_dr3_apsis` catalog), else MIST isochrones (not installed yet), else
   the main-sequence mass-luminosity relation (`mstar_source` says which). Age from FLAME only, never overwriting an
   uploaded age; otherwise empty. `moving_group` defaults to "field".

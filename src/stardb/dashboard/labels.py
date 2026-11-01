@@ -26,6 +26,8 @@ KNOWN = {
     "rstar": ("Stellar radius", "R☉"),
     "tstar": ("Stellar temperature", "K"),
     "mstar": ("Stellar mass", "M☉"),
+    "logg": ("Surface gravity, log g", "cgs"),
+    "feh": ("Metallicity [Fe/H]", "dex"),
     "age_myr": ("Age", "Myr"),
     "moving_group": ("Moving group", ""),
     "disk_fractional_luminosity": ("Disk fractional luminosity", ""),

@@ -75,6 +75,8 @@ def summary_rows(detail: dict) -> list[tuple[str, str]]:
         ("Teff (K)", field(star, "tstar")),
         ("Radius (R☉)", field(star, "rstar")),
         ("Luminosity (L☉)", field(star, "lstar")),
+        ("log g (cgs)", field(star, "logg", "", 3)),
+        ("[Fe/H]", field(star, "feh", "", 3)),
         ("Mass (M☉)", _tagged(field(star, "mstar"), star.get("mstar_source"))),
         ("Age (Myr)", _tagged(field(star, "age", "_myr"), star.get("age_source"))),
         ("Moving group", star.get("moving_group") or DASH),

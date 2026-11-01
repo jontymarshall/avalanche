@@ -553,3 +553,113 @@ def test_paper_photometry_names_are_not_corrected() -> None:
 
     assert "PACS.70" in CORRECTED_BANDS and "PACS.70um" not in CORRECTED_BANDS
     assert "MIPS.24um" not in CORRECTED_BANDS  # published fluxes are used as given
+
+
+# --- log g and [Fe/H] from the model fit ---
+
+
+def surface_grid() -> PhoenixGrid:
+    """A stand-in grid with two log g and two [M/H] nodes: the blue (< 0.6 micron) flux grows with log g and
+    falls with [M/H], the way line blanketing changes the optical colours."""
+    teff = np.arange(3000.0, 12001.0, 250.0)
+    wave = np.logspace(np.log10(0.05), np.log10(5.4), 400)
+    base = np.log10(np.array([np.pi * planck_nu(wave, t) * 1e26 for t in teff]))
+    blue = (wave < 0.6).astype(float)
+    loggs, mhs = np.array([4.0, 5.0]), np.array([-0.5, 0.5])
+    cube = np.array(
+        [[base + 0.25 * (g - 4.5) * blue - 0.30 * m * blue for g in loggs] for m in mhs]
+    )  # shape (mh, logg, teff, wave)
+    return PhoenixGrid(teff, loggs, mhs, wave, cube)
+
+
+def surface_photometry(grid: PhoenixGrid, logg: float, mh: float) -> Photometer:
+    wave = np.array([0.36, 0.44, 0.55, 0.64, 0.79, 1.235, 1.662, 2.159, 3.35])
+    solid = (RADIUS * 6.957e8 / (DISTANCE * 3.0856775814913673e16)) ** 2
+    flux = grid.surface_flux_jy(wave, TEFF, logg, mh) * solid
+    return Photometer(wave, flux, 0.02 * flux, np.zeros(len(wave), dtype=bool))
+
+
+def test_grid_interpolates_in_logg_and_metallicity() -> None:
+    grid = surface_grid()
+    wave = np.array([0.4, 2.0])
+    low, high = grid.surface_flux_jy(wave, 6000.0, 4.0, 0.0), grid.surface_flux_jy(wave, 6000.0, 5.0, 0.0)
+    middle = grid.surface_flux_jy(wave, 6000.0, 4.5, 0.0)
+    assert middle[0] == pytest.approx(np.sqrt(low[0] * high[0]))  # linear in log flux
+    assert middle[1] == pytest.approx(low[1])  # the red flux does not depend on log g
+    # outside the grid the edge is used
+    assert grid.surface_flux_jy(wave, 6000.0, 9.0, 0.0)[0] == pytest.approx(high[0])
+
+
+def test_the_fit_finds_logg_and_feh_between_grid_nodes() -> None:
+    grid = surface_grid()
+    fit = fit_star(surface_photometry(grid, 4.4, 0.15), DISTANCE, grid, teff_start=5500.0, logg=4.5, mh=0.0)
+    assert fit.logg.value == pytest.approx(4.4, abs=0.15) and fit.feh.value == pytest.approx(0.15, abs=0.2)
+    assert fit.teff.value == pytest.approx(TEFF, rel=0.04)
+    assert fit.logg.err_lo is not None and fit.feh.err_hi is not None  # the errors come from the covariance
+    assert "logg=" in fit.model_grid
+
+
+def test_a_grid_with_one_node_leaves_logg_and_feh_at_their_start_values() -> None:
+    fit = star_fit()  # the one-node stand-in grid
+    assert (fit.logg.value, fit.feh.value) == (4.5, 0.0)
+    assert fit.logg.err_lo is None and fit.feh.err_lo is None
+
+
+def test_fit_surface_false_keeps_the_start_values() -> None:
+    grid = surface_grid()
+    fit = fit_star(
+        surface_photometry(grid, 4.4, 0.15),
+        DISTANCE,
+        grid,
+        teff_start=5500.0,
+        logg=4.7,
+        mh=0.2,
+        fit_surface=False,
+    )
+    assert (fit.logg.value, fit.feh.value) == (4.7, 0.2) and fit.logg.err_lo is None
+
+
+def test_logg_and_feh_are_stored_on_the_star(session) -> None:
+    grid = surface_grid()
+    star = make_star(session)
+    fit_star_sed(session, star, grid=grid)
+    session.commit()
+    assert star.logg is not None and 4.0 <= star.logg <= 5.0
+    assert star.feh is not None and -0.5 <= star.feh <= 0.5
+    assert star.logg_err_lo is not None and star.feh_err_hi is not None
+    row = session.scalars(select(StellarFitRow)).one()
+    assert f"logg={star.logg:.2f}" in row.model_grid
+
+
+def test_priors_keep_logg_and_feh_sensible_when_the_data_cannot_constrain_them() -> None:
+    grid = surface_grid()
+    wave = np.array(
+        [0.79, 1.235, 1.662, 2.159, 3.35, 3.9]
+    )  # red bands only: no sensitivity to log g or [M/H]
+    solid = (RADIUS * 6.957e8 / (DISTANCE * 3.0856775814913673e16)) ** 2
+    flux = grid.surface_flux_jy(wave, TEFF, 4.4, 0.0) * solid
+    phot = Photometer(wave, flux, 0.02 * flux, np.zeros(len(wave), dtype=bool))
+    held = fit_star(
+        phot, DISTANCE, grid, teff_start=5500.0, logg=4.4, logg_prior=(4.4, 0.3), mh_prior=(0.0, 0.3)
+    )
+    assert held.logg.value == pytest.approx(4.4, abs=0.1) and abs(held.feh.value) < 0.15
+    assert (
+        0 < held.logg.err_hi < 0.45 and 0 < held.feh.err_hi < 0.45
+    )  # the prior, not the grid edge, sets them
+    unconstrained = fit_star(phot, DISTANCE, grid, teff_start=5500.0, logg=4.4)
+    assert (
+        unconstrained.logg.err_lo is None or unconstrained.logg.err_hi > held.logg.err_hi
+    )  # wider or unusable
+
+
+def test_stellar_fit_row_says_which_priors_were_used(session) -> None:
+    star = make_star(session)
+    fit_star_sed(session, star, grid=surface_grid())
+    session.commit()
+    row = session.scalars(select(StellarFitRow)).one()
+    assert "priors: log g 4.40 +- 0.50 (default)" in row.message  # no Gaia log g for this star
+    session.add(Measurement(star_id=star.id, parameter="logg_gspphot", value=4.2, catalog="gaia_dr3"))
+    session.commit()
+    fit_star_sed(session, star, grid=surface_grid())
+    session.commit()
+    assert "log g 4.20 +- 0.30 (Gaia GSP-Phot)" in session.scalars(select(StellarFitRow)).one().message

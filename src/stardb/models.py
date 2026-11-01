@@ -85,6 +85,12 @@ class Star(Base):
     tstar: Mapped[float | None] = mapped_column(Float)  # K
     tstar_err_lo: Mapped[float | None] = mapped_column(Float)
     tstar_err_hi: Mapped[float | None] = mapped_column(Float)
+    logg: Mapped[float | None] = mapped_column(Float)  # log10 g (cgs), from the PHOENIX fit
+    logg_err_lo: Mapped[float | None] = mapped_column(Float)
+    logg_err_hi: Mapped[float | None] = mapped_column(Float)
+    feh: Mapped[float | None] = mapped_column(Float)  # [Fe/H] (the PHOENIX grid's [M/H]), from the fit
+    feh_err_lo: Mapped[float | None] = mapped_column(Float)
+    feh_err_hi: Mapped[float | None] = mapped_column(Float)
     mstar: Mapped[float | None] = mapped_column(Float)  # M_sun
     mstar_err_lo: Mapped[float | None] = mapped_column(Float)
     mstar_err_hi: Mapped[float | None] = mapped_column(Float)
