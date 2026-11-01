@@ -45,6 +45,9 @@ WORDS = {
 }
 SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 NATURAL_RANGE = (1e-2, 1e4)  # values whose typical size is in here are shown as they are
+# Columns always shown in a fixed unit of 10^exponent, whatever the values, so every table and plot agrees.
+# The database keeps the actual values; only what the user sees is scaled.
+DISPLAY_EXPONENTS = {"disk_fractional_luminosity": -6, "fractional_luminosity": -6}
 
 
 def split_column(name: str) -> tuple[str, str]:
@@ -61,9 +64,8 @@ def split_column(name: str) -> tuple[str, str]:
 
 
 def label_with_unit(name: str) -> str:
-    """ "Distance (pc)": the readable name with its unit, for menus and table headers."""
-    label, unit = split_column(name)
-    return f"{label} ({unit})" if unit else label
+    """ "Distance (pc)": the readable name with its unit (and fixed scale), for menus."""
+    return header(name)
 
 
 def power_text(exponent: int) -> str:
@@ -83,6 +85,16 @@ def scale_exponent(values: list[float | None]) -> int:
     if NATURAL_RANGE[0] <= typical < NATURAL_RANGE[1]:
         return 0
     return 3 * math.floor(math.log10(typical) / 3)
+
+
+def exponent_for(name: str, values: list[float | None]) -> int:
+    """The power of ten a column is shown in: its fixed display unit, else one that suits `values`."""
+    return DISPLAY_EXPONENTS[name] if name in DISPLAY_EXPONENTS else scale_exponent(values)
+
+
+def header(name: str) -> str:
+    """A table heading: the readable name, unit and fixed scale, e.g. "Disk fractional luminosity (×10⁻⁶)"."""
+    return axis_title(name, DISPLAY_EXPONENTS.get(name, 0))
 
 
 def axis_title(name: str, exponent: int = 0) -> str:

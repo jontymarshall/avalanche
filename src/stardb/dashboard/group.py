@@ -11,7 +11,13 @@ import numpy as np
 import plotly.graph_objects as go
 from dash import dcc, html
 
-from stardb.dashboard.labels import axis_title, label_with_unit, scale_exponent, split_column
+from stardb.dashboard.labels import (
+    DISPLAY_EXPONENTS,
+    axis_title,
+    exponent_for,
+    header,
+    split_column,
+)
 from stardb.dashboard.view import DASH, number
 
 FILTER_ROWS = 6  # the page shows one and adds the rest on request
@@ -151,6 +157,14 @@ def cell(value: object) -> str:
     return str(value)
 
 
+def table_cell(column: str, value: object) -> str:
+    """A table cell; columns with a fixed display unit (fractional luminosity, in 10^-6) are scaled."""
+    exponent = DISPLAY_EXPONENTS.get(column, 0)
+    if exponent and isinstance(value, int | float) and not isinstance(value, bool):
+        value = value / 10**exponent
+    return cell(value)
+
+
 def star_link(name: str) -> dcc.Link:
     return dcc.Link(name, href=f"/?star={quote(name)}")
 
@@ -159,10 +173,12 @@ def star_table(rows: list[dict], columns: list[str]) -> html.Div:
     """The page of stars as a table; the name links to the single-star page."""
     if not rows:
         return html.P("No stars match these filters.", className="muted")
-    head = html.Thead(html.Tr([html.Th("Name"), *(html.Th(label_with_unit(c)) for c in columns)]))
+    head = html.Thead(html.Tr([html.Th("Name"), *(html.Th(header(c)) for c in columns)]))
     body = html.Tbody(
         [
-            html.Tr([html.Td(star_link(row["main_id"])), *(html.Td(cell(row.get(c))) for c in columns)])
+            html.Tr(
+                [html.Td(star_link(row["main_id"])), *(html.Td(table_cell(c, row.get(c))) for c in columns)]
+            )
             for row in rows
         ]
     )
@@ -210,7 +226,7 @@ def scatter_figure(
     leaves out values that are not positive. Returns the figure and the number of stars plotted.
     """
     figure = go.Figure()
-    exp_x, exp_y = scale_exponent(points[x]), scale_exponent(points[y])  # axes in units of 10^exponent
+    exp_x, exp_y = exponent_for(x, points[x]), exponent_for(y, points[y])  # axes in units of 10^exponent
     xs = [None if v is None else v / 10**exp_x for v in _clean(points[x])]
     ys = [None if v is None else v / 10**exp_y for v in _clean(points[y])]
     names = points["main_id"]
@@ -246,7 +262,7 @@ def scatter_figure(
         )  # fmt: skip
 
     if colour and colour in points and kinds.get(colour) == "number":
-        exp_c = scale_exponent(points[colour])
+        exp_c = exponent_for(colour, points[colour])
         values = [None if v is None else v / 10**exp_c for v in _clean(points[colour])]
         with_value = [i for i in keep if values[i] is not None]
         without = [i for i in keep if values[i] is None]
@@ -272,7 +288,7 @@ def scatter_figure(
 def histogram_figure(points: dict[str, list], column: str, bins: int = 20, log: bool = False) -> go.Figure:
     """Counts of stars per bin of `column` (log-spaced bins for a log axis, which skips values <= 0)."""
     figure = go.Figure()
-    exponent = scale_exponent(points[column])
+    exponent = exponent_for(column, points[column])
     values = np.array(
         [v / 10**exponent for v in _clean(points[column]) if v is not None and (v > 0 or not log)],
         dtype=float,

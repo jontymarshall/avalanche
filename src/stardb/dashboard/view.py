@@ -6,11 +6,15 @@ Nothing here knows about Dash, so it is tested directly. Values with asymmetric 
 
 import math
 
+from stardb.dashboard.labels import DISPLAY_EXPONENTS, power_text
+
 FIT_LABELS = {
     "free": "Free temperature",
     "assumed_radius": "Assumed radius",
     "resolved_radius": "Resolved radius",
 }
+FD_EXPONENT = DISPLAY_EXPONENTS["fractional_luminosity"]  # f_d is shown in units of 10^-6
+FD_HEADING = f"f_d ({power_text(FD_EXPONENT)})"
 COMPONENT_LABELS = {"cold": "cold", "warm": "+ warm blackbody"}
 DASH = "–"
 
@@ -50,12 +54,18 @@ def limited(value: float | None, upper: bool = False, lower: bool = False, digit
     return f"< {text}" if upper else f"> {text}" if lower else text
 
 
-def field(record: dict, name: str, unit: str = "", digits: int = 4) -> str:
-    """`<name><unit>` of a record with its `<name>_err_lo<unit>` / `_err_hi<unit>` errors."""
+def scaled(value: float | None, exponent: int) -> float | None:
+    """`value` in units of 10^exponent (None stays None)."""
+    return None if value is None else value / 10**exponent
+
+
+def field(record: dict, name: str, unit: str = "", digits: int = 4, exponent: int = 0) -> str:
+    """`<name><unit>` of a record with its `<name>_err_lo<unit>` / `_err_hi<unit>` errors, in units of
+    10^exponent (the fractional luminosity is shown in 10^-6)."""
     return with_errors(
-        record.get(f"{name}{unit}"),
-        record.get(f"{name}_err_lo{unit}"),
-        record.get(f"{name}_err_hi{unit}"),
+        scaled(record.get(f"{name}{unit}"), exponent),
+        scaled(record.get(f"{name}_err_lo{unit}"), exponent),
+        scaled(record.get(f"{name}_err_hi{unit}"), exponent),
         digits,
     )
 
@@ -112,7 +122,10 @@ def disk_rows(detail: dict) -> list[tuple[str, str]]:
     )
     return [
         ("Source", source),
-        ("Fractional luminosity", field(disk, "fractional_luminosity")),
+        (
+            f"Fractional luminosity ({power_text(FD_EXPONENT)})",
+            field(disk, "fractional_luminosity", exponent=FD_EXPONENT),
+        ),
         ("Dust temperature (K)", field(disk, "dust_temperature", "_k")),
         ("Blackbody radius (au)", field(disk, "blackbody_radius", "_au")),
         ("Dust mass (M⊕)", field(disk, "dust_mass", "_mearth")),
@@ -130,14 +143,14 @@ def fit_rows(detail: dict) -> list[dict[str, str]]:
             "component": COMPONENT_LABELS.get(fit["component"], fit["component"]),
         }
         if fit["status"] != "ok":
-            row |= dict.fromkeys(["T (K)", "R (au)", "f_d", "Dust mass (M⊕)", "χ² / dof"], DASH)
+            row |= dict.fromkeys(["T (K)", "R (au)", FD_HEADING, "Dust mass (M⊕)", "χ² / dof"], DASH)
             row["note"] = fit.get("message") or fit["status"]
         else:
             chi2 = f"{number(fit['chi2'], 3)} / {fit['dof']}" if fit.get("chi2") is not None else DASH
             row |= {
                 "T (K)": field(fit, "temperature", "_k", 3),
                 "R (au)": field(fit, "radius", "_au", 3),
-                "f_d": field(fit, "fractional_luminosity", "", 3),
+                FD_HEADING: field(fit, "fractional_luminosity", "", 3, FD_EXPONENT),
                 "Dust mass (M⊕)": field(fit, "dust_mass", "_mearth", 3),
                 "χ² / dof": chi2,
                 "note": fit.get("message") or "",

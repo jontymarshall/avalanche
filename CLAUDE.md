@@ -32,7 +32,8 @@ Dashboard pages: `/?star=HD%2010647` (one star) and `/group` (filters, table, sc
 export; a click on a scatter point opens that star). Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
 `group.build_view`) so tests need no browser. Star-page tables fade rows that did not take part (photometry not used in the fit, catalogs with no match) and show failed
 catalog queries in red; a VizieR query's notes give its catalog id, and stored VizieR errors are short ("vizier.nao.ac.jp:
-VizierError: database unavailable or catalog not hosted"). Fluxes are written in fixed notation (`view.flux_text`).
+VizierError: database unavailable or catalog not hosted"). Fluxes are written in fixed notation (`view.flux_text`) and no number uses exponents. The fractional luminosity is
+shown in units of 10^-6 everywhere (`labels.DISPLAY_EXPONENTS`: tables, plots, menus) and stored as the actual value.
 `dashboard/labels.py` gives columns readable names, units and power-of-ten
 scales (axes read "Disk fractional luminosity (×10⁻⁶)"); menus (`group.menu_columns`) leave out error columns (`*_err_*`, `*_lower`, `*_upper`), true/false flags, the parallax and
 every distance except the adopted `distance_pc`, duplicates of adopted values (proper motion, age, mass, Teff) and

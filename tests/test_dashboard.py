@@ -307,3 +307,57 @@ def test_no_table_number_uses_scientific_notation() -> None:
     detail = {"sed_fits": [fit]}
     for value in view.fit_rows(detail)[0].values():
         assert "e-" not in value and "e+" not in value, value
+
+
+def test_fractional_luminosity_is_shown_in_units_of_1e_minus_6() -> None:
+    from stardb.dashboard.labels import exponent_for, header, label_with_unit
+
+    fit = {
+        "kind": "free", "component": "cold", "status": "ok", "chi2": 30.0, "dof": 14, "message": None,
+        "temperature_k": 49.0, "temperature_err_lo_k": 2.7, "temperature_err_hi_k": 2.4,
+        "radius_au": 39.6, "radius_err_lo_au": 3.7, "radius_err_hi_au": 4.7,
+        "fractional_luminosity": 2.99e-4, "fractional_luminosity_err_lo": 2.3e-5,
+        "fractional_luminosity_err_hi": 1.4e-5, "dust_mass_mearth": None,
+        "dust_mass_err_lo_mearth": None, "dust_mass_err_hi_mearth": None,
+    }  # fmt: skip
+    row = view.fit_rows({"sed_fits": [fit]})[0]
+    assert row["f_d (×10⁻⁶)"] == "299 (-23 / +14)"  # the database keeps 2.99e-4
+    disk = {"disks": [{"is_primary": True, "method": "sed_fit", "component": "cold", "bibcode": None,
+                       "fractional_luminosity": 1.333e-5, "fractional_luminosity_err_lo": 1e-6,
+                       "fractional_luminosity_err_hi": 2e-6}]}  # fmt: skip
+    assert dict(view.disk_rows(disk))["Fractional luminosity (×10⁻⁶)"] == "13.33 (-1 / +2)"
+    # a fixed unit: even values of order 0.01 are shown as thousands of 1e-6, so tables and plots agree
+    assert exponent_for("disk_fractional_luminosity", [0.01, 0.02]) == -6
+    assert header("disk_fractional_luminosity") == "Disk fractional luminosity (×10⁻⁶)"
+    assert label_with_unit("disk_fractional_luminosity") == "Disk fractional luminosity (×10⁻⁶)"
+    assert exponent_for("distance_pc", [10.0]) == 0 and header("distance_pc") == "Distance (pc)"
+
+
+def test_group_table_scales_fractional_luminosity_but_not_other_columns() -> None:
+    from stardb.dashboard import group
+
+    assert group.table_cell("disk_fractional_luminosity", 1.333e-5) == "13.33"
+    assert group.table_cell("disk_fractional_luminosity", None) == "–"
+    assert (
+        group.table_cell("distance_pc", 17.35) == "17.35"
+        and group.table_cell("moving_group", "field") == "field"
+    )
+    table = group.star_table(
+        [{"main_id": "HD 1", "disk_fractional_luminosity": 2.5e-4}], ["disk_fractional_luminosity"]
+    )
+    head = [th.children for th in table.children.children[0].children.children]
+    cells = [td.children for td in table.children.children[1].children[0].children]
+    assert head == ["Name", "Disk fractional luminosity (×10⁻⁶)"] and cells[1] == "250"
+
+
+def test_scatter_shows_fractional_luminosity_in_its_fixed_unit() -> None:
+    from stardb.dashboard import group
+
+    points = {
+        "main_id": ["a", "b"],
+        "distance_pc": [10.0, 20.0],
+        "disk_fractional_luminosity": [0.002, 0.004],
+    }
+    figure, _ = group.scatter_figure(points, "distance_pc", "disk_fractional_luminosity", None, {})
+    assert figure.layout.yaxis.title.text == "Disk fractional luminosity (×10⁻⁶)"
+    assert list(figure.data[0].y) == pytest.approx([2000.0, 4000.0])  # not rescaled to milli-units
