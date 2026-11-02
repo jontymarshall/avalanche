@@ -53,6 +53,17 @@ matching. Pan-STARRS1 and GLIMPSE could not be reached on the mirrors. `scripts/
 SIMBAD matches names case- and whitespace-insensitively, but only registered identifiers: `HD 10647` works,
 `q1 Eri` does not (SIMBAD calls it `* q01 Eri`). Live-verified for the resolver on 2026-10-29.
 
+## Docker
+`docker compose up --build` runs the API (:8000) and the dashboard (:8050) in one container (`Dockerfile`,
+`docker-compose.yml`; python:3.12-slim, uv with the lock file, non-root user, health check `python -m stardb.serve check`).
+`./data` on the host is mounted at `/app/data` and holds `stardb.sqlite` and `phoenix_grid.npz`: build the PHOENIX cache
+once on the host (the model files in `data/phoenix/` are 3.5 GB and are not in the image), or the SED fit cannot run.
+Compose passes `STARDB_SIMBAD_SERVER`, `STARDB_VIZIER_SERVER`, `STARDB_VIZIER_SCHEME`, `ADS_API_TOKEN` and the
+`STARDB_FETCH_WORKERS` / `STARDB_JOB_WORKERS` / `STARDB_CACHE_DAYS` settings from the shell or a `.env` file. There is no
+login, so the ports are published on 127.0.0.1 only. Run exactly one container: jobs are kept in its memory.
+`stardb.serve` listens on `STARDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress. The Docker files were
+written without Docker on the development machine and have not been built there (the tests check them only statically).
+
 ## Architecture
 ```
 config/catalogs.yaml        catalog → VizieR ID (or TAP table), columns, units, parameter names

@@ -56,7 +56,7 @@ TRANSFORMS: dict[str, Transform] = {"tycho2_to_johnson": tycho2_to_johnson}
 
 
 def _servers() -> list[str]:
-    configured = os.environ.get("STARDB_VIZIER_SERVER", DEFAULT_VIZIER_SERVER)
+    configured = os.environ.get("STARDB_VIZIER_SERVER") or DEFAULT_VIZIER_SERVER  # empty counts as unset
     return [server.strip() for server in configured.split(",") if server.strip()]
 
 
