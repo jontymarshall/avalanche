@@ -6,6 +6,7 @@ from stardb.db import wide_table
 from stardb.models import Disk, DiskObservation, Measurement, Photometry, SedFit, Star
 from stardb.models import StellarFit as StellarFitRow
 from stardb.sed import disk as disk_module
+from stardb.sed import fit as fit_module
 from stardb.sed.disk import (
     DiskInputs,
     assumed_radius_au,
@@ -421,10 +422,16 @@ def test_fixed_temperature_fits_have_sensible_dust_mass_errors() -> None:
     assert mass.err_hi < 5 * mass.value
 
 
+def point_photometer(wave: np.ndarray, flux: np.ndarray) -> Photometer:
+    return Photometer(wave, flux, 0.1 * flux, np.zeros(len(wave), dtype=bool))
+
+
 def test_best_log_omega_recovers_the_amplitude() -> None:
     wave = np.array([70.0, 160.0, 850.0])
     flux = modified_blackbody_jy(wave, 40.0, -12.0, 100.0, 1.0)
-    assert disk_module.best_log_omega(wave, flux, 0.1 * flux, 40.0, 100.0, 1.0) == pytest.approx(-12.0)
+    assert disk_module.best_log_omega(
+        point_photometer(wave, flux), flux, 0.1 * flux, 40.0, 100.0, 1.0
+    ) == pytest.approx(-12.0)
 
 
 def test_star_only_alma_point_is_not_a_total_flux() -> None:
@@ -470,18 +477,31 @@ def test_local_index_of_a_power_law() -> None:
     assert local_index(10.0, lambda w: 1.0 / np.asarray(w)) == pytest.approx(1.0)
 
 
-def test_photometer_corrects_wise_and_leaves_other_bands() -> None:
+def wise_star() -> Star:
     star = Star(simbad_oid=1, main_id="HD 1", ra_deg=0.0, dec_deg=0.0)
     star.photometry = [
         Photometry(band="WISE.W3", wavelength_um=11.56, flux_jy=0.10, flux_err_jy=0.01, catalog="allwise"),
         Photometry(band="2MASS.Ks", wavelength_um=2.16, flux_jy=1.0, flux_err_jy=0.02, catalog="twomass"),
     ]
+    return star
+
+
+def test_photometer_corrects_a_band_without_a_filter_by_its_table(monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setattr(fit_module, "response_for", lambda band: None)  # no filters: the tables apply
+    star = wise_star()
     plain = photometer_for(star)
     flat = photometer_for(star, lambda w: np.ones_like(np.asarray(w, dtype=float)))  # F_nu constant: index 0
     assert plain.flux_jy.tolist() == [0.10, 1.0]
     assert flat.flux_jy[0] == pytest.approx(0.10 / 0.9169)
     assert flat.err_jy[0] == pytest.approx(0.01 / 0.9169)
     assert flat.flux_jy[1] == 1.0
+
+
+def test_photometer_integrates_bands_that_have_filters_instead_of_correcting_them() -> None:
+    photometer = photometer_for(wise_star(), lambda w: np.ones_like(np.asarray(w, dtype=float)))
+    assert photometer.flux_jy.tolist() == [0.10, 1.0]  # no division: the integral does the correction
+    assert photometer.responses is not None and all(r is not None for r in photometer.responses)
+    assert photometer.missing_filters == ()
 
 
 # --- second (warm) component ---

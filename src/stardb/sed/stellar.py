@@ -8,11 +8,13 @@ taking the
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
 from lmfit import Parameters, minimize
 
+from stardb.filters.bands import BandResponse
 from stardb.sed.phoenix import PhoenixGrid
 
 logger = logging.getLogger(__name__)
@@ -45,9 +47,36 @@ class Photometer:
     flux_jy: np.ndarray
     err_jy: np.ndarray
     is_limit: np.ndarray
+    # per point: the band's filter response, or None to compare the model at the point's wavelength
+    responses: list[BandResponse | None] | None = None
+    missing_filters: tuple[str, ...] = ()  # fitted bands that have no filter (set on the whole data set)
 
     def select(self, mask: np.ndarray) -> "Photometer":
-        return Photometer(self.wave_um[mask], self.flux_jy[mask], self.err_jy[mask], self.is_limit[mask])
+        responses = None
+        if self.responses is not None:
+            responses = [self.responses[i] for i in np.flatnonzero(mask)]
+        return Photometer(
+            self.wave_um[mask], self.flux_jy[mask], self.err_jy[mask], self.is_limit[mask], responses
+        )
+
+    def evaluate(self, model: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
+        """What the instrument would report at each point for `model` (wavelength in micron -> Jy).
+
+        Points with a filter response get the model integrated over the band, as the catalog defines its
+        flux; the others get the model at the point's wavelength. The model is called once.
+        """
+        if not self.responses or all(r is None for r in self.responses):
+            return np.asarray(model(self.wave_um), dtype=float)
+        grids = [r.wave_um for r in self.responses if r is not None]
+        values = np.asarray(model(np.concatenate([self.wave_um, *grids])), dtype=float)
+        result = values[: len(self.wave_um)].copy()
+        start = len(self.wave_um)
+        for i, response in enumerate(self.responses):
+            if response is not None:
+                stop = start + len(response.wave_um)
+                result[i] = response.apply(values[start:stop])
+                start = stop
+        return result
 
 
 @dataclass
@@ -183,7 +212,9 @@ def fit_star(
     mh = float(np.clip(mh, grid.mh[0], grid.mh[-1]))
 
     def chi2_for_node(teff: float) -> tuple[float, float]:
-        shape = _model_flux(grid, data.wave_um, teff, 1.0, distance_pc, logg, mh, av)  # per solar radius
+        shape = data.evaluate(  # per solar radius
+            lambda wave: _model_flux(grid, wave, teff, 1.0, distance_pc, logg, mh, av)
+        )
         scale = np.sum(data.flux_jy * shape / sigma**2) / np.sum(shape**2 / sigma**2)  # best (R/Rsun)^2
         return float(np.sum(((data.flux_jy - scale * shape) / sigma) ** 2)), float(np.sqrt(max(scale, 1e-12)))
 
@@ -207,7 +238,7 @@ def fit_star(
         )
 
     def data_residual(p: Parameters) -> np.ndarray:
-        return (data.flux_jy - model_for(p, data.wave_um)) / sigma
+        return (data.flux_jy - data.evaluate(lambda wave: model_for(p, wave))) / sigma
 
     def residual(p: Parameters) -> np.ndarray:
         extra = [

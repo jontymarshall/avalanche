@@ -61,6 +61,8 @@ src/stardb/db.py            engine/session factory, init_db() (also adds columns
 src/stardb/catalogs.py      load and validate catalogs.yaml
 src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py, limits.py (rate limits per service)
 src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)
+src/stardb/filters/         library.py (filter curves in config/filters/), bands.py (band name -> filter -> weights),
+                            svo.py (download), alma.py (spectral-window filters); python -m stardb.filters missing
 src/stardb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
 src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry(), query_stars(), star_detail()
 src/stardb/jobs.py          JobManager: background fetch / refresh / fit jobs on worker threads, one session each
@@ -164,6 +166,19 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   power-law tables); `fit_star_sed` fits once, corrects, fits again. Rule: fluxes from papers are assumed already colour corrected, fluxes from catalogs are not (`sources` in the YAML,
   with `overrides` such as Chen+2014 MIPS).
   PACS/SPIRE catalog fluxes are uncorrected (confirmed); Chen+2014 MIPS fluxes are already corrected.
+- **Filters** (`stardb/filters/`, `config/filters.yaml`, curves in `config/filters/`, committed): a band with a filter
+  is compared with the model integrated over the filter, for the reference spectrum its catalog assumes (`index`:
+  F_nu ~ nu^-index; WISE 2, IRAS/AKARI/IRAC/PACS/SPIRE 1, MIPS a 10000 K blackbody, others flat). This is the colour
+  correction done exactly: catalog fluxes and every flat-reference band (2MASS, Gaia, ALMA, SCUBA-2, IRS) are
+  integrated whatever their source; paper fluxes in other bands are taken as already corrected and compared at the
+  band's wavelength. `Photometer.evaluate(model)` calls the model once for all bands (weights are a dot product).
+  A band with no filter is fitted at its wavelength with the old colour tables, and reported: `SedReport.warnings`,
+  `stellar_fits.message`, `filter_warnings` in `/star/{name}`, a notice on the star page, and
+  `python -m stardb.filters missing` (STARDB_DB picks the file). Filters come from SVO (`scripts/fetch_filters.py`
+  reads config/filters.yaml and downloads what is missing) or are built: ALMA bands from their standard windows
+  and `ALMA/ALMA.B6.REASONS` from the REASONS correlator setup (Matra et al. 2025); Spitzer IRS 13/31 are top hats
+  over 8.5-13 and 30-34 micron (Chen+2014). pyphot (optional) only cross-checks and exports: `pyphot_filter`
+  (pyphot 2.1 needs a stand-in for `fcntl` on Windows). Magnitudes are still converted to Jy at ingest.
 - **Second component**: every disk fit may add a warmer blackbody (`sed_fits` row with component `warm`), kept only if
   the BIC improves by 10 and it is at least 1.3x the cold temperature. In the fixed-radius fits it mostly absorbs warm
   small-grain emission that a blackbody at the belt radius cannot reach, so it is not evidence of an inner belt.

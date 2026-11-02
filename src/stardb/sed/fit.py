@@ -15,15 +15,17 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from stardb.filters.bands import BandResponse, missing_bands, response_for
 from stardb.models import Disk, Measurement, Photometry, SedFit, Star
 from stardb.models import StellarFit as StellarFitRow
-from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, local_index
+from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, load_tables, local_index
 from stardb.sed.disk import KINDS, DiskFit, DiskInputs, fit_disk
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.sed.stellar import (
     FEH_PRIOR,
     LOGG_PRIOR,
     LOGG_PRIOR_SIGMA_GAIA,
+    STELLAR_MIN_UM,
     Photometer,
     Quantity,
     StellarFit,
@@ -52,6 +54,7 @@ class SedReport:
     stellar_message: str = ""
     mass_source: str | None = None
     disk_status: dict[str, str] = field(default_factory=dict)  # kind -> status
+    warnings: list[str] = field(default_factory=list)  # bands with no filter, fitted at one wavelength
 
 
 # --- inputs ---
@@ -84,12 +87,25 @@ def fit_photometry_rows(star: Star) -> list[Photometry]:
     ]
 
 
+def integration_for(row: Photometry) -> BandResponse | None:
+    """The filter response to integrate the model over for this photometry row, or None to compare at the
+    band's wavelength: catalog fluxes and flat-reference bands are integrated (see `photometer_for`)."""
+    response = response_for(row.band)
+    if response is None:
+        return None
+    return response if response.flat or not load_tables().sources.already_corrected(row.catalog) else None
+
+
 def photometer_for(star: Star, model_flux_at: Callable[[np.ndarray], np.ndarray] | None = None) -> Photometer:
     """The star's photometry as arrays: positive fluxes only.
 
-    With `model_flux_at` (the fitted star + disk spectrum, wavelength in micron -> Jy), WISE and AKARI fluxes
-    are colour-corrected for that spectrum's slope at each band (`stardb.sed.colour`); other bands are
-    unchanged.
+    A band with a filter (`stardb.filters`) is compared with the model integrated over that filter, using the
+    reference spectrum its catalog assumes, which is the colour correction done exactly. That applies to
+    catalog fluxes, and to every band whose reference spectrum is flat (2MASS, Gaia, ALMA, ...), whatever its
+    source; fluxes from papers in other bands are taken as already colour corrected and compared at the band's
+    wavelength. A band without a filter is fitted at its wavelength as before, and with `model_flux_at` (the
+    fitted star + disk spectrum, wavelength in micron -> Jy) it is colour corrected from the spectrum's slope
+    at the band if it has a table (`stardb.sed.colour`). Such bands go in `Photometer.missing_filters`.
 
     Points of low-resolution catalogs (IRAS) are dropped where another catalog covers the band. A magnitude
     with no error is left out: catalogs leave the error empty for saturated sources and
@@ -98,21 +114,26 @@ def photometer_for(star: Star, model_flux_at: Callable[[np.ndarray], np.ndarray]
     component, and as a total flux the star's would pin the model to almost nothing at that wavelength.
     """
     rows = fit_photometry_rows(star)
-    factors = np.array(
-        [
-            1.0
-            if model_flux_at is None
-            else correction_for_band(p.band, local_index(p.wavelength_um, model_flux_at), catalog=p.catalog)
-            for p in rows
-        ],
-        dtype=float,
-    )
+    responses: list[BandResponse | None] = []
+    factors: list[float] = []
+    for p in rows:
+        response = integration_for(p)
+        responses.append(response)
+        if response is not None or model_flux_at is None:
+            factors.append(1.0)
+        else:
+            index = local_index(p.wavelength_um, model_flux_at)
+            factors.append(correction_for_band(p.band, index, catalog=p.catalog))
+    divide = np.array(factors, dtype=float)
+    missing = missing_bands(p.band for p in rows if p.wavelength_um >= STELLAR_MIN_UM)
     return Photometer(
         wave_um=np.array([p.wavelength_um for p in rows], dtype=float),
-        flux_jy=np.array([p.flux_jy for p in rows], dtype=float) / factors,
+        flux_jy=np.array([p.flux_jy for p in rows], dtype=float) / divide,
         err_jy=np.array([p.flux_err_jy if p.flux_err_jy is not None else np.nan for p in rows], dtype=float)
-        / factors,
+        / divide,
         is_limit=np.array([bool(p.is_upper_limit) for p in rows], dtype=bool),
+        responses=responses,
+        missing_filters=tuple(missing),
     )
 
 
@@ -364,9 +385,9 @@ def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = Non
     report = SedReport(star=star.main_id)
     grid = grid or load_grid()
     phot = None  # the star's photometry as catalogs quote it
-    if any(p.band in CORRECTED_BANDS for p in star.photometry):
-        # WISE and AKARI fluxes need a colour correction that depends on the source spectrum: fit once
-        # without it, then correct each band for the slope of that fit and fit again.
+    if any(p.band in CORRECTED_BANDS and integration_for(p) is None for p in fit_photometry_rows(star)):
+        # bands without a filter (here the colour-corrected ones) need a correction that depends on the source
+        # spectrum: fit once without it, then correct each band for the slope of that fit and fit again.
         first = fit_stellar(session, star, grid)
         if first is not None:
             try:
@@ -377,6 +398,14 @@ def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = Non
             phot = photometer_for(star, _model_flux_at(first, free))
     stellar = fit_stellar(session, star, grid, phot)
     row = _stellar_row(session, star)
+    report.warnings = list(photometer_for(star).missing_filters)
+    if report.warnings:
+        names = ", ".join(report.warnings)
+        logger.warning("%s: no filter for %s; fitted at one wavelength (add them: scripts/fetch_filters.py)",
+                       star.main_id, names)  # fmt: skip
+        row.message = (
+            f"{row.message + '; ' if row.message else ''}no filter for {names}: fitted at one wavelength"
+        )
     report.stellar_status, report.stellar_message = row.status, row.message or ""
     report.mass_source = star.mstar_source if stellar else None
     if stellar is None:

@@ -100,10 +100,12 @@ def assumed_radius_au(luminosity_lsun: np.ndarray, r0: float = R0_AU, gamma: flo
     return r0 * np.asarray(luminosity_lsun) ** gamma
 
 
-def best_log_omega(wave_um: np.ndarray, excess: np.ndarray, sigma: np.ndarray, temperature: float,
+def best_log_omega(phot: Photometer, excess: np.ndarray, sigma: np.ndarray, temperature: float,
                    lambda0: float, beta: float) -> float:  # fmt: skip
-    """The amplitude that best fits `excess` (weighted least squares) for a given temperature and shape."""
-    unit = modified_blackbody_jy(wave_um, temperature, 0.0, lambda0, beta)
+    """The amplitude that best fits `excess` (weighted least squares) for a given temperature and shape.
+
+    `phot` holds the bands the excess was measured in: the model is integrated over each band's filter."""
+    unit = phot.evaluate(lambda wave: modified_blackbody_jy(wave, temperature, 0.0, lambda0, beta))
     omega = np.sum(unit * excess / sigma**2) / max(np.sum(unit**2 / sigma**2), 1e-300)
     return float(np.log10(max(omega, 1e-30)))
 
@@ -174,7 +176,7 @@ class DiskInputs:
 def _excess(inputs: DiskInputs) -> tuple[Photometer, np.ndarray, np.ndarray]:
     """Photometry beyond the stellar window, the stellar flux there, and the effective errors."""
     far = inputs.phot.select((inputs.phot.wave_um > STELLAR_MAX_UM) & (inputs.phot.flux_jy > 0))
-    star = np.asarray(inputs.star_flux_at(far.wave_um))  # type: ignore[operator]
+    star = far.evaluate(inputs.star_flux_at)  # type: ignore[arg-type]
     return far, star, effective_errors(far.flux_jy, far.err_jy, CALIBRATION_FLOOR)
 
 
@@ -219,12 +221,14 @@ def fit_disk(
         raise ValueError(f"unknown fit kind {kind!r}")
 
     def residual(p: Parameters) -> np.ndarray:
-        model = modified_blackbody_jy(
-            far.wave_um, p["temperature"].value, p["log_omega"].value, p["lambda0"].value, p["beta"].value
+        model = far.evaluate(
+            lambda wave: modified_blackbody_jy(
+                wave, p["temperature"].value, p["log_omega"].value, p["lambda0"].value, p["beta"].value
+            )
         )
         if "warm_temperature" in p:
-            model = model + warm_blackbody_jy(
-                far.wave_um, p["warm_temperature"].value, p["warm_log_omega"].value
+            model = model + far.evaluate(
+                lambda wave: warm_blackbody_jy(wave, p["warm_temperature"].value, p["warm_log_omega"].value)
             )
         res = (excess - model) / sigma
         # an upper limit only counts against the model when the model exceeds it
@@ -240,8 +244,8 @@ def fit_disk(
         params.add("beta", value=DEFAULT_BETA, min=0.0, max=3.0, vary=shape_free)
         # start the amplitude so the model roughly matches the brightest excess
         peak = int(np.argmax(excess / sigma))
-        unit = modified_blackbody_jy(
-            far.wave_um[peak : peak + 1], start_temperature, 0.0, DEFAULT_LAMBDA0_UM, DEFAULT_BETA
+        unit = far.select(np.arange(len(far.wave_um)) == peak).evaluate(
+            lambda wave: modified_blackbody_jy(wave, start_temperature, 0.0, DEFAULT_LAMBDA0_UM, DEFAULT_BETA)
         )[0]
         params["log_omega"].set(value=float(np.clip(np.log10(max(excess[peak], 1e-9) / unit), -20, -5)))
         return minimize(residual, params)
@@ -256,14 +260,20 @@ def fit_disk(
         params.add("warm_temperature", value=warm_start, min=low, max=high)
         params.add("warm_log_omega", value=-14.0, min=-22.0, max=-5.0)
         # start the amplitude from the largest mid-infrared residual of the single-component fit
-        left = excess - modified_blackbody_jy(
-            far.wave_um, params["temperature"].value, params["log_omega"].value, params["lambda0"].value,
-            params["beta"].value,
+        left = excess - far.evaluate(
+            lambda wave: modified_blackbody_jy(
+                wave, params["temperature"].value, params["log_omega"].value, params["lambda0"].value,
+                params["beta"].value,
+            )
         )  # fmt: skip
         usable = (far.wave_um < 40.0) & ~far.is_limit
         if np.any(usable):
             index = int(np.argmax(np.where(usable, left, -np.inf)))
-            unit = float(warm_blackbody_jy(far.wave_um[index : index + 1], warm_start, 0.0)[0])
+            unit = float(
+                far.select(np.arange(len(far.wave_um)) == index).evaluate(
+                    lambda wave: warm_blackbody_jy(wave, warm_start, 0.0)
+                )[0]
+            )
             if left[index] > 0:
                 params["warm_log_omega"].set(value=float(np.clip(np.log10(left[index] / unit), -22, -5)))
         return minimize(residual, params)
@@ -335,14 +345,14 @@ def fit_disk(
         def warm_at(i: int) -> np.ndarray | float:
             if not has_warm:
                 return 0.0
-            return warm_blackbody_jy(
-                far.wave_um[det], draws["warm_temperature"][i], draws["warm_log_omega"][i]
+            return far.select(det).evaluate(
+                lambda wave: warm_blackbody_jy(wave, draws["warm_temperature"][i], draws["warm_log_omega"][i])
             )
 
         draws["log_omega"] = np.array(
             [
                 best_log_omega(
-                    far.wave_um[det], excess[det] - warm_at(i), sigma[det],
+                    far.select(det), excess[det] - warm_at(i), sigma[det],
                     draws["temperature"][i], draws["lambda0"][i], draws["beta"][i],
                 )
                 for i in range(SAMPLES)

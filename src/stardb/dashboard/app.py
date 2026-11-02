@@ -80,6 +80,19 @@ def job_message(job: dict) -> tuple[str, str]:
     return "busy", f"{word} {job['name']}… {detail}."
 
 
+def filter_notice(detail: dict) -> html.Div | None:
+    """A notice naming the photometry bands that have no filter, so the fit used one wavelength for them."""
+    missing = detail.get("filter_warnings") or []
+    if not missing:
+        return None
+    return html.Div(
+        f"No filter curve for {', '.join(missing)}: the fit compares the model at the band's wavelength "
+        "instead of integrating it over the filter. Add the filters to config/filters.yaml and run "
+        "scripts/fetch_filters.py.",
+        className="notice",
+    )
+
+
 def render_star(api: ApiClient, search: str | None) -> tuple:
     """Everything the page shows for the star in `search`, in the order of `show_star`'s outputs.
 
@@ -107,7 +120,7 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
     points = curves["points"] if curves else view.points_from_photometry(detail["photometry"])
     no_fit = None if curves else html.P("No SED fit yet. Use “Re-fit SED”.", className="muted")
     return (
-        name, None, False, True, False, False,
+        name, filter_notice(detail), False, True, False, False,
         key_values(view.summary_rows(detail)),
         disk_view(detail),
         table(view.fit_rows(detail)) if detail["sed_fits"] else (no_fit or table([])),

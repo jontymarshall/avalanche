@@ -112,12 +112,13 @@ default servers (unset the mirror overrides first):
   from `artefact` (https://github.com/jontymarshall/artefact) to determine the dust size distribution, its exponent and
   the dust mass. The `free` modified-blackbody fit stays as the reference. The second-component logic in
   `stardb/sed/disk.py` (`warm` rows in `sed_fits`) exists only to absorb this mismatch and can then be revisited.
-- [ ] **Explore Pyphot (band-integrated model fluxes)** (added 2026-11-01). The stellar and disk fits compare the model with
-  each flux at a single wavelength (the band's effective wavelength), by least squares. Use Pyphot and each waveband's
-  filter response to integrate the model through the filter instead, and fit those synthetic fluxes to the observations.
-  This should give a more robust fit, especially for wide bands, and could replace the table-based colour corrections
-  (`stardb/sed/colour.py`) for the bands Pyphot covers. Needs the filter curves for every band in `catalogs.yaml` and
-  a decision on magnitudes (Vega/AB zero points) versus fluxes; paper fluxes that are already colour corrected need care.
+- [x] **Band-integrated model fluxes** (done 2026-11-03; `stardb/filters/`, `config/filters.yaml`, `config/filters/`). Filter
+  curves come from SVO plus ALMA spectral-window and Spitzer IRS top-hat filters; fits integrate the model over each
+  band with the catalog's reference spectrum. Own integration rather than pyphot (pyphot 2.1 does not import on
+  Windows without a stand-in for `fcntl`; it is used for cross-checks and export). Bands without a filter are fitted at
+  one wavelength and reported. Still open: fitting magnitudes directly (Vega/AB) instead of converting at ingest;
+  filters for ASAS and TD1 (not mapped; TD1 is shortward of the fit); the colour tables in `sed/colour.py` now serve
+  only unmapped bands and cross-check the filter integrals.
 - [ ] **Take [Fe/H] (and log g) from stellar-parameter catalogues** (added 2026-11-02). Photometry does not constrain
   [Fe/H] (it barely constrains log g), so the PHOENIX fit uses priors (log g around the Gaia GSP-Phot value, sigma 0.3,
   else 4.4 +- 0.5; [Fe/H] 0 +- 0.3; decided, kept). Ingest catalogues of spectroscopic or other stellar parameters (Gaia

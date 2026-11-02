@@ -100,7 +100,8 @@ def test_star_from_search() -> None:
 def test_page_for_a_fitted_star(api, fitted) -> None:  # noqa: ANN001
     result = render_star(api, "?star=hd 1")
     name, message, content_hidden, fetch_hidden, refresh_hidden, fit_hidden, *sections, curves = result
-    assert name == "hd 1" and message is None and content_hidden is False
+    assert name == "hd 1" and content_hidden is False
+    assert "No filter curve for" in str(message)  # the synthetic bands have no filters
     assert (fetch_hidden, refresh_hidden, fit_hidden) == (True, False, False)
     assert len(sections) == 8 and all(section is not no_update for section in sections)
     assert (

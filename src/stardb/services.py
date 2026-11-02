@@ -401,7 +401,19 @@ def star_detail(session: Session, star: Star) -> dict[str, object]:
         ],
         "stellar_fit": None if stellar is None else _dump(stellar),
         "sed_fits": [_dump(fit) for fit in fits],
+        "filter_warnings": missing_filters(star),
     }
+
+
+def missing_filters(star: Star) -> list[str]:
+    """Photometry bands the SED fit uses that have no filter in the library, so the fit takes the model at
+    the band's wavelength instead of integrating it over the filter. Add the filters to fix this."""
+    from stardb.filters.bands import missing_bands
+    from stardb.sed.fit import fit_photometry_rows
+    from stardb.sed.stellar import STELLAR_MIN_UM
+
+    rows = fit_photometry_rows(star)
+    return missing_bands(p.band for p in rows if p.wavelength_um >= STELLAR_MIN_UM)
 
 
 __all__ = [
@@ -411,6 +423,7 @@ __all__ = [
     "default_catalogs",
     "get_or_fetch_star",
     "known_names",
+    "missing_filters",
     "fetch_summary",
     "filtered_stars",
     "fresh_catalog_keys",
