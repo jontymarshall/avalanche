@@ -18,6 +18,10 @@ bands:
   Gaia.RP: {filter: GAIA/GAIA3.Grp}
   Johnson.B: {filter: Generic/Johnson.B}
   Johnson.V: {filter: Generic/Johnson.V}
+  Stromgren.u: {filter: Generic/Stromgren.u}
+  Stromgren.b: {filter: Generic/Stromgren.b}
+  Stromgren.v: {filter: Generic/Stromgren.v}
+  Stromgren.y: {filter: Generic/Stromgren.y}
   PS1.g: {filter: PAN-STARRS/PS1.g}
   PS1.r: {filter: PAN-STARRS/PS1.r}
   PS1.i: {filter: PAN-STARRS/PS1.i}
