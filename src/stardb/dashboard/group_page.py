@@ -5,9 +5,11 @@ Layout and Dash callbacks only; the logic (API filters, table, figures) is in `s
 
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
-from stardb.dashboard import group
+from stardb.dashboard import batch, group
 from stardb.dashboard.client import ApiClient, ApiError
 from stardb.dashboard.labels import label_with_unit
+
+POLL_MILLISECONDS = 2000  # how often a running batch's table is refreshed
 
 # control name -> (component id, property); the filter rows are f0_col, f0_min, f0_max, ...
 CONTROLS: dict[str, tuple[str, str]] = {
@@ -138,6 +140,50 @@ def layout() -> html.Div:
                         ],
                         className="actions",
                     ),
+                ],
+                className="card",
+            ),
+            html.Section(
+                [
+                    html.H2("Batch jobs"),
+                    html.P(
+                        "Fetch new stars, refresh their catalogs or re-fit their SEDs, several at a time. "
+                        "Type or paste names (one per line), or use the stars the filters above match. "
+                        "“Cache days” applies to refreshes only: catalogs fetched within that many days "
+                        "are kept (blank: the server's default).",
+                        className="muted",
+                    ),
+                    dcc.Textarea(
+                        id="g-batch-names", placeholder="HD 10647\nHD 207129\n…", className="batch-names"
+                    ),
+                    html.Div(
+                        [
+                            dcc.Dropdown(
+                                id="g-batch-action",
+                                options=batch.ACTIONS,
+                                value="fetch",
+                                clearable=False,
+                                className="batch-action",
+                            ),
+                            dcc.Input(
+                                id="g-batch-age",
+                                type="text",
+                                debounce=True,
+                                className="bound",
+                                placeholder="cache days",
+                            ),
+                            html.Button(
+                                "Use filtered stars", id="g-batch-fill", n_clicks=0, className="small"
+                            ),
+                            html.Button("Start batch", id="g-batch-start", n_clicks=0, className="primary"),
+                        ],
+                        className="filter-row",
+                    ),
+                    html.Div(id="g-batch-message"),
+                    html.Div(id="g-batch-summary", className="muted"),
+                    html.Div(id="g-batch-table"),
+                    dcc.Store(id="g-batch-ids", data=[]),
+                    dcc.Interval(id="g-batch-poll", interval=POLL_MILLISECONDS, disabled=True),
                 ],
                 className="card",
             ),
@@ -312,6 +358,50 @@ def register(app: Dash, api: ApiClient) -> None:
             return dcc.send_string(api.csv(params), "stars.csv")
         except ApiError:
             return no_update
+
+    @app.callback(
+        Output("g-batch-names", "value"),
+        Output("g-batch-message", "children", allow_duplicate=True),
+        Input("g-batch-fill", "n_clicks"),
+        control_states,
+        prevent_initial_call=True,
+    )
+    def fill_batch_names(_clicks: int, values: dict):  # noqa: ANN202
+        names, message = batch.names_from_filters(api, group.api_params(state_from(values)))
+        notice = html.Div(message, className="notice" if names else "notice error")
+        return (names or no_update), notice
+
+    @app.callback(
+        Output("g-batch-ids", "data"),
+        Output("g-batch-message", "children"),
+        Output("g-batch-poll", "disabled"),
+        Input("g-batch-start", "n_clicks"),
+        State("g-batch-action", "value"),
+        State("g-batch-names", "value"),
+        State("g-batch-age", "value"),
+        prevent_initial_call=True,
+    )
+    def start_batch(_clicks: int, action: str | None, names: str | None, age: str | None):  # noqa: ANN202
+        kind, text, ids = batch.start_batch(api, action, names, age)
+        return (ids, html.Div(text, className=f"notice {kind}"), not ids) if ids else (
+            no_update, html.Div(text, className=f"notice {kind}"), no_update,
+        )  # fmt: skip
+
+    @app.callback(
+        Output("g-batch-table", "children"),
+        Output("g-batch-summary", "children"),
+        Output("g-batch-poll", "disabled", allow_duplicate=True),
+        Input("g-batch-poll", "n_intervals"),
+        Input("g-batch-ids", "data"),
+        prevent_initial_call=True,
+    )
+    def show_batch(_ticks: int, ids: list[str] | None):  # noqa: ANN202
+        """Update the job table; polling stops once every job in the batch has finished."""
+        try:
+            jobs = batch.batch_jobs(api, ids)
+        except ApiError as error:
+            return html.Div(str(error), className="notice error"), "", no_update
+        return batch.job_table(jobs), batch.summary_text(jobs), all(batch.is_finished(j) for j in jobs)
 
     @app.callback(
         Output("url", "pathname"),

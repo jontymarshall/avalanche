@@ -29,7 +29,9 @@ work while both processes run (a page left open after they stop does nothing, an
 is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
 `STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
 Dashboard pages: `/?star=HD%2010647` (one star) and `/group` (filters, table, scatter and histogram of any columns, CSV
-export; a click on a scatter point opens that star). Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
+export; a click on a scatter point opens that star; a "Batch jobs" card queues a fetch, refresh or re-fit for pasted names
+or for the stars the filters match, via `POST /jobs/batch`, and shows a job table that updates until all finish: `dashboard/batch.py`).
+Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
 `group.build_view`) so tests need no browser. Star-page tables fade rows that did not take part (photometry not used in the fit, catalogs with no match) and show failed
 catalog queries in red; a VizieR query's notes give its catalog id, and stored VizieR errors are short ("vizier.nao.ac.jp:
 VizierError: database unavailable or catalog not hosted"). Fluxes are written in fixed notation (`view.flux_text`) and no number uses exponents. The fractional luminosity is

@@ -83,3 +83,5 @@ a { color: var(--accent); }
 .filter-row > .dash-dropdown-wrapper:has(.wide) { flex: 3 1 360px; }
 .filter-row > .dash-dropdown-wrapper:has(.narrow) { flex: 0 0 90px; }
 .rows10 { max-height: 26rem; }
+.batch-names { width: 100%; min-height: 90px; font-family: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; box-sizing: border-box; }
+.filter-row > .batch-action, .filter-row > .dash-dropdown-wrapper:has(.batch-action) { flex: 0 0 200px; min-width: 200px; }

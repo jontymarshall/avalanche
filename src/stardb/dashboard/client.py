@@ -52,6 +52,20 @@ class ApiClient:
             raise ApiError(response.json().get("detail", response.text))
         return response.json()
 
+    def start_batch(self, action: str, names: list[str], max_age_days: float | None = None) -> dict:
+        """Queue one job per name; returns {"jobs": [job, ...], "skipped": [name, ...]}."""
+        body: dict[str, object] = {"action": action, "names": names}
+        if max_age_days is not None:
+            body["max_age_days"] = max_age_days
+        response = self._request("POST", "/jobs/batch", json=body)
+        if response.status_code != 202:
+            raise ApiError(response.json().get("detail", response.text))
+        return response.json()
+
+    def jobs(self, limit: int = 50) -> list[dict]:
+        """The most recent jobs, newest first."""
+        return self._checked("/jobs", {"limit": str(limit)}).json()
+
     def job(self, job_id: str) -> dict | None:
         response = self._request("GET", f"/jobs/{job_id}")
         return response.json() if response.status_code == 200 else None
