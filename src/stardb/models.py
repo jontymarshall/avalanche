@@ -306,8 +306,11 @@ class SedFit(Base):
     """One disk SED fit. Each disk gets up to three, differing in what fixes the dust temperature:
 
     "free"             modified blackbody with free temperature; the radius is the blackbody radius R_bb
-    "assumed_radius"   temperature set by the radius R0 * L**gamma (the REASONS size-luminosity relation)
-    "resolved_radius"  temperature set by the spatially resolved radius, when one is known
+    "assumed_radius"   belt at the radius R0 * L**gamma (the REASONS size-luminosity relation)
+    "resolved_radius"  belt at the spatially resolved radius, when one is known
+
+    The last two are artefact radiative transfer fits (a dust size distribution in a belt at that radius);
+    `model` says so. The free fit is a modified blackbody.
     """
 
     __tablename__ = "sed_fits"
@@ -344,6 +347,18 @@ class SedFit(Base):
     beta: Mapped[float | None] = mapped_column(Float)
     beta_err_lo: Mapped[float | None] = mapped_column(Float)
     beta_err_hi: Mapped[float | None] = mapped_column(Float)
+
+    # the artefact dust model (assumed_radius and resolved_radius fits): `model` is "artefact" (empty for a
+    # modified blackbody), `size_exponent` is q in dn/da ~ a^q, and the belt has the given radius and width
+    model: Mapped[str | None] = mapped_column(String(20))
+    size_exponent: Mapped[float | None] = mapped_column(Float)
+    size_exponent_err_lo: Mapped[float | None] = mapped_column(Float)
+    size_exponent_err_hi: Mapped[float | None] = mapped_column(Float)
+    amin_um: Mapped[float | None] = mapped_column(Float)
+    amin_err_lo_um: Mapped[float | None] = mapped_column(Float)
+    amin_err_hi_um: Mapped[float | None] = mapped_column(Float)
+    amax_um: Mapped[float | None] = mapped_column(Float)
+    width_au: Mapped[float | None] = mapped_column(Float)
 
     fitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 

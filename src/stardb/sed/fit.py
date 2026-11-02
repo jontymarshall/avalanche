@@ -20,6 +20,7 @@ from stardb.models import Disk, Measurement, Photometry, SedFit, Star
 from stardb.models import StellarFit as StellarFitRow
 from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, load_tables, local_index
 from stardb.sed.disk import KINDS, DiskFit, DiskInputs, fit_disk
+from stardb.sed.dust import fit_disk_dust
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.sed.stellar import (
     FEH_PRIOR,
@@ -160,6 +161,23 @@ def resolved_radius(star: Star) -> Quantity | None:
         if candidates:
             best = min(candidates, key=lambda o: (not o.is_adopted, o.radius_err_hi_au or float("inf")))
             return Quantity(best.radius_au, best.radius_err_lo_au, best.radius_err_hi_au)  # type: ignore[arg-type]
+    return None
+
+
+def resolved_width(star: Star) -> float | None:
+    """The width (au) of the resolved belt `resolved_radius` found, when it has one that is not a limit."""
+    for regime in RESOLVED_RADIUS_REGIMES:
+        candidates = [
+            o
+            for disk in star.disks
+            for o in disk.observations
+            if o.regime == regime and o.radius_au is not None and not o.radius_is_upper_limit
+        ]
+        if candidates:
+            best = min(candidates, key=lambda o: (not o.is_adopted, o.radius_err_hi_au or float("inf")))
+            if best.width_au and not best.width_is_upper_limit:
+                return float(best.width_au)
+            return None
     return None
 
 
@@ -308,8 +326,11 @@ def _store_disk_fit(session: Session, star: Star, fit: DiskFit) -> None:
         ("dust_mass", "_mearth", fit.dust_mass_mearth),
         ("lambda0", "_um", fit.lambda0_um),
         ("beta", "", fit.beta),
+        ("size_exponent", "", fit.size_exponent),
     ]:
         _set_quantity(row, name, quantity or Quantity(None), suffix)  # type: ignore[arg-type]
+    _set_quantity(row, "amin", fit.amin_um or Quantity(None), "_um")  # type: ignore[arg-type]
+    row.model, row.amax_um, row.width_au = fit.model, fit.amax_um, fit.width_au
 
 
 def _write_sed_fit_disk(session: Session, star: Star, fit: DiskFit | None) -> None:
@@ -342,19 +363,28 @@ def _disk_inputs(star: Star, fit: StellarFit, phot: Photometer | None) -> DiskIn
         distance_err_pc=max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None,
         luminosity_lsun=fit.luminosity_lsun.value,
         luminosity_samples=fit.luminosity_samples,
+        star_teff_k=fit.teff.value,
+        star_radius_rsun=fit.radius_rsun.value,
+        star_av=fit.av,
     )
 
 
 def fit_disks(
     session: Session, star: Star, fit: StellarFit, phot: Photometer | None = None
 ) -> dict[str, DiskFit]:
-    """The three disk fits for a star with a stellar fit; stores the results."""
+    """The three disk fits for a star with a stellar fit; stores the results.
+
+    The free fit is a modified blackbody; the assumed-radius and resolved-radius fits are artefact dust models
+    of a belt at that radius (`stardb.sed.dust`)."""
     inputs = _disk_inputs(star, fit, phot)
     radius = resolved_radius(star)
     fits: dict[str, DiskFit] = {}
     for kind in KINDS:
         try:
-            fits[kind] = fit_disk(inputs, kind, radius_au=radius)
+            if kind == "free":
+                fits[kind] = fit_disk(inputs, kind)
+            else:
+                fits[kind] = fit_disk_dust(inputs, kind, radius_au=radius, width_au=resolved_width(star))
         except Exception as error:  # noqa: BLE001 - record and carry on with the other kinds
             logger.exception("%s disk fit failed for %s", kind, star.main_id)
             fits[kind] = DiskFit(kind, "failed", str(error)[:300])

@@ -7,9 +7,15 @@ FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
 
+# artefact is installed from GitHub, which needs git
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
+# numba (used by artefact) keeps its compiled code in a place the non-root user can write
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     PYTHONUNBUFFERED=1 \
+    NUMBA_CACHE_DIR=/tmp/numba \
     STARDB_HOST=0.0.0.0 \
     STARDB_DB=/app/data/stardb.sqlite
 

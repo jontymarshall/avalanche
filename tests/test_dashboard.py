@@ -119,7 +119,7 @@ def test_rows_of_a_fitted_star(api, fitted) -> None:  # noqa: ANN001
         summary["log g (cgs)"] == "4.5" and summary["[Fe/H]"] == "0"
     )  # the one-node test grid keeps its start values
     fits = view.fit_rows(detail)
-    assert {row["fit"] for row in fits} >= {"Free temperature", "Assumed radius"}
+    assert {row["fit"] for row in fits} >= {"Free temperature", "Assumed radius (dust model)"}
     assert all(row["component"] in ("cold", "+ warm blackbody") for row in fits)
     free = next(r for r in fits if r["fit"] == "Free temperature" and r["component"] == "cold")
     assert free["T (K)"].startswith("5") and "/" in free["χ² / dof"]
@@ -133,7 +133,7 @@ def test_figure_draws_the_chosen_fits(api, fitted) -> None:  # noqa: ANN001
     names = {trace.name for trace in sed_figure(curves).data}
     assert {"Star (PHOENIX)", "Free temperature", "Free total", "Catalog photometry"} <= names
     only_free = {trace.name for trace in sed_figure(curves, ("free",)).data}
-    assert "Assumed radius" not in only_free and "Free temperature" in only_free
+    assert "Assumed radius (dust model)" not in only_free and "Free temperature" in only_free
     assert len(sed_figure(None).data) == 0  # nothing to draw yet
 
 

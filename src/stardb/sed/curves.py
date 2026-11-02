@@ -4,8 +4,9 @@
 
 The stellar curve is the PHOENIX model for the stored Teff and radius. A disk curve is the stored modified
 blackbody (T, lambda0, beta) scaled so that its integrated luminosity is the stored fractional luminosity,
-which is the same amplitude the fit found. The warm component is a plain blackbody scaled the same way.
-Nothing is refitted here.
+which is the same amplitude the fit found; an artefact dust fit is rebuilt from its stored mass, size
+exponent, smallest grain size and belt (a second or two the first time, cached after). The warm component
+is a plain blackbody scaled the same way. Nothing is refitted here.
 """
 
 import numpy as np
@@ -13,12 +14,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from stardb.models import SedFit, Star
+from stardb.sed import dust
 from stardb.sed.colour import correction_for_band, local_index
 from stardb.sed.disk import dust_luminosity_lsun, modified_blackbody_jy, warm_blackbody_jy
 from stardb.sed.fit import GAIA_CATALOG, _measurement, fit_photometry_rows
 from stardb.sed.phoenix import PhoenixGrid
 from stardb.sed.stellar import _model_flux, extinction_av
 
+MAX_CACHED_BASES = 8
 DISK_MIN_UM = 4.0  # the disk is fitted beyond the stellar window
 WAVE_UM = np.logspace(np.log10(0.3), np.log10(3000.0), 400)
 
@@ -27,8 +30,48 @@ def _short(values: np.ndarray) -> list[float]:
     return [float(f"{v:.4g}") for v in values]
 
 
-def _disk_curve(fit: SedFit, star: Star) -> np.ndarray | None:
+_BASES: dict[tuple, dust.DustBasis] = {}  # artefact's grain spectra, rebuilt once per star and belt
+
+
+def _dust_curve(
+    fit: SedFit,
+    star: Star,
+    grid: PhoenixGrid,
+    logg: float,
+) -> np.ndarray | None:
+    """An artefact dust fit in Jy on `WAVE_UM`: the stored mass, size exponent and smallest grain size in a
+    belt of the stored radius and width, around the star's PHOENIX spectrum (rebuilt, not refitted)."""
+    if (
+        None in (fit.dust_mass_mearth, fit.size_exponent, fit.amin_um, fit.radius_au, fit.width_au)
+        or not star.lstar
+    ):
+        return None
+    feh = 0.0 if star.feh is None else star.feh
+    key = (star.id, star.tstar, star.rstar, logg, feh, star.distance_pc, fit.radius_au, fit.width_au)
+    basis = _BASES.get(key)
+    if basis is None:
+        star_jy = _model_flux(grid, dust.WAVE_UM, star.tstar, star.rstar, star.distance_pc, logg, feh, 0.0)
+        try:
+            basis = dust.build_basis(
+                star_jy, teff_k=star.tstar, radius_rsun=star.rstar, luminosity_lsun=star.lstar,
+                distance_pc=star.distance_pc, belt_radius_au=fit.radius_au, belt_width_au=fit.width_au,
+            )  # fmt: skip
+        except dust.DustModelError:
+            return None
+        if len(_BASES) >= MAX_CACHED_BASES:
+            _BASES.pop(next(iter(_BASES)))
+        _BASES[key] = basis
+    flux = dust.disc_flux_jy(
+        basis, fit.dust_mass_mearth, fit.size_exponent, fit.amin_um, fit.amax_um or 1000.0
+    )
+    curve = np.exp(np.interp(np.log(WAVE_UM), np.log(basis.wave_um), np.log(np.maximum(flux, 1e-300))))
+    return np.where(WAVE_UM >= DISK_MIN_UM, curve, 0.0)
+
+
+def _disk_curve(fit: SedFit, star: Star, grid: PhoenixGrid, logg: float) -> np.ndarray | None:
     """The cold component of a stored fit in Jy on `WAVE_UM` (zero inside the stellar window)."""
+    if fit.model == "artefact":
+        return _dust_curve(fit, star, grid, logg)
     if fit.temperature_k is None or fit.fractional_luminosity is None or not star.lstar:
         return None
     lambda0 = fit.lambda0_um or 100.0
@@ -72,7 +115,11 @@ def sed_curves(session: Session, star: Star, grid: PhoenixGrid) -> dict[str, obj
     fits: dict[str, dict[str, object]] = {}
     for fit in stored:
         entry = fits.setdefault(fit.kind, {"cold": None, "warm": None})
-        curve = _disk_curve(fit, star) if fit.component == "cold" else _warm_curve(fit, star)
+        curve = (
+            _disk_curve(fit, star, grid, 4.5 if logg is None else logg)
+            if fit.component == "cold"
+            else _warm_curve(fit, star)
+        )
         if curve is not None:
             entry[fit.component] = curve
     total = {}

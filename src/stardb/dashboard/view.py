@@ -10,8 +10,8 @@ from stardb.dashboard.labels import DISPLAY_EXPONENTS, power_text
 
 FIT_LABELS = {
     "free": "Free temperature",
-    "assumed_radius": "Assumed radius",
-    "resolved_radius": "Resolved radius",
+    "assumed_radius": "Assumed radius (dust model)",
+    "resolved_radius": "Resolved radius (dust model)",
 }
 FD_EXPONENT = DISPLAY_EXPONENTS["fractional_luminosity"]  # f_d is shown in units of 10^-6
 FD_HEADING = f"f_d ({power_text(FD_EXPONENT)})"
@@ -143,7 +143,9 @@ def fit_rows(detail: dict) -> list[dict[str, str]]:
             "component": COMPONENT_LABELS.get(fit["component"], fit["component"]),
         }
         if fit["status"] != "ok":
-            row |= dict.fromkeys(["T (K)", "R (au)", FD_HEADING, "Dust mass (M⊕)", "χ² / dof"], DASH)
+            row |= dict.fromkeys(
+                ["T (K)", "R (au)", FD_HEADING, "Dust mass (M⊕)", "q", "a_min (µm)", "χ² / dof"], DASH
+            )
             row["note"] = fit.get("message") or fit["status"]
         else:
             chi2 = f"{number(fit['chi2'], 3)} / {fit['dof']}" if fit.get("chi2") is not None else DASH
@@ -152,6 +154,8 @@ def fit_rows(detail: dict) -> list[dict[str, str]]:
                 "R (au)": field(fit, "radius", "_au", 3),
                 FD_HEADING: field(fit, "fractional_luminosity", "", 3, FD_EXPONENT),
                 "Dust mass (M⊕)": field(fit, "dust_mass", "_mearth", 3),
+                "q": field(fit, "size_exponent", "", 3),
+                "a_min (µm)": field(fit, "amin", "_um", 3),
                 "χ² / dof": chi2,
                 "note": fit.get("message") or "",
             }

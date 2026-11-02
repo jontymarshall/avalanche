@@ -1,0 +1,381 @@
+"""Disk SED fits with the artefact radiative transfer model, for the assumed-radius and resolved-radius belts.
+
+A single temperature at the belt radius cannot reproduce a real belt, whose small grains are hotter than a
+blackbody there and whose size distribution sets the slope at long wavelengths. artefact
+(https://github.com/jontymarshall/artefact, Marshall et al. 2023) computes the thermal emission of dust in the
+optically thin limit: Mie absorption efficiencies of astronomical silicate grains, the temperature each grain
+size reaches at each radius of the belt (heating by the star's own spectrum balanced against re-emission), and
+the emission summed over a belt of rings. This module drives it in three steps.
+
+    build_basis      artefact's own code runs once per star and belt, for one unit of every grain size
+    disc_flux_jy     any size distribution is then a weighted sum of those spectra (so fitting is fast)
+    fit_disk_dust    lmfit finds the dust mass, the size exponent q and the smallest grain size
+
+The size distribution is dn/da ~ a^q between `amin` and 1 mm. artefact's own `make_dust` weights its
+log-spaced grain sizes by a^q, which makes dn/da ~ a^(q-1); here q is the usual exponent (Dohnanyi's
+collisional cascade is -3.5), so this q equals artefact's q plus one. Scattered light is left out (it
+is faint beyond 4 micron, where the disk is fitted). The belt is a uniform-density annulus of the given
+radius and width.
+
+q and the smallest size are weakly constrained by photometry, so the fit has Gaussian priors, as the stellar
+fit has for log g: q = -3.5 +- 0.5, and log10(amin) around the radiation blow-out size of the star (about
+0.8 (L / Lsun)^0.75 micron for silicate, taking M ~ L^0.25) +- 0.5 dex. Read their errors against the priors.
+"""
+
+import logging
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from lmfit import Parameters, minimize
+from scipy.interpolate import interp1d
+
+from stardb.sed.disk import (
+    GAMMA,
+    GAMMA_ERR,
+    L_SUN_W,
+    LIGHT_SPEED,
+    PARSEC_M,
+    R0_AU,
+    R0_ERR_AU,
+    DiskFit,
+    DiskInputs,
+    _excess,
+    assumed_radius_au,
+    has_excess,
+)
+from stardb.sed.stellar import SAMPLES, Quantity, percentile_errors, reddening_factor, sample_covariance
+
+logger = logging.getLogger(__name__)
+
+# miepython's compiled (numba) code is off by default: Mie takes a minute without it, 0.3 s with
+os.environ.setdefault("MIEPYTHON_USE_JIT", "1")
+
+OPTICAL_CONSTANTS = Path(__file__).resolve().parents[3] / "config" / "optical_constants" / "astrosil"
+DENSITY_G_CM3 = 3.3  # grain density of astronomical silicate (artefact's default)
+GRAIN_MIN_UM, GRAIN_MAX_UM = 0.1, 1000.0  # grain sizes in the basis; amax of every fit is the upper edge
+N_GRAINS = 61  # about 15 sizes per decade: the emission is interpolated between them
+N_RINGS = 15  # annuli across the belt
+WAVE_MIN_UM, WAVE_MAX_UM, N_WAVES = 0.1, 3000.0, 301
+SIZE_INTEGRAL_POINTS = 96  # points of the size integral for a given amin
+DEFAULT_WIDTH_OVER_RADIUS = 0.7  # belt width / radius when unresolved: the median of the REASONS belts (58)
+MAX_WIDTH_OVER_RADIUS = 1.8  # keeps the inner edge outside 0.1 of the radius
+Q_PRIOR = (-3.5, 0.5)  # dn/da ~ a^q
+AMIN_PRIOR_DEX = 0.5
+M_EARTH_KG = 5.9722e24
+UM_M = 1e-6
+FITS_FIXED_MIN_POINTS = 3
+WAVE_UM = np.geomspace(WAVE_MIN_UM, WAVE_MAX_UM, N_WAVES)
+
+
+class DustModelError(RuntimeError):
+    """artefact could not model this star and belt (for example no dust temperature solution)."""
+
+
+@dataclass
+class DustBasis:
+    """artefact's emission for one grain of every size in a belt, to be weighted by a size distribution."""
+
+    wave_um: np.ndarray
+    grain_um: np.ndarray
+    emission_jy: (
+        np.ndarray
+    )  # (grain, wavelength): flux density in Jy of the whole belt per grain of that size
+    temperature_k: np.ndarray  # per grain size, averaged over the belt's rings
+    power: np.ndarray  # per grain size: the integral of the emission over frequency, W m^-2
+    belt_radius_au: float
+    belt_width_au: float
+    distance_pc: float
+    _log_grain: np.ndarray = field(init=False, repr=False)
+    _emission: interp1d = field(init=False, repr=False)
+    _temperature: interp1d = field(init=False, repr=False)
+    _power: interp1d = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._log_grain = np.log(self.grain_um)
+        self._emission = interp1d(self._log_grain, self.emission_jy, axis=0)
+        self._temperature = interp1d(self._log_grain, self.temperature_k)
+        self._power = interp1d(self._log_grain, self.power)
+
+
+def belt_geometry(radius_au: float, width_au: float | None) -> tuple[float, float]:
+    """(inner edge, outer edge) in au of a belt; an unknown width is DEFAULT_WIDTH_OVER_RADIUS * radius."""
+    width = width_au or DEFAULT_WIDTH_OVER_RADIUS * radius_au
+    width = min(width, MAX_WIDTH_OVER_RADIUS * radius_au)
+    return radius_au - width / 2, radius_au + width / 2
+
+
+def build_basis(
+    star_flux_jy: np.ndarray,
+    *,
+    teff_k: float,
+    radius_rsun: float,
+    luminosity_lsun: float,
+    distance_pc: float,
+    belt_radius_au: float,
+    belt_width_au: float | None,
+    n_grains: int = N_GRAINS,
+    n_rings: int = N_RINGS,
+    wave_um: np.ndarray = WAVE_UM,
+) -> DustBasis:
+    """Run artefact for one grain of each size in the belt.
+
+    `star_flux_jy` is the star's spectrum at the distance, without reddening, on `wave_um`. artefact finds the
+    Mie efficiencies and the grain temperatures; it is told there is one grain of each size, so what
+    comes back
+    for each size is the emission per grain. Raises DustModelError if it cannot solve a temperature.
+    """
+    from artefact import RTModel, planck_lam  # imported here: it compiles with numba on first use
+
+    inner, outer = belt_geometry(belt_radius_au, belt_width_au)
+    model = RTModel()
+    model.parameters.update(
+        composition=str(OPTICAL_CONSTANTS), density=DENSITY_G_CM3, amin=GRAIN_MIN_UM, amax=GRAIN_MAX_UM,
+        ngrain=n_grains, q=0.0, mdust=1.0, lmin=float(wave_um[0]), lmax=float(wave_um[-1]), nwav=len(wave_um),
+        stype="spectrum", lstar=luminosity_lsun, rstar=radius_rsun, tstar=teff_k, dstar=distance_pc,
+        dtype="onepl", nring=n_rings, rin=inner, rout=outer, alpha_out=0.0,
+    )  # fmt: skip
+    model.make_dust()
+    model.ng = np.ones(n_grains)
+    model.sed_wave = np.asarray(wave_um, dtype=float)
+    # artefact keeps the star as F_lambda x 1e29 until flam_to_fnu turns it into mJy
+    model.sed_star = np.asarray(star_flux_jy, dtype=float) * 1e3 * LIGHT_SPEED / (model.sed_wave * UM_M) ** 2
+    model._in_fnu = False
+    model.read_optical_constants()
+    model.make_disc()
+    model.calculate_surface_density()
+    model.calculate_qabs()
+    try:
+        model.calculate_dust_emission(mode="full")
+    except ValueError as error:
+        raise DustModelError(f"no dust temperature solution: {error}") from error
+    # artefact's own emission (`sed_ringe`) is not used: its scale factor, 2 pi^2 r_au^2 a^3 per grain, does
+    # not conserve energy (for 1 mm grains at 50 au it is 8 times too bright, and it grows with grain
+    # size). The
+    # emission of a grain is N pi a^2 Q_abs B_lambda(T) / d^2: the grain area, its efficiency, and the Planck
+    # function at the temperature artefact solved for (grain heating balanced against re-emission).
+    wave_m = model.sed_wave * UM_M
+    grain_area = np.pi * (model.ag * UM_M) ** 2  # m^2
+    emission_jy = np.zeros((n_grains, len(wave_m)))
+    for ring, count in enumerate(model.scale):  # the fraction of the grains of each size in this ring
+        for grain in range(n_grains):
+            planck = planck_lam(wave_m, model.tdust[ring, grain])  # W m^-2 m^-1 sr^-1
+            emission_jy[grain] += count * grain_area[grain] * model.qabs[grain] * planck
+    emission_jy *= wave_m**2 / LIGHT_SPEED / (distance_pc * PARSEC_M) ** 2 * 1e26  # F_lambda -> F_nu in Jy
+    ring_weight = model.scale / np.sum(model.scale)
+    temperature = ring_weight @ model.tdust
+    frequency = LIGHT_SPEED / (model.sed_wave * UM_M)
+    power = np.trapezoid(emission_jy[:, ::-1] * 1e-26, frequency[::-1], axis=1)
+    return DustBasis(
+        model.sed_wave, model.ag, emission_jy, temperature, power, belt_radius_au,
+        outer - inner, distance_pc,
+    )  # fmt: skip
+
+
+def size_weights(basis: DustBasis, q: float, amin_um: float, amax_um: float = GRAIN_MAX_UM):
+    """Grain sizes (micron), the weights of a dn/da ~ a^q distribution on them, and the grain mass (kg).
+
+    The weights are trapezoid weights of the number per logarithmic bin, a^(q+1); they are not normalised.
+    """
+    amin = float(np.clip(amin_um, basis.grain_um[0], amax_um * 0.999))
+    log_a = np.linspace(np.log(amin), np.log(amax_um), SIZE_INTEGRAL_POINTS)
+    step = np.gradient(log_a)
+    sizes = np.exp(log_a)
+    weights = step * sizes ** (q + 1.0)
+    mass = DENSITY_G_CM3 * 1e3 * (4.0 / 3.0) * np.pi * (sizes * UM_M) ** 3
+    return log_a, weights, mass
+
+
+def disc_flux_jy(
+    basis: DustBasis, mass_mearth: float, q: float, amin_um: float, amax_um: float = GRAIN_MAX_UM
+) -> np.ndarray:
+    """The belt's flux density (Jy, on `basis.wave_um`) for a dust mass in Earth masses, size exponent q
+    (dn/da ~ a^q) and grain sizes between `amin_um` and `amax_um`."""
+    log_a, weights, mass = size_weights(basis, q, amin_um, amax_um)
+    scale = mass_mearth * M_EARTH_KG / np.sum(weights * mass)  # grains per unit weight
+    return scale * (weights @ basis._emission(log_a))
+
+
+def mean_temperature(basis: DustBasis, q: float, amin_um: float, amax_um: float = GRAIN_MAX_UM) -> float:
+    """The grain temperature averaged over the belt, weighted by the power each grain size emits (K)."""
+    log_a, weights, _ = size_weights(basis, q, amin_um, amax_um)
+    emitted = weights * basis._power(log_a)
+    return float(np.sum(emitted * basis._temperature(log_a)) / np.sum(emitted))
+
+
+def fractional_luminosity(basis: DustBasis, flux_jy: np.ndarray, luminosity_lsun: float) -> float:
+    """L_dust / L_star from a disc spectrum on the basis wavelengths."""
+    frequency = LIGHT_SPEED / (basis.wave_um * UM_M)
+    integral = np.trapezoid(flux_jy[::-1] * 1e-26, frequency[::-1])  # W m^-2
+    return float(4 * np.pi * (basis.distance_pc * PARSEC_M) ** 2 * integral / (luminosity_lsun * L_SUN_W))
+
+
+def blowout_size_um(luminosity_lsun: float) -> float:
+    """Approximate radiation blow-out size of compact silicate grains (micron), taking M ~ L^0.25."""
+    return 0.8 * luminosity_lsun**0.75
+
+
+def _model_at(basis: DustBasis, flux_jy: np.ndarray):  # noqa: ANN202
+    """The spectrum as a function of wavelength (log-log interpolation; zero outside the basis grid)."""
+    log_wave, log_flux = np.log(basis.wave_um), np.log(np.maximum(flux_jy, 1e-300))
+
+    def at(wave_um: np.ndarray) -> np.ndarray:
+        wave = np.asarray(wave_um, dtype=float)
+        inside = (wave >= basis.wave_um[0]) & (wave <= basis.wave_um[-1])
+        values = np.exp(
+            np.interp(np.log(np.clip(wave, basis.wave_um[0], basis.wave_um[-1])), log_wave, log_flux)
+        )
+        return np.where(inside, values, 0.0)
+
+    return at
+
+
+def fit_disk_dust(
+    inputs: DiskInputs,
+    kind: str,
+    *,
+    radius_au: Quantity | None = None,
+    width_au: float | None = None,
+    r0: tuple[float, float] = (R0_AU, R0_ERR_AU),
+    gamma: tuple[float, float] = (GAMMA, GAMMA_ERR),
+    n_grains: int = N_GRAINS,
+    n_rings: int = N_RINGS,
+) -> DiskFit:
+    """The artefact dust fit of an "assumed_radius" or "resolved_radius" belt.
+
+    The belt radius is R0 L^gamma (assumed) or `radius_au` (resolved; "no_radius" without one), with the given
+    width or, unresolved, DEFAULT_WIDTH_OVER_RADIUS of the radius. The dust mass, size exponent and smallest
+    grain size are fitted to the excess over the star at 4 micron and beyond, with the priors in the module
+    docstring; upper limits count against the model only where it exceeds them. Errors are 16th and 84th
+    percentiles of draws from the fit covariance (and, for the mass, the distance).
+    """
+    if kind not in ("assumed_radius", "resolved_radius"):
+        raise ValueError(f"the dust model has no fit kind {kind!r}")
+    far, star, sigma = _excess(inputs)
+    if len(far.wave_um) < FITS_FIXED_MIN_POINTS:
+        return DiskFit(kind, "no_data", f"only {len(far.wave_um)} photometry points beyond 4 micron")
+    if not has_excess(inputs):
+        return DiskFit(kind, "no_excess", "no band at or beyond 12 micron is 3 sigma above the stellar model")
+    luminosity, distance = inputs.luminosity_lsun, inputs.distance_pc
+    if kind == "assumed_radius":
+        radius = Quantity(float(assumed_radius_au(luminosity, r0[0], gamma[0])))
+        width = None
+    else:
+        if radius_au is None:
+            return DiskFit(kind, "no_radius", "no resolved radius is known for this disk")
+        radius, width = radius_au, width_au
+    if inputs.star_teff_k is None or inputs.star_radius_rsun is None:
+        return DiskFit(kind, "failed", "the dust model needs the star's temperature and radius")
+
+    wave = WAVE_UM
+    star_reddened = np.asarray(inputs.star_flux_at(wave), dtype=float)  # type: ignore[operator]
+    star_unreddened = star_reddened / reddening_factor(
+        wave, inputs.star_av
+    )  # the dust sees the star unreddened
+    try:
+        basis = build_basis(
+            star_unreddened, teff_k=inputs.star_teff_k, radius_rsun=inputs.star_radius_rsun,
+            luminosity_lsun=luminosity, distance_pc=distance, belt_radius_au=radius.value,
+            belt_width_au=width, n_grains=n_grains, n_rings=n_rings,
+        )  # fmt: skip
+    except DustModelError as error:
+        return DiskFit(kind, "failed", str(error)[:300])
+
+    excess = far.flux_jy - star
+    limit_room = np.maximum(far.flux_jy - star, 0.0)
+    log_amin_prior = (float(np.log10(blowout_size_um(luminosity))), AMIN_PRIOR_DEX)
+
+    def band_model(p: Parameters) -> np.ndarray:
+        flux = disc_flux_jy(basis, 10 ** p["log_mass"].value, p["q"].value, 10 ** p["log_amin"].value)
+        return far.evaluate(_model_at(basis, flux))
+
+    def residual(p: Parameters) -> np.ndarray:
+        model = band_model(p)
+        res = (excess - model) / sigma
+        over = np.maximum(model - limit_room, 0.0) / np.maximum(far.flux_jy / 3.0, 1e-30)
+        data = np.where(far.is_limit, over, res)
+        priors = [
+            (p["q"].value - Q_PRIOR[0]) / Q_PRIOR[1],
+            (p["log_amin"].value - log_amin_prior[0]) / log_amin_prior[1],
+        ]
+        return np.append(data, priors)
+
+    best = None
+    for q_start in (-3.5, -4.0, -3.0):
+        for log_amin_start in (log_amin_prior[0], 0.0, 1.0):
+            params = Parameters()
+            params.add("log_mass", value=-3.0, min=-12.0, max=3.0)
+            params.add("q", value=q_start, min=-5.0, max=-2.0)
+            params.add("log_amin", value=log_amin_start, min=-1.0, max=2.0)
+            peak = int(np.argmax(excess / sigma))
+            unit = float(
+                band_model(params)[peak]
+            )  # the flux of 1e-3 Earth masses at the best-constrained band
+            if unit > 0 and excess[peak] > 0:
+                params["log_mass"].set(value=float(np.clip(-3.0 + np.log10(excess[peak] / unit), -12.0, 3.0)))
+            result = minimize(residual, params)
+            if best is None or np.sum(result.residual**2) < np.sum(best.residual**2):
+                best = result
+    fitted = best.params  # type: ignore[union-attr]
+    log_mass, q, log_amin = fitted["log_mass"].value, fitted["q"].value, fitted["log_amin"].value
+    amin = 10**log_amin
+
+    rng = np.random.default_rng(2)
+    names = list(best.var_names)  # type: ignore[union-attr]
+    sample = sample_covariance([fitted[n].value for n in names], best.covar, rng)  # type: ignore[union-attr]
+    draws = {n: np.full(SAMPLES, fitted[n].value) for n in ("log_mass", "q", "log_amin")}
+    if sample is not None:
+        for column, name in enumerate(names):
+            draws[name] = np.clip(sample[:, column], fitted[name].min, fitted[name].max)
+    distance_draws = np.full(SAMPLES, distance)
+    if inputs.distance_err_pc:
+        distance_draws = np.abs(rng.normal(distance, inputs.distance_err_pc, SAMPLES))
+    mass_draws = 10 ** draws["log_mass"] * (distance_draws / distance) ** 2
+    flux = disc_flux_jy(basis, 10**log_mass, q, amin)
+    thinned = range(0, SAMPLES, 10)
+    f_draws = np.array(
+        [
+            fractional_luminosity(basis, disc_flux_jy(basis, 10 ** draws["log_mass"][i], draws["q"][i],
+                                                        10 ** draws["log_amin"][i]), luminosity)
+            for i in thinned
+        ]
+    )  # fmt: skip
+    t_draws = np.array([mean_temperature(basis, draws["q"][i], 10 ** draws["log_amin"][i]) for i in thinned])
+    if kind == "assumed_radius":
+        radius_draws = assumed_radius_au(
+            np.resize(inputs.luminosity_samples, SAMPLES) if len(inputs.luminosity_samples) else luminosity,
+            rng.normal(r0[0], r0[1], SAMPLES), rng.normal(gamma[0], gamma[1], SAMPLES),
+        )  # fmt: skip
+        radius_quantity = percentile_errors(radius.value, np.atleast_1d(radius_draws))
+    else:
+        radius_quantity = radius
+    n_free = len(names)
+    model_at = _model_at(basis, flux)
+    chi2 = float(np.sum(((excess - far.evaluate(model_at)) / sigma)[~far.is_limit] ** 2))
+    belt_width = basis.belt_width_au
+    origin = "assumed" if kind == "assumed_radius" else "resolved"
+    shape = "observed width" if width else f"width {DEFAULT_WIDTH_OVER_RADIUS:.2f} R assumed"
+    return DiskFit(
+        kind=kind,
+        status="ok",
+        message=(
+            f"artefact astrosil, dn/da ~ a^q; {origin} belt at {radius.value:.0f} au, {shape} "
+            f"({belt_width:.0f} au); priors q {Q_PRIOR[0]} +- {Q_PRIOR[1]}, "
+            f"a_min blow-out +- {AMIN_PRIOR_DEX} dex"
+        ),
+        n_points=len(far.wave_um),
+        chi2=chi2,
+        dof=max(int(np.sum(~far.is_limit)) - n_free, 1),
+        temperature_k=percentile_errors(mean_temperature(basis, q, amin), t_draws),
+        radius_au=radius_quantity,
+        fractional_luminosity=percentile_errors(fractional_luminosity(basis, flux, luminosity), f_draws),
+        dust_mass_mearth=percentile_errors(10**log_mass, mass_draws),
+        size_exponent=percentile_errors(q, draws["q"]),
+        amin_um=percentile_errors(amin, 10 ** draws["log_amin"]),
+        amax_um=GRAIN_MAX_UM,
+        width_au=belt_width,
+        model="artefact",
+        model_wave_um=wave,
+        model_flux_jy=flux,
+    )

@@ -105,13 +105,14 @@ default servers (unset the mirror overrides first):
 - [ ] Re-check the TD-1 flux unit (`cW/m2/nm`, copied from pysed.py) against a bright star.
 
 ## Future action items
-- [ ] **Replace the single-temperature belt model in the `assumed_radius` and `resolved_radius` fits** (added 2026-11-01).
-  A single blackbody temperature at the belt radius is the wrong model for HD 10647 and tau Ceti: the fits need a second
-  "warm" component, still fit poorly (chi2/dof about 10-30), and the free-temperature fit prefers a hotter belt than a
-  blackbody at the resolved radius gives (small grains). Replace the model with a 1D analytical radiative transfer model
-  from `artefact` (https://github.com/jontymarshall/artefact) to determine the dust size distribution, its exponent and
-  the dust mass. The `free` modified-blackbody fit stays as the reference. The second-component logic in
-  `stardb/sed/disk.py` (`warm` rows in `sed_fits`) exists only to absorb this mismatch and can then be revisited.
+- [x] **artefact dust model for the `assumed_radius` and `resolved_radius` fits** (done 2026-11-03; `stardb/sed/dust.py`).
+  Dust mass, size exponent q and smallest grain size are fitted for a belt at the assumed or resolved radius (see
+  CLAUDE.md, "Dust model"). Found in artefact: q is the exponent of dn/dlna (ours is its q + 1), and its emission scale
+  factor does not conserve energy (8x too bright for 1 mm grains at 50 au), so only its Mie and temperature code is used.
+  Open: HD 10647 is fitted poorly by one belt (chi2/dof about 10 against 2 for the free blackbody: 24 micron 5 sigma
+  short, 850 and 1260 micron 2x short), so a warm/inner second belt or other grain compositions (artefact has one
+  composition file) are the next things to try; scattered light is not modelled; radius uncertainty is not propagated
+  through the dust model (it is fixed for each fit); report these findings upstream to artefact.
 - [x] **Band-integrated model fluxes** (done 2026-11-03; `stardb/filters/`, `config/filters.yaml`, `config/filters/`). Filter
   curves come from SVO plus ALMA spectral-window and Spitzer IRS top-hat filters; fits integrate the model over each
   band with the catalog's reference spectrum. Own integration rather than pyphot (pyphot 2.1 does not import on

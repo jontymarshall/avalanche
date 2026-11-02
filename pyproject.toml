@@ -21,6 +21,7 @@ dependencies = [
     "dust-extinction>=1.7",
     "pyphot>=2.1.1",
     "waitress>=3.0.2",
+    "artefact",
 ]
 
 [dependency-groups]
@@ -47,3 +48,6 @@ select = ["E", "F", "I", "B", "UP", "SIM", "N"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:dash"  # dash's pytest plugin is unused and emits a deprecation warning
+
+[tool.uv.sources]
+artefact = { git = "https://github.com/jontymarshall/artefact" }

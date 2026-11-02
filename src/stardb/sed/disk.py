@@ -156,6 +156,11 @@ class DiskFit:
     lambda0_um: Quantity | None = None
     beta: Quantity | None = None
     warm: WarmComponent | None = None
+    size_exponent: Quantity | None = None  # the artefact dust model: q in dn/da ~ a^q
+    amin_um: Quantity | None = None
+    amax_um: float | None = None
+    width_au: float | None = None
+    model: str | None = None  # "artefact" for the dust model, None for a modified blackbody
     model_wave_um: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
     model_flux_jy: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
     model_warm_flux_jy: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
@@ -171,6 +176,9 @@ class DiskInputs:
     distance_err_pc: float | None
     luminosity_lsun: float
     luminosity_samples: np.ndarray
+    star_teff_k: float | None = None  # the dust model heats grains with the star's spectrum and needs these
+    star_radius_rsun: float | None = None
+    star_av: float = 0.0  # extinction already in `star_flux_at`
 
 
 def _excess(inputs: DiskInputs) -> tuple[Photometer, np.ndarray, np.ndarray]:

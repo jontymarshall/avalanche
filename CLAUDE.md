@@ -159,11 +159,26 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
 - **Mass and age**: mass from Gaia FLAME (`gaia_dr3_apsis` catalog), else MIST isochrones (not installed yet), else
   the main-sequence mass-luminosity relation (`mstar_source` says which). Age from FLAME only, never overwriting an
   uploaded age; otherwise empty. `moving_group` defaults to "field".
-- **Disk**: modified blackbody on the flux left after subtracting the star, fitted three ways (`sed_fits` table):
-  `free` (temperature fitted, radius = R_bb = (278.3/T)^2 sqrt(L)), `assumed_radius` (R = R0 L^gamma from REASONS,
-  Matra et al. 2025: R0 = 92 au, gamma = 0.14, confirmed; temperature then follows) and `resolved_radius` (from a resolved,
-  non-limit radius in `disk_observations`, mm then far-IR). The free fit also fills a `method="sed_fit"` row in `disks`.
-  Dust mass needs a measurement at 800 micron or longer (kappa = 1.7 cm^2/g at 850 micron).
+- **Disk**: fitted to the flux left after subtracting the star, three ways (`sed_fits` table):
+  `free` (a modified blackbody, temperature fitted, radius = R_bb = (278.3/T)^2 sqrt(L)), `assumed_radius` (belt at
+  R = R0 L^gamma from REASONS, Matra et al. 2025: R0 = 92 au, gamma = 0.14, confirmed) and `resolved_radius` (belt at a
+  resolved, non-limit radius in `disk_observations`, mm then far-IR). The free fit also fills a `method="sed_fit"` row
+  in `disks`. The free blackbody's dust mass needs a measurement at 800 micron or longer (kappa = 1.7 cm^2/g at 850 micron).
+- **Dust model** (`sed/dust.py`, the `assumed_radius` and `resolved_radius` fits; `sed_fits.model = "artefact"`):
+  artefact (github.com/jontymarshall/artefact, installed from git, pinned in uv.lock) gives Mie absorption of astronomical
+  silicate (`config/optical_constants/astrosil.lnk`, from the artefact repo) and the temperature of each grain size at each
+  radius of the belt, heated by the fitted star's own spectrum. A uniform annulus of the observed width (`resolved_width`;
+  else 0.7 x radius, the REASONS median) is built once per star (`build_basis`, a second or two); a size distribution is then a
+  weighted sum of per-grain spectra, so lmfit fits the dust mass (all grains up to 1 mm), the size exponent q (dn/da ~ a^q)
+  and the smallest grain size, with Gaussian priors (q = -3.5 +- 0.5; amin around the blow-out size 0.8 L^0.75 micron, +-0.5
+  dex; read their errors against these). Stored: `size_exponent`, `amin_um`, `amax_um`, `width_au`, `temperature_k` (the
+  emission-weighted mean grain temperature), `fractional_luminosity`, `dust_mass_mearth`. No warm blackbody is added, and
+  scattered light is not modelled. Two things differ from artefact as published: its q is the exponent of dn/dlna (ours =
+  its q + 1), and its emission scale factor (2 pi^2 r_au^2 a^3 per grain) does not conserve energy, so only its Mie
+  efficiencies and grain temperatures are used and the emission is N pi a^2 Qabs B(T) / d^2 (checked against the geometric
+  cross-section). Plot curves are rebuilt from the stored values (`curves._dust_curve`). Mie needs `MIEPYTHON_USE_JIT=1`
+  (set by `dust.py`), else it takes a minute. The old single-temperature `fit_disk` kinds remain for comparison but are
+  not run.
 - **Photometry used**: magnitudes without an error (saturated) are dropped; IRAS points are dropped where another
   catalog has a band within a factor 1.7 in wavelength; a flux without an error counts as 20% uncertain.
 - The fit reads only the database. `get_or_fetch_star` / `refresh_star` fill it from the catalogs and then apply
@@ -190,9 +205,9 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   and `ALMA/ALMA.B6.REASONS` from the REASONS correlator setup (Matra et al. 2025); Spitzer IRS 13/31 are top hats
   over 8.5-13 and 30-34 micron (Chen+2014). pyphot (optional) only cross-checks and exports: `pyphot_filter`
   (pyphot 2.1 needs a stand-in for `fcntl` on Windows). Magnitudes are still converted to Jy at ingest.
-- **Second component**: every disk fit may add a warmer blackbody (`sed_fits` row with component `warm`), kept only if
-  the BIC improves by 10 and it is at least 1.3x the cold temperature. In the fixed-radius fits it mostly absorbs warm
-  small-grain emission that a blackbody at the belt radius cannot reach, so it is not evidence of an inner belt.
+- **Second component**: the free fit may add a warmer blackbody (`sed_fits` row with component `warm`), kept only if
+  the BIC improves by 10 and it is at least 1.3x the cold temperature. The dust-model fits have none. A single belt
+  cannot supply 24 micron flux for HD 10647 (about 5 sigma short), so a warm or inner component is a separate question.
 - Not done: MIST isochrones, robust handling of cirrus-contaminated IRAS 100 micron points.
 
 ## Conventions
