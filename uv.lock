@@ -40,8 +40,8 @@ wheels = [
 
 [[package]]
 name = "artefact"
-version = "0.0.6"
-source = { git = "https://github.com/jontymarshall/artefact#0bd049ecc13d1089c2d2eaa98471bca454170166" }
+version = "0.0.7"
+source = { git = "https://github.com/jontymarshall/artefact#297709abec98f30ecf959e02c052a357a89dc10c" }
 dependencies = [
     { name = "astropy" },
     { name = "miepython" },

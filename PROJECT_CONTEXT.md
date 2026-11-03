@@ -107,8 +107,9 @@ default servers (unset the mirror overrides first):
 ## Future action items
 - [x] **artefact dust model for the `assumed_radius` and `resolved_radius` fits** (done 2026-11-03; `stardb/sed/dust.py`).
   Dust mass, size exponent q and smallest grain size are fitted for a belt at the assumed or resolved radius (see
-  CLAUDE.md, "Dust model"). Found in artefact: q is the exponent of dn/dlna (ours is its q + 1), and its emission scale
-  factor does not conserve energy (8x too bright for 1 mm grains at 50 au), so only its Mie and temperature code is used.
+  CLAUDE.md, "Dust model"). Found in artefact 0.0.6 and fixed upstream in 0.0.7 (2026-11-03): q was the exponent of dn/dlna, and its emission scale
+  factor did not conserve energy (8x too bright for 1 mm grains at 50 au). We worked around both, and now use 0.0.7 as it is;
+  HD 10647 results moved by 0.1% or less.
   An inner belt (BIC-tested second artefact belt) was added the same day: HD 10647 chi2/dof 154/16 -> 66/14 (free
   blackbody 28/14); it sits at 0.7 au / 350 K, near its smallest allowed radius. Open: 850 and 1260 micron are still
   4 sigma short (about 2x), q is steep (-4.1) with amin about 4.5 micron, so other grain compositions (artefact has one

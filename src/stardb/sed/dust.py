@@ -11,11 +11,9 @@ the emission summed over a belt of rings. This module drives it in three steps.
     disc_flux_jy     any size distribution is then a weighted sum of those spectra (so fitting is fast)
     fit_disk_dust    lmfit finds the dust mass, the size exponent q and the smallest grain size
 
-The size distribution is dn/da ~ a^q between `amin` and 1 mm. artefact's own `make_dust` weights its
-log-spaced grain sizes by a^q, which makes dn/da ~ a^(q-1); here q is the usual exponent (Dohnanyi's
-collisional cascade is -3.5), so this q equals artefact's q plus one. Scattered light is left out (it
-is faint beyond 4 micron, where the disk is fitted). The belt is a uniform-density annulus of the given
-radius and width.
+The size distribution is dn/da ~ a^q between `amin` and 1 mm (Dohnanyi's collisional cascade is q = -3.5), the
+same q as artefact 0.0.7 and later. Scattered light is left out (it is faint beyond 4 micron, where the disk
+is fitted). The belt is a uniform-density annulus of the given radius and width.
 
 q and the smallest size are weakly constrained by photometry, so the fit has Gaussian priors, as the stellar
 fit has for log g: q = -3.5 +- 0.5, and log10(amin) around the radiation blow-out size of the star (about
@@ -78,6 +76,13 @@ WAVE_UM = np.geomspace(WAVE_MIN_UM, WAVE_MAX_UM, N_WAVES)
 _QABS: dict[tuple, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}  # Mie efficiencies, once per grain grid
 
 
+MIN_ARTEFACT_VERSION = (0, 0, 7)  # 0.0.7 fixed the size exponent and the emission scale factor
+
+
+def _version(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in text.split(".")[:3] if part.isdigit())
+
+
 class DustModelError(RuntimeError):
     """artefact could not model this star and belt (for example no dust temperature solution)."""
 
@@ -135,10 +140,16 @@ def build_basis(
     comes back
     for each size is the emission per grain. Raises DustModelError if it cannot solve a temperature.
     """
-    from artefact import RTModel, planck_lam  # imported here: it compiles with numba on first use
+    import artefact  # imported here: it compiles with numba on first use
+
+    if _version(artefact.__version__) < MIN_ARTEFACT_VERSION:
+        raise ImportError(
+            f"artefact {artefact.__version__} is too old: before 0.0.7 its emission did not conserve energy "
+            "(run `uv lock --upgrade-package artefact`)"
+        )
 
     inner, outer = belt_geometry(belt_radius_au, belt_width_au)
-    model = RTModel()
+    model = artefact.RTModel()
     model.parameters.update(
         composition=str(OPTICAL_CONSTANTS), density=DENSITY_G_CM3, amin=GRAIN_MIN_UM, amax=GRAIN_MAX_UM,
         ngrain=n_grains, q=0.0, mdust=1.0, lmin=float(wave_um[0]), lmax=float(wave_um[-1]), nwav=len(wave_um),
@@ -163,19 +174,8 @@ def build_basis(
         model.calculate_dust_emission(mode="full")
     except ValueError as error:
         raise DustModelError(f"no dust temperature solution: {error}") from error
-    # artefact's own emission (`sed_ringe`) is not used: its scale factor, 2 pi^2 r_au^2 a^3 per grain, does
-    # not conserve energy (for 1 mm grains at 50 au it is 8 times too bright, and it grows with grain
-    # size). The
-    # emission of a grain is N pi a^2 Q_abs B_lambda(T) / d^2: the grain area, its efficiency, and the Planck
-    # function at the temperature artefact solved for (grain heating balanced against re-emission).
-    wave_m = model.sed_wave * UM_M
-    grain_area = np.pi * (model.ag * UM_M) ** 2  # m^2
-    emission_jy = np.zeros((n_grains, len(wave_m)))
-    for ring, count in enumerate(model.scale):  # the fraction of the grains of each size in this ring
-        for grain in range(n_grains):
-            planck = planck_lam(wave_m, model.tdust[ring, grain])  # W m^-2 m^-1 sr^-1
-            emission_jy[grain] += count * grain_area[grain] * model.qabs[grain] * planck
-    emission_jy *= wave_m**2 / LIGHT_SPEED / (distance_pc * PARSEC_M) ** 2 * 1e26  # F_lambda -> F_nu in Jy
+    model.flam_to_fnu()  # the star and every ring's emission, now in mJy
+    emission_jy = model.sed_ringe.sum(axis=0) * 1e-3  # per grain of each size, the rings added; mJy -> Jy
     ring_weight = model.scale / np.sum(model.scale)
     temperature = ring_weight @ model.tdust
     frequency = LIGHT_SPEED / (model.sed_wave * UM_M)
@@ -315,6 +315,7 @@ def fit_disk_dust(
     gamma: tuple[float, float] = (GAMMA, GAMMA_ERR),
     n_grains: int = N_GRAINS,
     n_rings: int = N_RINGS,
+    inner_belt: bool = True,
 ) -> DiskFit:
     """The artefact dust fit of an "assumed_radius" or "resolved_radius" belt.
 
@@ -322,7 +323,8 @@ def fit_disk_dust(
     width or, unresolved, DEFAULT_WIDTH_OVER_RADIUS of the radius. The dust mass, size exponent and smallest
     grain size are fitted to the excess over the star at 4 micron and beyond, with the priors in the module
     docstring; upper limits count against the model only where it exceeds them. Errors are 16th and 84th
-    percentiles of draws from the fit covariance (and, for the mass, the distance).
+    percentiles of draws from the fit covariance (and, for the mass, the distance). With `inner_belt` False
+    only the one main belt is fitted.
     """
     if kind not in ("assumed_radius", "resolved_radius"):
         raise ValueError(f"the dust model has no fit kind {kind!r}")
@@ -408,7 +410,7 @@ def fit_disk_dust(
     # a second, inner belt (free radius and mass, the same grains) is kept only if the BIC improves by 10
     inner_gain = 0.0
     r_in_range = inner_radius_range(luminosity, radius.value)
-    if int(np.sum(~far.is_limit)) >= INNER_MIN_POINTS and r_in_range is not None:
+    if inner_belt and int(np.sum(~far.is_limit)) >= INNER_MIN_POINTS and r_in_range is not None:
         try:
             belts.append(
                 InnerBelts.build(

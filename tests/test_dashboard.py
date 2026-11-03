@@ -120,7 +120,7 @@ def test_rows_of_a_fitted_star(api, fitted) -> None:  # noqa: ANN001
     )  # the one-node test grid keeps its start values
     fits = view.fit_rows(detail)
     assert {row["fit"] for row in fits} >= {"Free temperature", "Assumed radius (dust model)"}
-    assert all(row["component"] in ("cold", "+ warm blackbody") for row in fits)
+    assert all(row["component"] in ("cold", "+ warm blackbody", "+ inner belt") for row in fits)
     free = next(r for r in fits if r["fit"] == "Free temperature" and r["component"] == "cold")
     assert free["T (K)"].startswith("5") and "/" in free["χ² / dof"]
     rows = view.photometry_rows(api.sed("HD 1")["points"])

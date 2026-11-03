@@ -176,10 +176,10 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   detections beyond 4 micron a second belt (own radius, 0.5 sqrt(L) au to 0.6 x the main radius, and mass; same grains and
   width 0.7 x radius) is fitted jointly and kept only if the BIC improves by 10 (`InnerBelts`: artefact is run at 7 radii and the
   flux interpolated); it is stored as a `sed_fits` row with component `inner` and drawn as the second component. The
-  main belt's numbers are then those of the joint fit. No warm blackbody is added, and scattered light is not modelled. Two things differ from artefact as published: its q is the exponent of dn/dlna (ours =
-  its q + 1), and its emission scale factor (2 pi^2 r_au^2 a^3 per grain) does not conserve energy, so only its Mie
-  efficiencies and grain temperatures are used and the emission is N pi a^2 Qabs B(T) / d^2 (checked against the geometric
-  cross-section). Plot curves are rebuilt from the stored values (`curves._dust_curve`). Mie needs `MIEPYTHON_USE_JIT=1`
+  main belt's numbers are then those of the joint fit. No warm blackbody is added, and scattered light is not modelled. artefact 0.0.7 (commit 297709a, 2026-11-03) fixed two things we found in 0.0.6: its q is now
+  the exponent of dn/da (the same as ours), and its emission scale factor now conserves energy (N pi a^2 Qabs B(T) / d^2; we
+  check it against the geometric cross-section), so its own emission is used and `build_basis` refuses an older version.
+  Update with `uv lock --upgrade-package artefact`. Plot curves are rebuilt from the stored values (`curves._dust_curve`). Mie needs `MIEPYTHON_USE_JIT=1`
   (set by `dust.py`), else it takes a minute. The old single-temperature `fit_disk` kinds remain for comparison but are
   not run.
 - **Photometry used**: magnitudes without an error (saturated) are dropped; IRAS points are dropped where another
