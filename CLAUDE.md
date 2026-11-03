@@ -144,6 +144,15 @@ dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them ou
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.
 (Done by `stardb/sed/`; the REASONS ingest leaves these columns out.) Values are filed under `source_key` (default `paper_<bibcode>`).
 
+## Spitzer IRS spectra
+`ingest/irs.py` and `scripts/export_irs_spectrum.py "<star>"` take a star's merged 5-38 micron spectrum from the IRSA IRS
+Enhanced Products (TAP table `irs_enhv211`, then the `.tbl` it links; CASSIS is behind a bot check and is not used), drop
+flagged points, and bin it into 14 log-spaced points (inverse-variance mean; the error is the larger of the propagated error
+and the scatter / sqrt(n)). They go to `config/papers/IRSA-IRS-Enhanced.csv`, a standard paper CSV (bands `IRS.<wavelength>um`,
+source key `paper_IRSA-IRS-Enhanced`), loaded by every refresh of the star. Done so far: HD 10647. `config/papers/2021MNRAS.506.1978L.csv`
+holds the Lovell et al. (2021) Table 4 values that the database lacked (ALMA Band 7 856 micron, ATCA 6.76 mm, SPIRE 504 micron).
+Where binned IRS points exist, the Chen+2014 IRS13/IRS31 band averages (made from the same spectrum) are left out of the fit.
+
 ## SED fitting (`stardb/sed/`)
 `fit_star_sed(session, star)` (and `fit_all_stars`) is the only source of lstar/rstar/tstar/mstar, T_dust, R_bb, f_d,
 dust mass, lambda0 and beta. Needs the star's adopted distance and its photometry. Uses lmfit throughout; errors are
@@ -201,7 +210,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   correction done exactly: catalog fluxes and every flat-reference band (2MASS, Gaia, ALMA, SCUBA-2, IRS) are
   integrated whatever their source; paper fluxes in other bands are taken as already corrected and compared at the
   band's wavelength. `Photometer.evaluate(model)` calls the model once for all bands (weights are a dot product).
-  A band with no filter is fitted at its wavelength with the old colour tables, and reported: `SedReport.warnings`,
+  Bands that are a flat flux density at one wavelength (the binned IRS points, ATCA and VLA) are listed `monochromatic: true`
+  in `config/filters.yaml` and need no filter. A band with no filter is fitted at its wavelength with the old colour tables, and reported: `SedReport.warnings`,
   `stellar_fits.message`, `filter_warnings` in `/star/{name}`, a notice on the star page, and
   `python -m stardb.filters missing` (STARDB_DB picks the file). Filters come from SVO (`scripts/fetch_filters.py`
   reads config/filters.yaml and downloads what is missing) or are built: ALMA bands from their standard windows

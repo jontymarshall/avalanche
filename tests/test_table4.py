@@ -81,7 +81,7 @@ TABLE4 = [
     ("SCUBA-2.450um", 447.0, 1701, 0.0, "mJy", "paper_table4", True),
     ("SPIRE.500", 504.0, 0.0674, 0.0035, "Jy", "paper_table4", False),
     ("SCUBA-2.850um", 845.0, 20.1, 2.7, "mJy", "paper_table4", False),
-    ("ATCA.6.76mm", 6760.0, 0.093, 0.017, "mJy", "paper_table4", False),  # no filter: expected to be reported
+    ("ATCA.6760um", 6760.0, 0.093, 0.017, "mJy", "paper_table4", False),  # radio: no filter needed
     ("ALMA.B7.856um", 856.0, 13.2, 1.3, "mJy", "paper_table4", False),
     ("ALMA.1.25mm", 1250.0, 5.3, 0.6, "mJy", "paper_table4", False),
 ]
@@ -137,10 +137,10 @@ def test_the_photosphere_at_millimetre_wavelengths_agrees_with_the_paper(fitted)
     assert flux[0] == pytest.approx(99.0, rel=0.1) and flux[1] == pytest.approx(46.0, rel=0.1)  # micro-Jy
 
 
-def test_the_disk_fits_run_and_the_missing_centimetre_filter_is_reported(fitted) -> None:  # noqa: ANN001
+def test_the_disk_fits_run_and_every_band_has_a_filter_or_needs_none(fitted) -> None:  # noqa: ANN001
     _star, report, fits, _grid = fitted
     assert report.disk_status["free"] == "ok" and report.disk_status["assumed_radius"] == "ok"
-    assert report.warnings == ["ATCA.6.76mm"]
+    assert report.warnings == []
     free = fits["free", "cold"]
     assert 40.0 < free.temperature_k < 80.0 and free.chi2 / free.dof < 3.0
     dust = fits["assumed_radius", "cold"]

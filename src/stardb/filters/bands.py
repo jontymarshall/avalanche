@@ -34,7 +34,7 @@ HC_OVER_K_UM_K = 14387.77  # h c / k in micron kelvin
 class BandSpec:
     """One line of config/filters.yaml."""
 
-    filter: str
+    filter: str | None  # None for a band that is a flat flux density at one wavelength (needs no filter)
     index: float = 0.0  # reference spectrum F_nu ~ nu^-index
     blackbody_k: float | None = None  # or a blackbody of this temperature
     reference_um: float | None = None
@@ -67,7 +67,7 @@ class BandMap:
 
 def _spec(entry: dict) -> BandSpec:
     return BandSpec(
-        filter=entry["filter"],
+        filter=None if entry.get("monochromatic") else entry["filter"],
         index=float(entry.get("index", 0.0)),
         blackbody_k=entry.get("blackbody_k"),
         reference_um=entry.get("reference_um"),
@@ -86,7 +86,8 @@ def load_mapping(path: Path = DEFAULT_MAPPING_PATH) -> BandMap:
 def wanted_filters() -> set[str]:
     """Names of every filter config/filters.yaml refers to."""
     mapping = load_mapping()
-    return {spec.filter for spec in mapping.exact.values()} | {spec.filter for _p, spec in mapping.patterns}
+    specs = [*mapping.exact.values(), *(spec for _pattern, spec in mapping.patterns)]
+    return {spec.filter for spec in specs if spec.filter is not None}
 
 
 def _reference_spectrum(wave_um: np.ndarray, spec: BandSpec, reference_um: float) -> np.ndarray:
@@ -144,5 +145,15 @@ def _default_response(band: str) -> BandResponse | None:
 def missing_bands(
     bands: Iterable[str], library: dict[str, FilterCurve] | None = None, mapping: BandMap | None = None
 ) -> list[str]:
-    """The band names (each once, sorted) that have no usable filter, so they are fitted at one wavelength."""
-    return sorted({band for band in bands if response_for(band, library, mapping) is None})
+    """The band names (each once, sorted) that have no usable filter, so they are fitted at one wavelength.
+
+    A band listed as `monochromatic` (a spectrum bin, a radio flux density) never needs one."""
+    chosen = mapping or load_mapping()
+    missing = set()
+    for band in bands:
+        spec = chosen.spec_for(band)
+        if spec is not None and spec.filter is None:
+            continue
+        if response_for(band, library, mapping) is None:
+            missing.add(band)
+    return sorted(missing)

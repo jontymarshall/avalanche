@@ -122,7 +122,14 @@ default servers (unset the mirror overrides first):
   modified blackbody plus a 500 K warm one at its upper bound, against the paper's 41 K and 101 K; Table 4 lacks the Spitzer
   IRS spectrum that pins the paper's inner component. The paper's table has a bad I-band entry (8.757 mag). With the ALMA
   Band 7 856 micron flux (13.2 mJy, absent from our database) the millimetre points fit within 1.5 sigma and q becomes -3.66,
-  so the HD 10647 millimetre mismatch came mostly from the data set. Open: add ALMA B7 and IRS to the database for this star.
+  so the HD 10647 millimetre mismatch came mostly from the data set. Done 2026-11-03: ALMA B7, ATCA and SPIRE 504 micron added (`config/papers/2021MNRAS.506.1978L.csv`) and the IRS spectrum
+  (`ingest/irs.py`, 14 bins, `config/papers/IRSA-IRS-Enhanced.csv`). Result for HD 10647: the 5-35 micron spectrum is fitted well
+  by the star plus a hot inner belt (0.6 au, 365 K, f_d 1.3e-4; widening its allowed radii changes nothing), not the paper's 101 K
+  / 9.5 au belt; chi2/dof 154/29 for the dust model, 55/29 for the free blackbody. The millimetre points (ALMA 856 and 1260,
+  SCUBA-2, SPIRE 504, ATCA 6.76 mm at 5 sigma) all lie above the model, which needs a spectral index near 2.4 at mm wavelengths
+  against the far-infrared's steep slope. Our Herschel catalogue fluxes (SPIRE 250 0.25 Jy, PACS 160 0.571 Jy) are 14-25% below
+  Sibthorpe+2018's (0.312, 0.651), as expected of point-source fluxes for a resolved disk (SPIRE 250 pulls -5 sigma), and both sets
+  are in the database: decide which to use for resolved disks.
 - [x] **Band-integrated model fluxes** (done 2026-11-03; `stardb/filters/`, `config/filters.yaml`, `config/filters/`). Filter
   curves come from SVO plus ALMA spectral-window and Spitzer IRS top-hat filters; fits integrate the model over each
   band with the catalog's reference spectrum. Own integration rather than pyphot (pyphot 2.1 does not import on

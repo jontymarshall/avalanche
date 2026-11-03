@@ -60,11 +60,17 @@ bands:
   SPIRE.250: {filter: Herschel/SPIRE.PSW, index: 1}
   SPIRE.350: {filter: Herschel/SPIRE.PMW, index: 1}
   SPIRE.500: {filter: Herschel/SPIRE.PLW, index: 1}
+  SPIRE.504um: {filter: Herschel/SPIRE.PLW, index: 1}
   SCUBA-2.450um: {filter: JCMT/SCUBA2.450GHz}
   ALMA.B7.856um: {filter: ALMA/ALMA.B7}  # Band 7 at the standard continuum windows (Lovell et al. 2021)
   SCUBA-2.850um: {filter: JCMT/SCUBA2.850GHz}
 
+# bands that are a flat flux density at one wavelength need no filter: they are compared with the model at that
+# wavelength and are never reported as missing (`monochromatic: true` instead of `filter`)
 # band names matched as a pattern (a regular expression for the whole name), after the exact names above
 patterns:
   # the REASONS belt flux at each target's own wavelength, all from the one Band 6 correlator setup
   - {match: '^ALMA\.[0-9.]+mm$', filter: ALMA/ALMA.B6.REASONS}
+  # the binned Spitzer IRS spectrum (stardb.ingest.irs) and centimetre flux densities (ATCA, VLA)
+  - {match: '^IRS\.[0-9.]+um$', monochromatic: true}
+  - {match: '^(ATCA|VLA)\.[0-9.]+um$', monochromatic: true}

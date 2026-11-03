@@ -45,6 +45,10 @@ RESOLVED_RADIUS_REGIMES = ["mm", "far_ir"]
 LOW_RESOLUTION_CATALOGS = {"iras_psc"}
 REDUNDANT_WAVELENGTH_RATIO = 1.7
 GAIA_CATALOG = "gaia_dr3"
+# the band averages of Chen et al. (2014) are made from the IRS spectrum; where the binned spectrum itself is
+# stored (`IRS.<wavelength>um` points) they would count the same data twice
+SPECTRUM_BAND_PREFIX = "IRS."
+SUPERSEDED_BY_SPECTRUM = ("Spitzer.IRS13", "Spitzer.IRS31")
 FLAME_CATALOG = "gaia_dr3_apsis"  # Gaia FLAME mass and age (astrophysical parameters)
 
 
@@ -76,6 +80,8 @@ def fit_photometry_rows(star: Star) -> list[Photometry]:
         and not (p.magnitude is not None and p.magnitude_err is None)
         and not p.band.startswith(STAR_ONLY_BAND_PREFIXES)
     ]
+    if any(p.band.startswith(SPECTRUM_BAND_PREFIX) for p in rows):
+        rows = [p for p in rows if p.band not in SUPERSEDED_BY_SPECTRUM]
     others = [p.wavelength_um for p in rows if p.catalog not in LOW_RESOLUTION_CATALOGS]
     return [
         p
