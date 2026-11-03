@@ -108,7 +108,7 @@ class JobManager:
         executor: Executor | None = None,
         jobs_factory: sessionmaker[Session] | None = None,
     ) -> None:
-        """`session_factory` gives each job its session; `jobs_factory` (default: the same) holds the table."""
+        """`session_factory` gives each job its session; `jobs_factory` (default: same) holds the table."""
         self._session_factory = session_factory
         self._jobs_factory = jobs_factory or session_factory
         self._executor = executor or ThreadPoolExecutor(
