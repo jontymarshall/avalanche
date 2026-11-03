@@ -230,16 +230,19 @@ def blowout_size_um(luminosity_lsun: float) -> float:
 
 
 def _model_at(basis: DustBasis, flux_jy: np.ndarray):  # noqa: ANN202
-    """The spectrum as a function of wavelength (log-log interpolation; zero outside the basis grid)."""
+    """The spectrum as a function of wavelength: log-log interpolation, continued beyond the longest basis
+    wavelength (3 mm) along the slope of its last two points, since centimetre data (ATCA, VLA) exist; zero
+    shortward of the grid."""
     log_wave, log_flux = np.log(basis.wave_um), np.log(np.maximum(flux_jy, 1e-300))
+    tail_slope = (log_flux[-1] - log_flux[-2]) / (log_wave[-1] - log_wave[-2])
 
     def at(wave_um: np.ndarray) -> np.ndarray:
         wave = np.asarray(wave_um, dtype=float)
-        inside = (wave >= basis.wave_um[0]) & (wave <= basis.wave_um[-1])
+        log_w = np.log(np.clip(wave, basis.wave_um[0], None))
         values = np.exp(
-            np.interp(np.log(np.clip(wave, basis.wave_um[0], basis.wave_um[-1])), log_wave, log_flux)
+            np.interp(log_w, log_wave, log_flux) + tail_slope * np.maximum(log_w - log_wave[-1], 0.0)
         )
-        return np.where(inside, values, 0.0)
+        return np.where(wave >= basis.wave_um[0], values, 0.0)
 
     return at
 

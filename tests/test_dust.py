@@ -219,3 +219,13 @@ def test_the_inner_belt_is_stored_as_its_own_row_and_removed_when_it_goes(sessio
     session.commit()
     kinds = session.scalars(select(SedFit.component).where(SedFit.kind == "resolved_radius")).all()
     assert kinds == ["cold"]
+
+
+def test_the_model_continues_past_3_mm_for_centimetre_data(basis) -> None:  # noqa: ANN001
+    flux = dust.disc_flux_jy(basis, 0.01, -3.5, 1.0)
+    at = dust._model_at(basis, flux)
+    last_slope = np.log(flux[-1] / flux[-2]) / np.log(basis.wave_um[-1] / basis.wave_um[-2])
+    values = at(np.array([0.01, basis.wave_um[0], 3000.0, 6760.0, 30000.0]))
+    assert values[0] == 0.0 and values[1] > 0  # nothing shortward of the grid
+    assert values[3] == pytest.approx(flux[-1] * (6760.0 / basis.wave_um[-1]) ** last_slope, rel=1e-6)
+    assert 0 < values[4] < values[3] < values[2]  # a falling tail, not zero

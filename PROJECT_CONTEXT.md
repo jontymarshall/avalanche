@@ -116,6 +116,13 @@ default servers (unset the mirror overrides first):
   composition file) or porosity are the next things to try; the model curves show ripples at 0.3-3 mm from interpolating
   between grain sizes; scattered light is not modelled; radius uncertainty is not propagated
   through the dust model (it is fixed for each fit); report these findings upstream to artefact.
+- [x] **Check against Lovell et al. (2021) Table 4** (done 2026-11-03; `tests/test_table4.py`, skipped without the PHOENIX cache).
+  q1 Eri (HD 10647) fitted with the paper's photometry: Teff 6226 +83/-89 K (paper 6100 +-100), L 1.55 (1.55), R 1.07 (1.11),
+  photosphere 100 and 47 uJy at 856 micron and 1.25 mm (99 and ~46). The disk differs: our free fit gives a 61 K cold
+  modified blackbody plus a 500 K warm one at its upper bound, against the paper's 41 K and 101 K; Table 4 lacks the Spitzer
+  IRS spectrum that pins the paper's inner component. The paper's table has a bad I-band entry (8.757 mag). With the ALMA
+  Band 7 856 micron flux (13.2 mJy, absent from our database) the millimetre points fit within 1.5 sigma and q becomes -3.66,
+  so the HD 10647 millimetre mismatch came mostly from the data set. Open: add ALMA B7 and IRS to the database for this star.
 - [x] **Band-integrated model fluxes** (done 2026-11-03; `stardb/filters/`, `config/filters.yaml`, `config/filters/`). Filter
   curves come from SVO plus ALMA spectral-window and Spitzer IRS top-hat filters; fits integrate the model over each
   band with the catalog's reference spectrum. Own integration rather than pyphot (pyphot 2.1 does not import on
