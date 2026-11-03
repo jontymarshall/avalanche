@@ -109,7 +109,7 @@ def test_the_fit_recovers_the_mass_of_a_belt_it_made() -> None:
     assert fit.dust_mass_mearth.value == pytest.approx(0.05, rel=0.3)
     assert fit.chi2 / fit.dof < 2.0
     assert fit.size_exponent.value == pytest.approx(-3.5, abs=0.6) and fit.size_exponent.err_hi > 0
-    assert fit.amin_um.value > 0 and fit.amax_um == 1000.0
+    assert fit.amin_um.value > 0 and fit.amax_um == 3000.0
     assert fit.radius_au.value == 50.0 and fit.width_au == pytest.approx(35.0)
     assert 20 < fit.temperature_k.value < 90 and fit.fractional_luminosity.value > 0
     assert len(fit.model_wave_um) == len(fit.model_flux_jy) == len(dust.WAVE_UM)
@@ -149,7 +149,7 @@ def test_the_pipeline_stores_dust_fits_and_leaves_the_free_fit_a_blackbody(sessi
     rows = {r.kind: r for r in session.scalars(select(SedFit).where(SedFit.component == "cold"))}
     assert rows["free"].model is None and rows["free"].size_exponent is None
     row = rows["assumed_radius"]
-    assert row.model == "artefact" and row.amax_um == 1000.0 and row.width_au > 0
+    assert row.model == "artefact" and row.amax_um == 3000.0 and row.width_au > 0
     assert row.size_exponent is not None and row.amin_um is not None
     assert row.dust_mass_mearth > 0 and "artefact" in row.message
     warm = session.scalars(select(SedFit).where(SedFit.kind == "assumed_radius", SedFit.component == "warm"))

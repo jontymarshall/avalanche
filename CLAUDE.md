@@ -178,7 +178,7 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   silicate (`config/optical_constants/astrosil.lnk`, from the artefact repo) and the temperature of each grain size at each
   radius of the belt, heated by the fitted star's own spectrum. A uniform annulus of the observed width (`resolved_width`;
   else 0.7 x radius, the REASONS median) is built once per star (`build_basis`, a second or two); a size distribution is then a
-  weighted sum of per-grain spectra, so lmfit fits the dust mass (all grains up to 1 mm), the size exponent q (dn/da ~ a^q)
+  weighted sum of per-grain spectra, so lmfit fits the dust mass (all grains up to 3 mm, fixed; the mass depends on it: 1 mm gives 20% less, 10 mm 40% more for HD 10647), the size exponent q (dn/da ~ a^q)
   and the smallest grain size, with Gaussian priors (q = -3.5 +- 0.5; amin around the blow-out size 0.8 L^0.75 micron, +-0.5
   dex; read their errors against these). Stored: `size_exponent`, `amin_um`, `amax_um`, `width_au`, `temperature_k` (the
   emission-weighted mean grain temperature), `fractional_luminosity`, `dust_mass_mearth`. **Inner belt**: with 8 or more

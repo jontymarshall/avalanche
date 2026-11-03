@@ -11,7 +11,7 @@ the emission summed over a belt of rings. This module drives it in three steps.
     disc_flux_jy     any size distribution is then a weighted sum of those spectra (so fitting is fast)
     fit_disk_dust    lmfit finds the dust mass, the size exponent q and the smallest grain size
 
-The size distribution is dn/da ~ a^q between `amin` and 1 mm (Dohnanyi's collisional cascade is q = -3.5), the
+The size distribution is dn/da ~ a^q between `amin` and 3 mm (Dohnanyi's collisional cascade is q = -3.5), the
 same q as artefact 0.0.7 and later. Scattered light is left out (it is faint beyond 4 micron, where the disk
 is fitted). The belt is a uniform-density annulus of the given radius and width.
 
@@ -53,8 +53,8 @@ os.environ.setdefault("MIEPYTHON_USE_JIT", "1")
 
 OPTICAL_CONSTANTS = Path(__file__).resolve().parents[3] / "config" / "optical_constants" / "astrosil"
 DENSITY_G_CM3 = 3.3  # grain density of astronomical silicate (artefact's default)
-GRAIN_MIN_UM, GRAIN_MAX_UM = 0.1, 1000.0  # grain sizes in the basis; amax of every fit is the upper edge
-N_GRAINS = 61  # about 15 sizes per decade: the emission is interpolated between them
+GRAIN_MIN_UM, GRAIN_MAX_UM = 0.1, 3000.0  # grain sizes in the basis; amax of every fit is the upper edge
+N_GRAINS = 67  # about 15 sizes per decade: the emission is interpolated between them
 N_RINGS = 15  # annuli across the belt
 WAVE_MIN_UM, WAVE_MAX_UM, N_WAVES = 0.1, 3000.0, 301
 SIZE_INTEGRAL_POINTS = 96  # points of the size integral for a given amin
