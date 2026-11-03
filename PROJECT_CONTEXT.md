@@ -129,7 +129,10 @@ default servers (unset the mirror overrides first):
   SCUBA-2, SPIRE 504, ATCA 6.76 mm at 5 sigma) all lie above the model, which needs a spectral index near 2.4 at mm wavelengths
   against the far-infrared's steep slope. Our Herschel catalogue fluxes (SPIRE 250 0.25 Jy, PACS 160 0.571 Jy) are 14-25% below
   Sibthorpe+2018's (0.312, 0.651), as expected of point-source fluxes for a resolved disk (SPIRE 250 pulls -5 sigma), and both sets
-  are in the database: decide which to use for resolved disks.
+  were in the database. Decided and done 2026-11-03: a paper's flux replaces the catalog's in the same filter (CLAUDE.md,
+  "Photometry used"). HD 10647 dust model chi2/dof 154/29 -> 84/26 (free blackbody 51/26); SPIRE 250 and 504 pulls
+  -4.9 and +4.8 -> -1.4 and +1.7. Left: ATCA 6.76 mm (5 sigma above a model that has almost nothing there) and SCUBA-2 850 (+2.6).
+  SPIRE values come from Lovell+2021 Table 4, which attributes them to Sibthorpe+2018 (their Table A1 has no SPIRE).
 - [x] **Band-integrated model fluxes** (done 2026-11-03; `stardb/filters/`, `config/filters.yaml`, `config/filters/`). Filter
   curves come from SVO plus ALMA spectral-window and Spitzer IRS top-hat filters; fits integrate the model over each
   band with the catalog's reference spectrum. Own integration rather than pyphot (pyphot 2.1 does not import on

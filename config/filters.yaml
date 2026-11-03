@@ -60,6 +60,8 @@ bands:
   SPIRE.250: {filter: Herschel/SPIRE.PSW, index: 1}
   SPIRE.350: {filter: Herschel/SPIRE.PMW, index: 1}
   SPIRE.500: {filter: Herschel/SPIRE.PLW, index: 1}
+  SPIRE.249um: {filter: Herschel/SPIRE.PSW, index: 1}
+  SPIRE.350um: {filter: Herschel/SPIRE.PMW, index: 1}
   SPIRE.504um: {filter: Herschel/SPIRE.PLW, index: 1}
   SCUBA-2.450um: {filter: JCMT/SCUBA2.450GHz}
   ALMA.B7.856um: {filter: ALMA/ALMA.B7}  # Band 7 at the standard continuum windows (Lovell et al. 2021)

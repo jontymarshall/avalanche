@@ -1,4 +1,6 @@
 object,parameter,value,err_lo,err_hi,is_upper_limit,is_lower_limit,unit,regime,instrument,wavelength_um,component,page,table,note,limit_sigma
 HD 10647,flux,13.2,1.3,1.3,,,mJy,mm,ALMA.B7,856,,5,4,"ALMA Band 7 (standard windows); the paper prefers it to the JCMT 850 um flux",
 HD 10647,flux,0.093,0.017,0.017,,,mJy,mm,ATCA,6760,,5,4,"ATCA 6.76 mm from Ricci et al. 2015",
-HD 10647,flux,67.4,3.5,3.5,,,mJy,far_ir,SPIRE,504,,5,4,"Herschel SPIRE 500 um from Sibthorpe et al. 2018 as tabulated here",
+HD 10647,flux,312,26,26,,,mJy,far_ir,SPIRE,249,,5,4,"Herschel SPIRE 250 um; attributed in Table 4 to Sibthorpe et al. 2018 (aperture flux of the resolved disc)",
+HD 10647,flux,142.1,3.8,3.8,,,mJy,far_ir,SPIRE,350,,5,4,"Herschel SPIRE 350 um; as above",
+HD 10647,flux,67.4,3.5,3.5,,,mJy,far_ir,SPIRE,504,,5,4,"Herschel SPIRE 500 um; as above",

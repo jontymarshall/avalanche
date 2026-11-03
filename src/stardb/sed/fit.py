@@ -15,7 +15,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from stardb.filters.bands import BandResponse, missing_bands, response_for
+from stardb.filters.bands import BandResponse, load_mapping, missing_bands, response_for
 from stardb.models import Disk, Measurement, Photometry, SedFit, Star
 from stardb.models import StellarFit as StellarFitRow
 from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, load_tables, local_index
@@ -69,6 +69,28 @@ class SedReport:
 STAR_ONLY_BAND_PREFIXES = ("ALMA.star",)
 
 
+def drop_where_a_paper_measured_the_band(rows: list[Photometry]) -> list[Photometry]:
+    """Leave out catalog fluxes in a filter where a paper gives its own detection.
+
+    A catalog's point-source flux (Herschel PACS and SPIRE, Spitzer MIPS) is too low for a resolved disk, and
+    a paper that measures the whole disk (aperture photometry) is the better value. Two bands are the same
+    filter when `config/filters.yaml` maps them to the same one (PACS.70 and PACS.70um, SPIRE.250 and
+    SPIRE.249um, ...). A paper's upper limit never replaces a catalog detection."""
+    rules = load_tables().sources
+    mapping = load_mapping()
+
+    def filter_of(row: Photometry) -> str | None:
+        spec = mapping.spec_for(row.band)
+        return None if spec is None else spec.filter
+
+    measured = {
+        filter_of(p)
+        for p in rows
+        if rules.is_paper(p.catalog) and not p.is_upper_limit and filter_of(p) is not None
+    }
+    return [p for p in rows if rules.is_paper(p.catalog) or filter_of(p) not in measured]
+
+
 def fit_photometry_rows(star: Star) -> list[Photometry]:
     """The photometry rows the fit uses: positive fluxes, minus saturated magnitudes (no error), star-only
     fluxes, and low-resolution (IRAS) points where another catalog covers the band."""
@@ -80,6 +102,7 @@ def fit_photometry_rows(star: Star) -> list[Photometry]:
         and not (p.magnitude is not None and p.magnitude_err is None)
         and not p.band.startswith(STAR_ONLY_BAND_PREFIXES)
     ]
+    rows = drop_where_a_paper_measured_the_band(rows)
     if any(p.band.startswith(SPECTRUM_BAND_PREFIX) for p in rows):
         rows = [p for p in rows if p.band not in SUPERSEDED_BY_SPECTRUM]
     others = [p.wavelength_um for p in rows if p.catalog not in LOW_RESOLUTION_CATALOGS]
