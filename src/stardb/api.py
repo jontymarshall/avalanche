@@ -33,7 +33,7 @@ from stardb.auth import tokens_from_environment, who_is
 from stardb.db import find_star_by_name, init_db, make_engine, make_session_factory, wide_table
 from stardb.ingest.simbad import resolve_name
 from stardb.ingest.vizier import QueryFunction
-from stardb.jobs import JobManager, ProgressFn, Work
+from stardb.jobs import JobManager, ProgressFn, Work, jobs_session_factory
 from stardb.models import Star, normalize_name
 from stardb.sed.curves import sed_curves
 from stardb.sed.fit import fit_star_sed
@@ -294,7 +294,7 @@ def create_app(
                 stored_star(session, name)
         logger.info("%s started %s of %r", writer, request.action, name)
         work = work_for(request.action, name, request.max_age_days)
-        return manager.submit(request.action, name, work).as_dict()
+        return manager.submit(request.action, name, work, writer).as_dict()
 
     @app.post("/jobs/batch", status_code=202)
     def start_batch(request: BatchRequest, writer: Writer) -> dict[str, object]:
@@ -321,7 +321,9 @@ def create_app(
                 skipped.append(name)
                 continue
             queued.append(
-                manager.submit(request.action, name, work_for(request.action, name, max_age)).as_dict()
+                manager.submit(
+                    request.action, name, work_for(request.action, name, max_age), writer
+                ).as_dict()
             )
         return {"jobs": queued, "skipped": skipped}
 
@@ -329,7 +331,7 @@ def create_app(
     def job(job_id: str) -> dict[str, str | None]:
         found = manager.get(job_id)
         if found is None:
-            raise HTTPException(404, f"no job {job_id!r} (jobs are kept only while the server runs)")
+            raise HTTPException(404, f"no job {job_id!r}")
         return found.as_dict()
 
     @app.get("/jobs")
@@ -360,4 +362,9 @@ def create_default_app() -> FastAPI:
     path = os.environ.get("STARDB_DB")
     engine = make_engine(f"sqlite:///{path}" if path else None)
     init_db(engine)
-    return create_app(make_session_factory(engine), tokens=tokens_from_environment() or None)
+    factory = make_session_factory(engine)
+    manager = JobManager(factory, jobs_factory=jobs_session_factory(engine, factory))
+    interrupted = manager.recover_interrupted()  # this process owns the jobs: none can still be running
+    if interrupted:
+        logger.warning("marked %d job(s) left over from the last run as failed", interrupted)
+    return create_app(factory, jobs=manager, tokens=tokens_from_environment() or None)

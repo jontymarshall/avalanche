@@ -11,7 +11,7 @@ STARDB_ALLOW_OPEN=1
 (the Docker setup, whose published ports are local).
 
 `python -m stardb.serve check` asks both servers whether they answer and exits with 0 if they do (the Docker
-health check). The API keeps its job list in memory, so run exactly one copy of it.
+health check). The API process owns the jobs (stored in the database), so run exactly one copy of it.
 """
 
 import os

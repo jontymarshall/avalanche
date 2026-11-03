@@ -1,11 +1,21 @@
 """Background jobs: fetching a star takes minutes, so the API runs it on a worker thread and reports progress.
 
-    JobManager.submit("fetch", "HD 10647", work)    returns a Job at once; `work(session, progress)` runs on
-                                                    a worker, and `progress("text")` tells what it is doing
-    JobManager.get(job_id)                          the job's current state (queued, running, done, failed)
+    JobManager.submit("fetch", "HD 10647", work, "ana")  returns a Job at once; `work(session, progress)`
+                                                         runs on a worker; `progress("text")` reports
+    JobManager.get(job_id)                               the job's state (queued, running, done or failed)
 
 Each job gets its own database session, so jobs never share a session with a request or with each other.
 A second request for the same action on the same star while one is queued or running returns that job.
+
+Jobs are stored in the `jobs` table (who started them, when, how they ended) and kept: the table is the audit
+trail, and a restart loses no history. What a running job is doing now is kept in memory only, because the
+job's own session may hold the database's write lock while it runs. A job that was queued or running when
+the server stopped is marked failed by `recover_interrupted`, which the one process that owns the jobs calls
+at start-up.
+
+On SQLite a running job can hold the database's one write lock for minutes (a fetch writes as it goes), and
+queueing another job must not wait for it. So there the job table lives in its own file next to the database
+(`jobs_session_factory`); on PostgreSQL it shares the main database.
 """
 
 import logging
@@ -14,17 +24,20 @@ import threading
 import uuid
 from collections.abc import Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from stardb.models import normalize_name
+from stardb.db import make_engine, make_session_factory
+from stardb.models import JobRecord, normalize_name
 
 logger = logging.getLogger(__name__)
 
 ACTIVE = ("queued", "running")
-MAX_KEPT_JOBS = 200
+INTERRUPTED = "interrupted by a restart of the server"
 
 
 @dataclass
@@ -36,11 +49,40 @@ class Job:
     message: str = ""  # the error for a failed job, or a short result line
     progress: str = ""  # what a running job is doing now, e.g. "7 of 22 catalogs (allwise)"
     star: str | None = None  # the star's main_id once known
-    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    submitted_by: str = "anonymous"  # the API token's name
+    created_at: str = ""
+    started_at: str | None = None
     finished_at: str | None = None
 
     def as_dict(self) -> dict[str, str | None]:
         return asdict(self)
+
+
+def jobs_session_factory(engine: Engine, main: sessionmaker[Session]) -> sessionmaker[Session]:
+    """Sessions for the job table: `main` itself, except on a SQLite file, where the table gets its own file
+    (`<database>.jobs.sqlite`) so that a job holding the main file's write lock never blocks the job list."""
+    path = engine.url.database
+    if engine.dialect.name != "sqlite" or path in (None, "", ":memory:"):
+        return main
+    jobs_engine = make_engine(f"sqlite:///{Path(path).with_suffix('.jobs.sqlite')}")
+    JobRecord.__table__.create(jobs_engine, checkfirst=True)
+    return make_session_factory(jobs_engine)
+
+
+def _iso(moment: datetime | None) -> str | None:
+    """A stored time as ISO text (SQLite hands back times without their time zone: they are UTC)."""
+    if moment is None:
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).isoformat()
+
+
+def _job(record: JobRecord) -> Job:
+    return Job(
+        id=record.id, action=record.action, name=record.name, status=record.status, message=record.message,
+        star=record.star, submitted_by=record.submitted_by,
+        created_at=_iso(record.created_at) or "", started_at=_iso(record.started_at),
+        finished_at=_iso(record.finished_at),
+    )  # fmt: skip
 
 
 # What a job does: gets its own session and a function that reports progress; returns a short result line
@@ -58,61 +100,95 @@ def job_workers() -> int:
 
 
 class JobManager:
-    """Runs jobs on an executor and remembers the most recent ones."""
+    """Runs jobs on an executor and keeps every job in the database."""
 
-    def __init__(self, session_factory: sessionmaker[Session], executor: Executor | None = None) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session],
+        executor: Executor | None = None,
+        jobs_factory: sessionmaker[Session] | None = None,
+    ) -> None:
+        """`session_factory` gives each job its session; `jobs_factory` (default: the same) holds the table."""
         self._session_factory = session_factory
+        self._jobs_factory = jobs_factory or session_factory
         self._executor = executor or ThreadPoolExecutor(
             max_workers=job_workers(), thread_name_prefix="stardb-job"
         )
-        self._jobs: dict[str, Job] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # makes "is it already running?" and "queue it" one step
+        self._progress: dict[str, str] = {}  # job id -> what it is doing now (running jobs only)
 
-    def submit(self, action: str, name: str, work: Work) -> Job:
+    def recover_interrupted(self) -> int:
+        """Mark every job still queued or running as failed (its server is gone). Returns how many.
+
+        Call once at start-up, and only from the process that runs the jobs: another process's running jobs
+        would be wrongly failed."""
+        with self._jobs_factory() as session:
+            stale = session.scalars(select(JobRecord).where(JobRecord.status.in_(ACTIVE))).all()
+            for record in stale:
+                record.status, record.message = "failed", INTERRUPTED
+                record.finished_at = datetime.now(UTC)
+            session.commit()
+        return len(stale)
+
+    def submit(self, action: str, name: str, work: Work, submitted_by: str = "anonymous") -> Job:
         """Queue `work` and return its Job, or the running job for the same action and star."""
-        key = (action, normalize_name(name))
-        with self._lock:
-            for job in self._jobs.values():
-                if job.status in ACTIVE and (job.action, normalize_name(job.name)) == key:
-                    return job
-            job = Job(id=uuid.uuid4().hex[:12], action=action, name=name)
-            self._jobs[job.id] = job
-            self._forget_old_jobs()
-        self._executor.submit(self._run, job, work)
-        return job
+        wanted = normalize_name(name)
+        with self._lock, self._jobs_factory() as session:
+            active = session.scalars(
+                select(JobRecord).where(JobRecord.status.in_(ACTIVE), JobRecord.action == action)
+            ).all()
+            for record in active:
+                if normalize_name(record.name) == wanted:
+                    return self._with_progress(_job(record))
+            record = JobRecord(
+                id=uuid.uuid4().hex[:12], action=action, name=name, status="queued", submitted_by=submitted_by
+            )
+            session.add(record)
+            session.commit()
+            job_id = record.id
+        self._executor.submit(self._run, job_id, work)
+        return self.get(job_id)  # an inline executor has finished it already
 
     def get(self, job_id: str) -> Job | None:
-        with self._lock:
-            return self._jobs.get(job_id)
+        with self._jobs_factory() as session:
+            record = session.get(JobRecord, job_id)
+            return self._with_progress(_job(record)) if record else None
 
     def recent(self, limit: int = 50) -> list[Job]:
         """Newest first."""
-        with self._lock:
-            return sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)[:limit]
+        with self._jobs_factory() as session:
+            records = session.scalars(
+                select(JobRecord).order_by(JobRecord.created_at.desc(), JobRecord.id).limit(limit)
+            ).all()
+            return [self._with_progress(_job(r)) for r in records]
 
-    def _set_progress(self, job: Job, text: str) -> None:
-        with self._lock:
-            job.progress = text
+    def _with_progress(self, job: Job) -> Job:
+        job.progress = self._progress.get(job.id, "") if job.status == "running" else ""
+        return job
 
-    def _forget_old_jobs(self) -> None:
-        finished = [j for j in self._jobs.values() if j.status not in ACTIVE]
-        for job in sorted(finished, key=lambda j: j.created_at)[: max(len(self._jobs) - MAX_KEPT_JOBS, 0)]:
-            del self._jobs[job.id]
+    def _update(self, job_id: str, **fields: object) -> None:
+        try:
+            with self._jobs_factory() as session:
+                record = session.get(JobRecord, job_id)
+                if record is not None:
+                    for key, value in fields.items():
+                        setattr(record, key, value)
+                    session.commit()
+        except Exception:  # noqa: BLE001 - a failed progress note must not stop the job
+            logger.exception("could not update job %s", job_id)
 
-    def _run(self, job: Job, work: Work) -> None:
-        with self._lock:
-            job.status = "running"
+    def _run(self, job_id: str, work: Work) -> None:
+        self._update(job_id, status="running", started_at=datetime.now(UTC))
         try:
             with self._session_factory() as session:
-                message, star = work(session, lambda text: self._set_progress(job, text))
+                message, star = work(session, lambda text: self._progress.__setitem__(job_id, text))
             outcome = ("done", message, star)
         except Exception as error:  # noqa: BLE001 - a failed job is reported, never raised into the worker
-            logger.exception("job %s (%s %s) failed", job.id, job.action, job.name)
+            logger.exception("job %s failed", job_id)
             outcome = ("failed", f"{type(error).__name__}: {error}"[:500], None)
-        with self._lock:
-            job.status, job.message, job.star = outcome
-            job.progress = ""
-            job.finished_at = datetime.now(UTC).isoformat()
+        status, message, star = outcome
+        self._update(job_id, status=status, message=message, star=star, finished_at=datetime.now(UTC))
+        self._progress.pop(job_id, None)
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)

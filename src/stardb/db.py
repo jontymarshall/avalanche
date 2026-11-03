@@ -196,6 +196,9 @@ def make_engine(url: str | None = None) -> Engine:
         @event.listens_for(engine, "connect")
         def _enable_foreign_keys(dbapi_connection, _record) -> None:  # noqa: ANN001
             dbapi_connection.execute("PRAGMA foreign_keys=ON")
+            dbapi_connection.execute("PRAGMA busy_timeout=30000")  # wait for another writer, not fail at once
+            if engine.url.database not in (None, "", ":memory:"):
+                dbapi_connection.execute("PRAGMA journal_mode=WAL")  # readers do not wait for a writer
 
     return engine
 

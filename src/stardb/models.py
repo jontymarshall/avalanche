@@ -25,6 +25,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -434,3 +435,23 @@ class DiskObservation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
     disk: Mapped[Disk] = relationship(back_populates="observations")
+
+
+class JobRecord(Base):
+    """One background job (fetch, refresh or fit) and who started it: the job list and the audit trail.
+
+    Kept after the job ends, so a restart loses nothing and the history shows who changed what.
+    """
+
+    __tablename__ = "jobs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    action: Mapped[str] = mapped_column(String(16))  # fetch, refresh or fit
+    name: Mapped[str] = mapped_column(String(200))  # the star name as requested
+    status: Mapped[str] = mapped_column(String(16), index=True)  # queued, running, done or failed
+    message: Mapped[str] = mapped_column(Text, default="")
+    star: Mapped[str | None] = mapped_column(String(200))  # the star's main_id once known
+    submitted_by: Mapped[str] = mapped_column(String(100), default="anonymous")  # the token's name
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

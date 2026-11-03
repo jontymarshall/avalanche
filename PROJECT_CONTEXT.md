@@ -159,4 +159,6 @@ and an audit table, (4) PostgreSQL with Alembic and backups, (5) a separate work
 - [x] 1 and 2 done: `config/phoenix_grid.npz` (checked by SHA-256), no GET starts a job, `stardb/auth.py` tokens, read-only
   dashboard without a token, `stardb.serve` refuses an open listener beyond localhost. A login proxy (TLS) is still to be set up
   for a public deployment; the dashboard cannot tell visitors apart.
-- [ ] 3 to 5 open.
+- [x] 3 done (2026-11-04): `jobs` table with submitter and times, kept as the audit trail, interrupted jobs failed at start-up.
+  Still one process owns the jobs (a second would fail the first's running jobs at start-up); a separate worker is step 5.
+- [ ] 4 and 5 open.

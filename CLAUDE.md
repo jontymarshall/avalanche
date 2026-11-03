@@ -31,6 +31,12 @@ prints a token (shown once) and its entry (`stardb/auth.py`); names are logged w
 (and with tokens set on the API) it is read-only: no job buttons, no Batch card. It cannot tell its visitors apart, so who may use a
 dashboard that has a token is decided by a login proxy in front of it (run a second, token-less dashboard for the public).
 Names are limited to 100 printable characters.
+**Jobs** are rows of the `jobs` table (`models.JobRecord`: action, star name, status, message, who started it, created / started / finished times),
+kept after they end, so a restart loses no history and the table is the audit trail. `JobManager.recover_interrupted()` (called by
+`create_default_app`, i.e. only by the process that owns the jobs) marks jobs still queued or running as failed. A running job's progress
+text is memory only. On SQLite the table is in its own file, `<database>.jobs.sqlite` (`jobs_session_factory`), because a job holds the main
+file's write lock while it fetches and queueing another must not wait; on PostgreSQL it shares the database. SQLite connections wait up to
+30 s for a lock and use WAL.
 Dashboard: `uv run python -m stardb.serve` starts the API (:8000) and the dashboard (:8050) together; the pages only
 work while both processes run (a page left open after they stop does nothing, and shows an API warning if only the API
 is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
@@ -69,7 +75,7 @@ grid (2.4 MB) is committed as `config/phoenix_grid.npz` and copied into the imag
 clear error). Rebuild it from the 3.5 GB files only to change the grid, then update the checksum.
 Compose passes `STARDB_SIMBAD_SERVER`, `STARDB_VIZIER_SERVER`, `STARDB_VIZIER_SCHEME`, `ADS_API_TOKEN` and the
 `STARDB_FETCH_WORKERS` / `STARDB_JOB_WORKERS` / `STARDB_CACHE_DAYS` settings from the shell or a `.env` file. There is no
-login unless tokens are set (see Login), so the ports are published on 127.0.0.1 only. Run exactly one container: jobs are kept in its memory.
+login unless tokens are set (see Login), so the ports are published on 127.0.0.1 only. Run exactly one container: it owns the jobs and marks any left over from the last run as failed at start-up.
 `stardb.serve` listens on `STARDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress. The Docker files were
 written without Docker on the development machine and have not been built there (the tests check them only statically).
 
