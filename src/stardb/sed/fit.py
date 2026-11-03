@@ -309,8 +309,41 @@ def _store_warm_fit(session: Session, star: Star, fit: DiskFit) -> None:
         _set_quantity(row, name, Quantity(None), suffix)  # type: ignore[arg-type]
 
 
+def _store_inner_fit(session: Session, star: Star, fit: DiskFit) -> None:
+    """The inner belt of a dust-model fit as a `sed_fits` row (component "inner"); removed when there is none.
+
+    It shares the main belt's size exponent and smallest grain size, which are stored on it too, so the row
+    alone is enough to rebuild its curve."""
+    row = session.scalars(
+        select(SedFit).where(SedFit.star_id == star.id, SedFit.kind == fit.kind, SedFit.component == "inner")
+    ).first()
+    if fit.inner is None:
+        if row is not None:
+            session.delete(row)
+        return
+    if row is None:
+        row = SedFit(star_id=star.id, kind=fit.kind, component="inner")
+        session.add(row)
+    row.status = "ok"
+    row.message = f"inner belt; BIC improved by {fit.inner.bic_improvement:.0f}"
+    row.n_points, row.chi2, row.dof, row.shape_free = fit.n_points, fit.chi2, fit.dof, False
+    for name, suffix, quantity in [
+        ("temperature", "_k", fit.inner.temperature_k),
+        ("radius", "_au", fit.inner.radius_au),
+        ("fractional_luminosity", "", fit.inner.fractional_luminosity),
+        ("dust_mass", "_mearth", fit.inner.dust_mass_mearth),
+        ("size_exponent", "", fit.size_exponent),
+        ("lambda0", "_um", Quantity(None)),  # type: ignore[arg-type]
+        ("beta", "", Quantity(None)),  # type: ignore[arg-type]
+    ]:
+        _set_quantity(row, name, quantity or Quantity(None), suffix)  # type: ignore[arg-type]
+    _set_quantity(row, "amin", fit.amin_um or Quantity(None), "_um")  # type: ignore[arg-type]
+    row.model, row.amax_um, row.width_au = fit.model, fit.amax_um, fit.inner.width_au
+
+
 def _store_disk_fit(session: Session, star: Star, fit: DiskFit) -> None:
     _store_warm_fit(session, star, fit)
+    _store_inner_fit(session, star, fit)
     row = session.scalars(
         select(SedFit).where(SedFit.star_id == star.id, SedFit.kind == fit.kind, SedFit.component == "cold")
     ).first()

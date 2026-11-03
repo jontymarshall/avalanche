@@ -41,6 +41,7 @@ from stardb.sed.disk import (
     R0_ERR_AU,
     DiskFit,
     DiskInputs,
+    InnerBelt,
     _excess,
     assumed_radius_au,
     has_excess,
@@ -66,7 +67,15 @@ AMIN_PRIOR_DEX = 0.5
 M_EARTH_KG = 5.9722e24
 UM_M = 1e-6
 FITS_FIXED_MIN_POINTS = 3
+INNER_MIN_POINTS = 8  # detections beyond 4 micron needed to try an inner belt (it adds two parameters)
+INNER_BIC_IMPROVEMENT = 10.0  # decrease of the BIC needed to keep it
+INNER_PEAK_MAX_UM = 40.0  # the inner belt's start mass comes from the largest residual shortward of this
+INNER_RINGS = 5  # annuli across an inner belt (fewer than the main belt: it is narrow and only interpolated)
+N_INNER_RADII = 7  # radii (log-spaced) at which artefact is run; the inner belt's flux is interpolated
 WAVE_UM = np.geomspace(WAVE_MIN_UM, WAVE_MAX_UM, N_WAVES)
+
+
+_QABS: dict[tuple, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}  # Mie efficiencies, once per grain grid
 
 
 class DustModelError(RuntimeError):
@@ -145,7 +154,11 @@ def build_basis(
     model.read_optical_constants()
     model.make_disc()
     model.calculate_surface_density()
-    model.calculate_qabs()
+    key = (n_grains, len(wave_um), float(wave_um[0]), float(wave_um[-1]))
+    if key not in _QABS:  # the efficiencies depend on the grains and the wavelengths, not on the star or belt
+        model.calculate_qabs()
+        _QABS[key] = (model.qext, model.qsca, model.qabs)
+    model.qext, model.qsca, model.qabs = _QABS[key]
     try:
         model.calculate_dust_emission(mode="full")
     except ValueError as error:
@@ -231,6 +244,67 @@ def _model_at(basis: DustBasis, flux_jy: np.ndarray):  # noqa: ANN202
     return at
 
 
+def inner_radius_range(luminosity_lsun: float, outer_radius_au: float) -> tuple[float, float] | None:
+    """(log10 of the smallest, of the largest) radius in au tried for an inner belt; None if no room.
+
+    The smallest is half sqrt(L) au (0.2 au at least), where grains of a few micron stay below sublimation;
+    the largest is 0.6 of the main belt's radius."""
+    low = max(0.5 * luminosity_lsun**0.5, 0.2)
+    high = 0.6 * outer_radius_au
+    if high < 2 * low:
+        return None
+    return float(np.log10(low)), float(np.log10(high))
+
+
+@dataclass
+class InnerBelts:
+    """artefact's grain spectra for belts at a grid of radii, interpolated to any radius between them."""
+
+    radii: np.ndarray
+    bases: list[DustBasis]
+
+    @classmethod
+    def build(
+        cls,
+        star_flux_jy: np.ndarray,
+        inputs: DiskInputs,
+        log_range: tuple[float, float],
+        *,
+        n_grains: int,
+        n_rings: int,
+    ) -> "InnerBelts":
+        radii = 10 ** np.linspace(log_range[0], log_range[1], N_INNER_RADII)
+        bases = [
+            build_basis(
+                star_flux_jy, teff_k=inputs.star_teff_k, radius_rsun=inputs.star_radius_rsun,  # type: ignore[arg-type]
+                luminosity_lsun=inputs.luminosity_lsun, distance_pc=inputs.distance_pc,
+                belt_radius_au=float(r), belt_width_au=None, n_grains=n_grains, n_rings=n_rings,
+            )
+            for r in radii
+        ]  # fmt: skip
+        return cls(radii, bases)
+
+    def _between(self, log_r: float) -> tuple[int, float]:
+        position = float(np.interp(log_r, np.log10(self.radii), np.arange(len(self.radii))))
+        low = min(int(position), len(self.radii) - 2)
+        return low, position - low
+
+    def flux(self, mass_mearth: float, log_r: float, q: float, amin_um: float) -> np.ndarray:
+        """The belt's flux density (Jy) at radius 10**log_r: the two nearest radii, log-interpolated."""
+        low, weight = self._between(log_r)
+        near = disc_flux_jy(self.bases[low], mass_mearth, q, amin_um)
+        far = disc_flux_jy(self.bases[low + 1], mass_mearth, q, amin_um)
+        return np.exp(
+            (1 - weight) * np.log(np.maximum(near, 1e-300)) + weight * np.log(np.maximum(far, 1e-300))
+        )
+
+    def temperature(self, q: float, amin_um: float, log_r: float) -> float:
+        low, weight = self._between(log_r)
+        return (1 - weight) * mean_temperature(self.bases[low], q, amin_um) + weight * mean_temperature(
+            self.bases[low + 1], q, amin_um
+        )
+
+
 def fit_disk_dust(
     inputs: DiskInputs,
     kind: str,
@@ -285,10 +359,20 @@ def fit_disk_dust(
     excess = far.flux_jy - star
     limit_room = np.maximum(far.flux_jy - star, 0.0)
     log_amin_prior = (float(np.log10(blowout_size_um(luminosity))), AMIN_PRIOR_DEX)
+    belts: list[InnerBelts] = []  # filled only when a second belt is tried
+
+    def outer_flux(p: Parameters) -> np.ndarray:
+        return disc_flux_jy(basis, 10 ** p["log_mass"].value, p["q"].value, 10 ** p["log_amin"].value)
+
+    def inner_flux(p: Parameters) -> np.ndarray:
+        mass, log_r = 10 ** p["log_mass_in"].value, p["log_r_in"].value
+        return belts[0].flux(mass, log_r, p["q"].value, 10 ** p["log_amin"].value)
+
+    def total_flux(p: Parameters) -> np.ndarray:
+        return outer_flux(p) + inner_flux(p) if "log_mass_in" in p else outer_flux(p)
 
     def band_model(p: Parameters) -> np.ndarray:
-        flux = disc_flux_jy(basis, 10 ** p["log_mass"].value, p["q"].value, 10 ** p["log_amin"].value)
-        return far.evaluate(_model_at(basis, flux))
+        return far.evaluate(_model_at(basis, total_flux(p)))
 
     def residual(p: Parameters) -> np.ndarray:
         model = band_model(p)
@@ -300,6 +384,9 @@ def fit_disk_dust(
             (p["log_amin"].value - log_amin_prior[0]) / log_amin_prior[1],
         ]
         return np.append(data, priors)
+
+    def chi2_of(result: object) -> float:
+        return float(np.sum(result.residual**2))  # type: ignore[attr-defined]
 
     best = None
     for q_start in (-3.5, -4.0, -3.0):
@@ -315,8 +402,44 @@ def fit_disk_dust(
             if unit > 0 and excess[peak] > 0:
                 params["log_mass"].set(value=float(np.clip(-3.0 + np.log10(excess[peak] / unit), -12.0, 3.0)))
             result = minimize(residual, params)
-            if best is None or np.sum(result.residual**2) < np.sum(best.residual**2):
+            if best is None or chi2_of(result) < chi2_of(best):
                 best = result
+
+    # a second, inner belt (free radius and mass, the same grains) is kept only if the BIC improves by 10
+    inner_gain = 0.0
+    r_in_range = inner_radius_range(luminosity, radius.value)
+    if int(np.sum(~far.is_limit)) >= INNER_MIN_POINTS and r_in_range is not None:
+        try:
+            belts.append(
+                InnerBelts.build(
+                    star_unreddened, inputs, r_in_range, n_grains=n_grains, n_rings=min(n_rings, INNER_RINGS)
+                )
+            )
+        except DustModelError as error:
+            logger.warning("no inner belt tried: %s", error)
+        if belts:
+            joint = None
+            for start in belts[0].radii[1:-1:2]:
+                params = best.params.copy()  # type: ignore[union-attr]
+                params.add("log_mass_in", value=-6.0, min=-12.0, max=1.0)
+                params.add("log_r_in", value=float(np.log10(start)), min=r_in_range[0], max=r_in_range[1])
+                outer_only = far.evaluate(_model_at(basis, outer_flux(params)))
+                left = excess - outer_only
+                near = (far.wave_um < INNER_PEAK_MAX_UM) & ~far.is_limit & (left > 0)
+                if np.any(near):
+                    index = int(np.argmax(np.where(near, left / sigma, -np.inf)))
+                    unit = float(band_model(params)[index] - outer_only[index])
+                    if unit > 0:
+                        guess = -6.0 + np.log10(left[index] / unit)
+                        params["log_mass_in"].set(value=float(np.clip(guess, -12.0, 1.0)))
+                result = minimize(residual, params)
+                if joint is None or chi2_of(result) < chi2_of(joint):
+                    joint = result
+            gain = chi2_of(best) - chi2_of(joint) - 2.0 * np.log(len(far.wave_um))
+            if joint is not None and gain >= INNER_BIC_IMPROVEMENT:
+                best, inner_gain = joint, float(gain)
+    has_inner = inner_gain > 0.0
+
     fitted = best.params  # type: ignore[union-attr]
     log_mass, q, log_amin = fitted["log_mass"].value, fitted["q"].value, fitted["log_amin"].value
     amin = 10**log_amin
@@ -324,23 +447,22 @@ def fit_disk_dust(
     rng = np.random.default_rng(2)
     names = list(best.var_names)  # type: ignore[union-attr]
     sample = sample_covariance([fitted[n].value for n in names], best.covar, rng)  # type: ignore[union-attr]
-    draws = {n: np.full(SAMPLES, fitted[n].value) for n in ("log_mass", "q", "log_amin")}
+    draws = {n: np.full(SAMPLES, fitted[n].value) for n in fitted}
     if sample is not None:
         for column, name in enumerate(names):
             draws[name] = np.clip(sample[:, column], fitted[name].min, fitted[name].max)
     distance_draws = np.full(SAMPLES, distance)
     if inputs.distance_err_pc:
         distance_draws = np.abs(rng.normal(distance, inputs.distance_err_pc, SAMPLES))
-    mass_draws = 10 ** draws["log_mass"] * (distance_draws / distance) ** 2
-    flux = disc_flux_jy(basis, 10**log_mass, q, amin)
+    distance_factor = (distance_draws / distance) ** 2
+    mass_draws = 10 ** draws["log_mass"] * distance_factor
+    flux = outer_flux(fitted)
     thinned = range(0, SAMPLES, 10)
-    f_draws = np.array(
-        [
-            fractional_luminosity(basis, disc_flux_jy(basis, 10 ** draws["log_mass"][i], draws["q"][i],
-                                                        10 ** draws["log_amin"][i]), luminosity)
-            for i in thinned
-        ]
-    )  # fmt: skip
+
+    def draw_flux(i: int) -> np.ndarray:
+        return disc_flux_jy(basis, 10 ** draws["log_mass"][i], draws["q"][i], 10 ** draws["log_amin"][i])
+
+    f_draws = np.array([fractional_luminosity(basis, draw_flux(i), luminosity) for i in thinned])
     t_draws = np.array([mean_temperature(basis, draws["q"][i], 10 ** draws["log_amin"][i]) for i in thinned])
     if kind == "assumed_radius":
         radius_draws = assumed_radius_au(
@@ -350,19 +472,55 @@ def fit_disk_dust(
         radius_quantity = percentile_errors(radius.value, np.atleast_1d(radius_draws))
     else:
         radius_quantity = radius
+
+    inner = None
+    inner_model = np.zeros_like(flux)
+    if has_inner:
+        belt = belts[0]
+        log_r = fitted["log_r_in"].value
+        inner_model = inner_flux(fitted)
+
+        def draw_inner(i: int) -> np.ndarray:
+            return belt.flux(
+                10 ** draws["log_mass_in"][i], draws["log_r_in"][i], draws["q"][i], 10 ** draws["log_amin"][i]
+            )
+
+        inner = InnerBelt(
+            temperature_k=percentile_errors(
+                belt.temperature(q, amin, log_r),
+                np.array(
+                    [
+                        belt.temperature(draws["q"][i], 10 ** draws["log_amin"][i], draws["log_r_in"][i])
+                        for i in thinned
+                    ]
+                ),
+            ),
+            radius_au=percentile_errors(10**log_r, 10 ** draws["log_r_in"]),
+            width_au=DEFAULT_WIDTH_OVER_RADIUS * 10**log_r,
+            fractional_luminosity=percentile_errors(
+                fractional_luminosity(basis, inner_model, luminosity),
+                np.array([fractional_luminosity(basis, draw_inner(i), luminosity) for i in thinned]),
+            ),
+            dust_mass_mearth=percentile_errors(
+                10 ** fitted["log_mass_in"].value, 10 ** draws["log_mass_in"] * distance_factor
+            ),
+            bic_improvement=inner_gain,
+        )
+
     n_free = len(names)
-    model_at = _model_at(basis, flux)
+    model_at = _model_at(basis, total_flux(fitted))
     chi2 = float(np.sum(((excess - far.evaluate(model_at)) / sigma)[~far.is_limit] ** 2))
     belt_width = basis.belt_width_au
     origin = "assumed" if kind == "assumed_radius" else "resolved"
     shape = "observed width" if width else f"width {DEFAULT_WIDTH_OVER_RADIUS:.2f} R assumed"
+    extra = f"; plus an inner belt at {inner.radius_au.value:.1f} au" if inner else ""
     return DiskFit(
         kind=kind,
         status="ok",
         message=(
             f"artefact astrosil, dn/da ~ a^q; {origin} belt at {radius.value:.0f} au, {shape} "
             f"({belt_width:.0f} au); priors q {Q_PRIOR[0]} +- {Q_PRIOR[1]}, "
-            f"a_min blow-out +- {AMIN_PRIOR_DEX} dex"
+            f"a_min blow-out +- {AMIN_PRIOR_DEX} dex{extra}"
         ),
         n_points=len(far.wave_um),
         chi2=chi2,
@@ -376,6 +534,8 @@ def fit_disk_dust(
         amax_um=GRAIN_MAX_UM,
         width_au=belt_width,
         model="artefact",
+        inner=inner,
         model_wave_um=wave,
         model_flux_jy=flux,
+        model_inner_flux_jy=inner_model,
     )

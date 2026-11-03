@@ -172,8 +172,11 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   weighted sum of per-grain spectra, so lmfit fits the dust mass (all grains up to 1 mm), the size exponent q (dn/da ~ a^q)
   and the smallest grain size, with Gaussian priors (q = -3.5 +- 0.5; amin around the blow-out size 0.8 L^0.75 micron, +-0.5
   dex; read their errors against these). Stored: `size_exponent`, `amin_um`, `amax_um`, `width_au`, `temperature_k` (the
-  emission-weighted mean grain temperature), `fractional_luminosity`, `dust_mass_mearth`. No warm blackbody is added, and
-  scattered light is not modelled. Two things differ from artefact as published: its q is the exponent of dn/dlna (ours =
+  emission-weighted mean grain temperature), `fractional_luminosity`, `dust_mass_mearth`. **Inner belt**: with 8 or more
+  detections beyond 4 micron a second belt (own radius, 0.5 sqrt(L) au to 0.6 x the main radius, and mass; same grains and
+  width 0.7 x radius) is fitted jointly and kept only if the BIC improves by 10 (`InnerBelts`: artefact is run at 7 radii and the
+  flux interpolated); it is stored as a `sed_fits` row with component `inner` and drawn as the second component. The
+  main belt's numbers are then those of the joint fit. No warm blackbody is added, and scattered light is not modelled. Two things differ from artefact as published: its q is the exponent of dn/dlna (ours =
   its q + 1), and its emission scale factor (2 pi^2 r_au^2 a^3 per grain) does not conserve energy, so only its Mie
   efficiencies and grain temperatures are used and the emission is N pi a^2 Qabs B(T) / d^2 (checked against the geometric
   cross-section). Plot curves are rebuilt from the stored values (`curves._dust_curve`). Mie needs `MIEPYTHON_USE_JIT=1`
@@ -206,8 +209,9 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   over 8.5-13 and 30-34 micron (Chen+2014). pyphot (optional) only cross-checks and exports: `pyphot_filter`
   (pyphot 2.1 needs a stand-in for `fcntl` on Windows). Magnitudes are still converted to Jy at ingest.
 - **Second component**: the free fit may add a warmer blackbody (`sed_fits` row with component `warm`), kept only if
-  the BIC improves by 10 and it is at least 1.3x the cold temperature. The dust-model fits have none. A single belt
-  cannot supply 24 micron flux for HD 10647 (about 5 sigma short), so a warm or inner component is a separate question.
+  the BIC improves by 10 and it is at least 1.3x the cold temperature. The dust-model fits use the inner belt
+  above instead. For HD 10647 a single belt was 5 sigma short at 24 micron; the inner belt (about 350 K, 0.7 au, near the
+  smallest radius allowed) cuts chi2 from 154 to 66, so it is as much a warm-dust component as a distinct belt.
 - Not done: MIST isochrones, robust handling of cirrus-contaminated IRAS 100 micron points.
 
 ## Conventions

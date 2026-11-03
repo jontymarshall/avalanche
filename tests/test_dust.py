@@ -166,3 +166,56 @@ def test_the_curves_rebuild_the_dust_fit_from_the_stored_values(session) -> None
     wave = np.array(curves["wave_um"])
     assert cold[wave < 4.0].max() == 0.0 and cold.max() > 0
     assert cold[np.argmin(abs(wave - 70.0))] > cold[np.argmin(abs(wave - 1000.0))]  # a far-infrared peak
+
+
+# --- the inner belt ---
+
+
+def two_belt_inputs(inner_mass: float) -> DiskInputs:
+    outer, inner = basis_for(50.0, None), basis_for(4.0, None)
+    inputs = synthetic_inputs(outer, mass=0.05, q=-3.5, amin=2.0)
+    inner_flux = dust.disc_flux_jy(inner, inner_mass, -3.5, 2.0)
+    flux = inputs.phot.flux_jy + np.where(BANDS >= 4.0, np.interp(BANDS, inner.wave_um, inner_flux), 0.0)
+    inputs.phot = Photometer(BANDS, flux, 0.05 * flux, np.zeros(len(BANDS), dtype=bool))
+    return inputs
+
+
+def test_an_inner_belt_is_found_when_the_data_need_one() -> None:
+    fit = dust.fit_disk_dust(two_belt_inputs(3e-4), "resolved_radius", radius_au=Quantity(50.0), **SMALL)
+    assert fit.status == "ok" and fit.inner is not None and fit.inner.bic_improvement >= 10
+    assert 1.0 < fit.inner.radius_au.value < 15.0 and fit.inner.temperature_k.value > 100
+    assert fit.inner.dust_mass_mearth.value > 0 and fit.inner.fractional_luminosity.value > 0
+    assert fit.model_inner_flux_jy.max() > 0 and "inner belt" in fit.message
+    assert fit.dust_mass_mearth.value == pytest.approx(0.05, rel=0.5)  # the main belt is still the main belt
+
+
+def test_no_inner_belt_is_added_when_one_belt_will_do() -> None:
+    inputs = synthetic_inputs(basis_for(50.0, None), mass=0.05, q=-3.5, amin=2.0)
+    fit = dust.fit_disk_dust(inputs, "resolved_radius", radius_au=Quantity(50.0), **SMALL)
+    assert fit.inner is None and not fit.model_inner_flux_jy.any()
+
+
+def test_there_is_no_room_for_an_inner_belt_around_a_tiny_belt() -> None:
+    assert dust.inner_radius_range(1.0, 0.5) is None
+    low, high = dust.inner_radius_range(1.0, 100.0)
+    assert 10**low == pytest.approx(0.5) and 10**high == pytest.approx(60.0)
+
+
+def test_the_inner_belt_is_stored_as_its_own_row_and_removed_when_it_goes(session) -> None:  # noqa: ANN001
+    from stardb.sed.fit import _store_disk_fit
+
+    star = make_star(session)
+    fit = dust.fit_disk_dust(two_belt_inputs(3e-4), "resolved_radius", radius_au=Quantity(50.0), **SMALL)
+    _store_disk_fit(session, star, fit)
+    session.commit()
+    rows = {r.component: r for r in session.scalars(select(SedFit).where(SedFit.kind == "resolved_radius"))}
+    assert set(rows) == {"cold", "inner"}
+    inner = rows["inner"]
+    assert inner.model == "artefact" and inner.radius_au == pytest.approx(fit.inner.radius_au.value)
+    assert inner.size_exponent == pytest.approx(fit.size_exponent.value)  # the grains are shared
+    assert inner.width_au == pytest.approx(fit.inner.width_au) and "BIC" in inner.message
+    fit.inner = None
+    _store_disk_fit(session, star, fit)
+    session.commit()
+    kinds = session.scalars(select(SedFit.component).where(SedFit.kind == "resolved_radius")).all()
+    assert kinds == ["cold"]

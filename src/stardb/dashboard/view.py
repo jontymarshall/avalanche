@@ -15,7 +15,7 @@ FIT_LABELS = {
 }
 FD_EXPONENT = DISPLAY_EXPONENTS["fractional_luminosity"]  # f_d is shown in units of 10^-6
 FD_HEADING = f"f_d ({power_text(FD_EXPONENT)})"
-COMPONENT_LABELS = {"cold": "cold", "warm": "+ warm blackbody"}
+COMPONENT_LABELS = {"cold": "cold", "warm": "+ warm blackbody", "inner": "+ inner belt"}
 DASH = "–"
 
 

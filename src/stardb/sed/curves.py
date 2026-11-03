@@ -115,13 +115,14 @@ def sed_curves(session: Session, star: Star, grid: PhoenixGrid) -> dict[str, obj
     fits: dict[str, dict[str, object]] = {}
     for fit in stored:
         entry = fits.setdefault(fit.kind, {"cold": None, "warm": None})
+        slot = "warm" if fit.component == "inner" else fit.component  # an inner belt is the second component
         curve = (
-            _disk_curve(fit, star, grid, 4.5 if logg is None else logg)
-            if fit.component == "cold"
-            else _warm_curve(fit, star)
+            _warm_curve(fit, star)
+            if fit.component == "warm"
+            else _disk_curve(fit, star, grid, 4.5 if logg is None else logg)
         )
         if curve is not None:
-            entry[fit.component] = curve
+            entry[slot] = curve
     total = {}
     for kind, entry in fits.items():
         total[kind] = star_jy + (entry["cold"] if entry["cold"] is not None else 0.0)

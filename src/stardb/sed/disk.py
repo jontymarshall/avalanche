@@ -141,6 +141,18 @@ class WarmComponent:
 
 
 @dataclass
+class InnerBelt:
+    """The inner belt of an artefact dust fit: the main belt's grains, its own radius and mass."""
+
+    temperature_k: Quantity
+    radius_au: Quantity
+    width_au: float
+    fractional_luminosity: Quantity
+    dust_mass_mearth: Quantity
+    bic_improvement: float
+
+
+@dataclass
 class DiskFit:
     kind: str
     status: str  # "ok", "no_excess", "no_data", "failed"
@@ -161,9 +173,11 @@ class DiskFit:
     amax_um: float | None = None
     width_au: float | None = None
     model: str | None = None  # "artefact" for the dust model, None for a modified blackbody
+    inner: InnerBelt | None = None  # a second belt inside the main one (dust model only)
     model_wave_um: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
     model_flux_jy: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
     model_warm_flux_jy: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
+    model_inner_flux_jy: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
 
 
 @dataclass

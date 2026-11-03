@@ -66,7 +66,8 @@ def sed_figure(curves: dict | None, shown: tuple[str, ...] = tuple(FIT_COLOURS))
                                name=label, line={"color": colour, "width": 2}, hoverinfo="skip")  # fmt: skip
         if fit["warm"] is not None:
             figure.add_scatter(x=wave, y=[v if v > 0 else None for v in fit["warm"]], mode="lines",
-                               name=f"{label}, warm", line={"color": colour, "width": 1.5, "dash": "dot"},
+                               name=f"{label}, second component",
+                               line={"color": colour, "width": 1.5, "dash": "dot"},
                                hoverinfo="skip")  # fmt: skip
         if kind == "free":
             figure.add_scatter(x=wave, y=fit["total_jy"], mode="lines", name="Free total",

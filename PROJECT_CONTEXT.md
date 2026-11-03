@@ -109,9 +109,11 @@ default servers (unset the mirror overrides first):
   Dust mass, size exponent q and smallest grain size are fitted for a belt at the assumed or resolved radius (see
   CLAUDE.md, "Dust model"). Found in artefact: q is the exponent of dn/dlna (ours is its q + 1), and its emission scale
   factor does not conserve energy (8x too bright for 1 mm grains at 50 au), so only its Mie and temperature code is used.
-  Open: HD 10647 is fitted poorly by one belt (chi2/dof about 10 against 2 for the free blackbody: 24 micron 5 sigma
-  short, 850 and 1260 micron 2x short), so a warm/inner second belt or other grain compositions (artefact has one
-  composition file) are the next things to try; scattered light is not modelled; radius uncertainty is not propagated
+  An inner belt (BIC-tested second artefact belt) was added the same day: HD 10647 chi2/dof 154/16 -> 66/14 (free
+  blackbody 28/14); it sits at 0.7 au / 350 K, near its smallest allowed radius. Open: 850 and 1260 micron are still
+  4 sigma short (about 2x), q is steep (-4.1) with amin about 4.5 micron, so other grain compositions (artefact has one
+  composition file) or porosity are the next things to try; the model curves show ripples at 0.3-3 mm from interpolating
+  between grain sizes; scattered light is not modelled; radius uncertainty is not propagated
   through the dust model (it is fixed for each fit); report these findings upstream to artefact.
 - [x] **Band-integrated model fluxes** (done 2026-11-03; `stardb/filters/`, `config/filters.yaml`, `config/filters/`). Filter
   curves come from SVO plus ALMA spectral-window and Spitzer IRS top-hat filters; fits integrate the model over each
