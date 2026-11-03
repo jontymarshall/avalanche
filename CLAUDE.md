@@ -18,12 +18,19 @@ uv run ruff check --fix .    # lint
 uv run ruff format .         # format
 ```
 
-API: `uv run uvicorn stardb.api:create_default_app --factory` (docs at /docs). `GET /star/{name}?fetch=true` starts a
-fetch job when the star is unknown; `POST /jobs {"action": "fetch"|"refresh"|"fit", "name": ...}`; filters on `/stars` are
+API: `uv run uvicorn stardb.api:create_default_app --factory` (docs at /docs). No GET starts a job (unknown star: 404);
+`POST /jobs {"action": "fetch"|"refresh"|"fit", "name": ...}`; filters on `/stars` are
 `min_<column>`, `max_<column>`, `has_<column>=true`, `<column>=value`, `q=<name part>`, `sort`, `desc`, `limit`, `offset`,
 `columns=a,b` (columns: `/stars/columns`, kinds: `/stars/schema`). `/stars/points?columns=...` gives every match as one
 list per column (for plots) and `/stars.csv` every match as a CSV file; both take the same filters, without paging.
 Tests use httpx (dev dependency) with fake resolver/query and an inline job executor.
+**Login**: reads are open; `POST /jobs` and `POST /jobs/batch` need `Authorization: Bearer <token>` once
+`STARDB_API_TOKENS` (`name:sha256` entries, comma-separated; only hashes are kept) is set. `uv run python -m stardb.auth new <name>`
+prints a token (shown once) and its entry (`stardb/auth.py`); names are logged when a job starts. With no tokens the API is open, and
+`stardb.serve` refuses to listen beyond this machine unless `STARDB_ALLOW_OPEN=1`. The dashboard sends `STARDB_API_TOKEN`; without it
+(and with tokens set on the API) it is read-only: no job buttons, no Batch card. It cannot tell its visitors apart, so who may use a
+dashboard that has a token is decided by a login proxy in front of it (run a second, token-less dashboard for the public).
+Names are limited to 100 printable characters.
 Dashboard: `uv run python -m stardb.serve` starts the API (:8000) and the dashboard (:8050) together; the pages only
 work while both processes run (a page left open after they stop does nothing, and shows an API warning if only the API
 is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
@@ -56,11 +63,13 @@ SIMBAD matches names case- and whitespace-insensitively, but only registered ide
 ## Docker
 `docker compose up --build` runs the API (:8000) and the dashboard (:8050) in one container (`Dockerfile`,
 `docker-compose.yml`; python:3.12-slim, uv with the lock file, non-root user, health check `python -m stardb.serve check`).
-`./data` on the host is mounted at `/app/data` and holds `stardb.sqlite` and `phoenix_grid.npz`: build the PHOENIX cache
-once on the host (the model files in `data/phoenix/` are 3.5 GB and are not in the image), or the SED fit cannot run.
+`./data` on the host is mounted at `/app/data` and holds `stardb.sqlite`. The SED fit needs no PHOENIX model files: the binned
+grid (2.4 MB) is committed as `config/phoenix_grid.npz` and copied into the image, with its SHA-256 in `config/phoenix_grid.sha256`
+(`phoenix.load_grid`: `data/phoenix_grid.npz` if present, else the committed copy, checked, else built from `data/phoenix/`, else a
+clear error). Rebuild it from the 3.5 GB files only to change the grid, then update the checksum.
 Compose passes `STARDB_SIMBAD_SERVER`, `STARDB_VIZIER_SERVER`, `STARDB_VIZIER_SCHEME`, `ADS_API_TOKEN` and the
 `STARDB_FETCH_WORKERS` / `STARDB_JOB_WORKERS` / `STARDB_CACHE_DAYS` settings from the shell or a `.env` file. There is no
-login, so the ports are published on 127.0.0.1 only. Run exactly one container: jobs are kept in its memory.
+login unless tokens are set (see Login), so the ports are published on 127.0.0.1 only. Run exactly one container: jobs are kept in its memory.
 `stardb.serve` listens on `STARDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress. The Docker files were
 written without Docker on the development machine and have not been built there (the tests check them only statically).
 

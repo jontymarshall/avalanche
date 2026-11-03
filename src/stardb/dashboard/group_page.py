@@ -185,6 +185,8 @@ def layout() -> html.Div:
                     dcc.Store(id="g-batch-ids", data=[]),
                     dcc.Interval(id="g-batch-poll", interval=POLL_MILLISECONDS, disabled=True),
                 ],
+                id="g-batch-card",
+                hidden=True,  # shown by `show_batch_card` when this dashboard may start jobs
                 className="card",
             ),
             html.Section(
@@ -240,6 +242,10 @@ def register(app: Dash, api: ApiClient) -> None:
     """Add the group page's callbacks to `app`."""
     control_inputs = {key: Input(cid, prop) for key, (cid, prop) in CONTROLS.items()}
     control_states = {key: State(cid, prop) for key, (cid, prop) in CONTROLS.items()}
+
+    @app.callback(Output("g-batch-card", "hidden"), Input("url", "pathname"))
+    def show_batch_card(pathname: str | None) -> bool:
+        return pathname != "/group" or not api.can_write()  # a read-only dashboard has no batch jobs
 
     @app.callback(Output("schema", "data"), Input("url", "pathname"))
     def load_schema(pathname: str | None):  # noqa: ANN202

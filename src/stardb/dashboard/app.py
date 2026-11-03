@@ -99,10 +99,11 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
     (name box, message, content hidden, fetch / refresh / fit buttons hidden, then the summary, disk, fits,
     observations, photometry and catalog sections, the titles of the last two (they carry the counts), and
     the SED curves.) An unknown star offers the fetch button only; a star without a fit shows its photometry
-    and offers the re-fit button.
+    and offers the re-fit button. A dashboard that cannot write shows no job buttons.
     """
     name = star_from_search(search)
     sections = (no_update,) * 8
+    can_write = api.can_write()  # a read-only dashboard shows no job buttons
     if name is None:
         hint = html.P("Enter a star name to see what the database holds about it.", className="muted")
         return "", hint, True, True, True, True, *sections, None
@@ -110,17 +111,18 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
         detail = api.star(name)
         if detail is None:
             notice = html.Div(
-                f"{name} is not in the database yet. Fetching it queries SIMBAD and every catalog.",
+                f"{name} is not in the database yet."
+                + (" Fetching it queries SIMBAD and every catalog." if can_write else ""),
                 className="notice",
             )
-            return name, notice, True, False, True, True, *sections, None
+            return name, notice, True, not can_write, True, True, *sections, None
         curves = api.sed(detail["star"]["main_id"])
     except ApiError as error:
         return name, html.Div(str(error), className="notice error"), True, True, True, True, *sections, None
     points = curves["points"] if curves else view.points_from_photometry(detail["photometry"])
     no_fit = None if curves else html.P("No SED fit yet. Use “Re-fit SED”.", className="muted")
     return (
-        name, filter_notice(detail), False, True, False, False,
+        name, filter_notice(detail), False, True, not can_write, not can_write,
         key_values(view.summary_rows(detail)),
         disk_view(detail),
         table(view.fit_rows(detail)) if detail["sed_fits"] else (no_fit or table([])),

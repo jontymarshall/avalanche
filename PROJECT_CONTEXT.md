@@ -152,3 +152,11 @@ default servers (unset the mirror overrides first):
   observations, the stellar and disk SED fits (including the warm component and the priors used), and the SED curves.
   `GET /star/{name}` and `GET /sed/{name}` already return most of it; this needs one combined endpoint and a download
   button (`dcc.Download`), plus a version number in the file so its layout can change.
+
+## Deployment hardening (2026-11-04)
+Plan in order: (1) ship the grid cache and remove fetch-on-GET, (2) bearer tokens on the job endpoints, (3) persistent jobs
+and an audit table, (4) PostgreSQL with Alembic and backups, (5) a separate worker and a hardened container.
+- [x] 1 and 2 done: `config/phoenix_grid.npz` (checked by SHA-256), no GET starts a job, `stardb/auth.py` tokens, read-only
+  dashboard without a token, `stardb.serve` refuses an open listener beyond localhost. A login proxy (TLS) is still to be set up
+  for a public deployment; the dashboard cannot tell visitors apart.
+- [ ] 3 to 5 open.

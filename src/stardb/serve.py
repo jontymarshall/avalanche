@@ -4,6 +4,12 @@ The API listens on STARDB_API_PORT (default 8000) and the dashboard on STARDB_DA
 on STARDB_HOST (default 127.0.0.1; the Docker image sets 0.0.0.0). STARDB_DB points both at another SQLite
 file. The dashboard is served by waitress. Stop with Ctrl+C.
 
+Starting jobs needs a token once STARDB_API_TOKENS is set (`stardb.auth`); the dashboard sends
+STARDB_API_TOKEN.
+Listening on an address other than this machine's own with no tokens set is refused, unless
+STARDB_ALLOW_OPEN=1
+(the Docker setup, whose published ports are local).
+
 `python -m stardb.serve check` asks both servers whether they answer and exits with 0 if they do (the Docker
 health check). The API keeps its job list in memory, so run exactly one copy of it.
 """
@@ -18,6 +24,7 @@ import uvicorn
 import waitress
 
 from stardb.api import create_default_app
+from stardb.auth import tokens_from_environment
 from stardb.dashboard.app import create_dash_app
 from stardb.dashboard.client import ApiClient
 
@@ -35,6 +42,12 @@ def dash_port() -> int:
 def bind_host() -> str:
     """The address both servers listen on (STARDB_HOST, default 127.0.0.1)."""
     return os.environ.get("STARDB_HOST") or "127.0.0.1"
+
+
+def open_to_network(host: str) -> bool:
+    """True if the servers would listen beyond this machine while anyone could start jobs."""
+    local = host in ("127.0.0.1", "localhost", "::1")
+    return not local and not tokens_from_environment() and os.environ.get("STARDB_ALLOW_OPEN") != "1"
 
 
 def check(timeout: float = 5.0) -> int:
@@ -58,6 +71,13 @@ def main(argv: list[str] | None = None) -> int:
     if argv == ["check"]:
         return check()
     host = bind_host()
+    if open_to_network(host):
+        print(
+            f"refusing to listen on {host} with no API tokens: anyone could start jobs. "
+            "Set STARDB_API_TOKENS (python -m stardb.auth new <name>), "
+            "or STARDB_ALLOW_OPEN=1 if the port is reachable only by you."
+        )
+        return 1
     server = uvicorn.Server(
         uvicorn.Config(create_default_app(), host=host, port=api_port(), log_level="warning")
     )

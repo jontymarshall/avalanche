@@ -2,7 +2,6 @@
 
     GET  /health                service status and number of stored stars
     GET  /star/{name}           everything stored for one star (any known name); 404 if it is not stored
-    GET  /star/{name}?fetch=true  the same, or start a fetch job (202) when the star is not stored
     GET  /sed/{name}            photometry points and fitted SED curves of a stored star, for plotting
     GET  /stars                 the group table: filter, sort and page (see `stars` below)
     GET  /stars/points          all matching stars, one list of values per column (for plots)
@@ -11,22 +10,26 @@
     GET  /stars/schema          the same columns with their kind and origin
     POST /jobs/batch            {"action": ..., "names": [...]} -> one job per star, run a few at a time
     POST /jobs                  {"action": "fetch" | "refresh" | "fit", "name": "HD 10647"} -> 202 + job
+                                (both POSTs need `Authorization: Bearer <token>` once tokens are set)
     GET  /jobs/{id}, GET /jobs  job state: queued, running, done or failed
 
 Run locally with `uv run uvicorn stardb.api:create_default_app --factory`. Network access and the SED model
-grid are injected into `create_app`, so the tests run offline.
+grid are injected into `create_app`, so the tests run offline. Reads are open; only starting jobs needs a
+token, and no GET ever starts one.
 """
 
+import logging
 import os
 from collections.abc import Callable
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from stardb.auth import tokens_from_environment, who_is
 from stardb.db import find_star_by_name, init_db, make_engine, make_session_factory, wide_table
 from stardb.ingest.simbad import resolve_name
 from stardb.ingest.vizier import QueryFunction
@@ -50,10 +53,13 @@ from stardb.services import (
     table_schema,
 )
 
+logger = logging.getLogger(__name__)
+
 RESERVED_QUERY_KEYS = {"sort", "desc", "limit", "offset", "q", "columns"}
 
 
 MAX_BATCH = 500
+MAX_NAME_LENGTH = 100  # SIMBAD identifiers are much shorter
 
 
 class JobRequest(BaseModel):
@@ -67,6 +73,16 @@ class BatchRequest(BaseModel):
     action: Literal["fetch", "refresh", "fit"]
     names: list[str]
     max_age_days: float | None = Field(default=None, ge=0)  # as for JobRequest; None here means cache_days()
+
+
+def clean_name(name: str) -> str:
+    """A star name with its spacing tidied. Raises 422 if it is empty, too long or has control characters."""
+    name = name.strip()
+    if not name:
+        raise HTTPException(422, "name is empty")
+    if len(name) > MAX_NAME_LENGTH or not name.isprintable():
+        raise HTTPException(422, f"not a star name (at most {MAX_NAME_LENGTH} printable characters)")
+    return name
 
 
 def _number(text: str) -> float:
@@ -122,11 +138,27 @@ def create_app(
     query: QueryFunction | None = None,
     grid: PhoenixGrid | Callable[[], PhoenixGrid] | None = None,
     jobs: JobManager | None = None,
+    tokens: dict[str, str] | None = None,
 ) -> FastAPI:
     """Build the API around a session factory. `resolver`, `query` and `grid` replace the network and the
-    PHOENIX grid in tests; `jobs` lets a test run jobs on its own executor."""
+    PHOENIX grid in tests; `jobs` lets a test run jobs on its own executor. `tokens` ({SHA-256 of a token:
+    its owner's name}, see `stardb.auth`) says who may start jobs; None leaves the job endpoints open."""
     app = FastAPI(title="stardb", description="Stars and their circumstellar disks.")
     manager = jobs or JobManager(session_factory)
+
+    def require_writer(request: Request) -> str:
+        """The name of whoever sent a valid bearer token ('anonymous' when no tokens are set up)."""
+        if tokens is None:
+            return "anonymous"
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        name = who_is(token.strip() if scheme.lower() == "bearer" else None, tokens)
+        if name is None:
+            raise HTTPException(
+                401, "a valid API token is required to start jobs", headers={"WWW-Authenticate": "Bearer"}
+            )
+        return name
+
+    Writer = Annotated[str, Depends(require_writer)]  # noqa: N806
 
     def stored_star(session: Session, name: str) -> Star:
         star = find_star_by_name(session, name)
@@ -159,20 +191,19 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, object]:
         with session_factory() as session:
-            return {"status": "ok", "stars": session.scalar(select(func.count()).select_from(Star))}
+            return {
+                "status": "ok",
+                "stars": session.scalar(select(func.count()).select_from(Star)),
+                "writes": "open" if tokens is None else "token",  # who may start jobs
+            }
 
     @app.get("/star/{name:path}")
-    def star(name: str, fetch: bool = False) -> JSONResponse:
+    def star(name: str) -> JSONResponse:
         with session_factory() as session:
             found = find_star_by_name(session, name)
-            if found is not None:
-                return JSONResponse(_json(star_detail(session, found)))
-        if not fetch:
-            raise HTTPException(
-                404, f"{name!r} is not in the database; use ?fetch=true or POST /jobs to add it"
-            )
-        job = manager.submit("fetch", name, work_for("fetch", name))
-        return JSONResponse(job.as_dict(), status_code=202)
+            if found is None:
+                raise HTTPException(404, f"{name!r} is not in the database; POST /jobs with action 'fetch'")
+            return JSONResponse(_json(star_detail(session, found)))
 
     @app.get("/sed/{name:path}")
     def sed(name: str) -> JSONResponse:
@@ -256,25 +287,24 @@ def create_app(
         )
 
     @app.post("/jobs", status_code=202)
-    def start_job(request: JobRequest) -> dict[str, str | None]:
-        name = request.name.strip()
-        if not name:
-            raise HTTPException(422, "name is empty")
+    def start_job(request: JobRequest, writer: Writer) -> dict[str, str | None]:
+        name = clean_name(request.name)
         if request.action in ("refresh", "fit"):
             with session_factory() as session:
                 stored_star(session, name)
+        logger.info("%s started %s of %r", writer, request.action, name)
         work = work_for(request.action, name, request.max_age_days)
         return manager.submit(request.action, name, work).as_dict()
 
     @app.post("/jobs/batch", status_code=202)
-    def start_batch(request: BatchRequest) -> dict[str, object]:
+    def start_batch(request: BatchRequest, writer: Writer) -> dict[str, object]:
         """Queue one job per name; they run a few at a time and the services' rate limits apply.
 
         `fetch` queues every name. `refresh` and `fit` queue the stored stars and list the others under
         `skipped`. A batch refresh keeps catalogs fetched recently (`max_age_days`, default `cache_days()`).
         """
         distinct = {
-            normalize_name(n): n.strip() for n in reversed(request.names) if n.strip()
+            normalize_name(n): clean_name(n) for n in reversed(request.names) if n.strip()
         }  # spacing, case
         names = list(reversed(distinct.values()))  # in the order given, the first spelling of each
         if not names:
@@ -282,6 +312,7 @@ def create_app(
         if len(names) > MAX_BATCH:
             raise HTTPException(422, f"at most {MAX_BATCH} names in one batch")
         max_age = request.max_age_days if request.max_age_days is not None else cache_days()
+        logger.info("%s started a batch of %s for %d stars", writer, request.action, len(names))
         queued, skipped = [], []
         with session_factory() as session:
             known = {n: find_star_by_name(session, n) is not None for n in names}
@@ -323,9 +354,10 @@ def _json(data: object) -> object:
 def create_default_app() -> FastAPI:
     """The app on the project's SQLite file (created if missing), for `uvicorn --factory`.
 
-    Set STARDB_DB to a SQLite file path to use another database.
+    Set STARDB_DB to a SQLite file path to use another database, and STARDB_API_TOKENS (see `stardb.auth`)
+    to require a token for starting jobs.
     """
     path = os.environ.get("STARDB_DB")
     engine = make_engine(f"sqlite:///{path}" if path else None)
     init_db(engine)
-    return create_app(make_session_factory(engine))
+    return create_app(make_session_factory(engine), tokens=tokens_from_environment() or None)

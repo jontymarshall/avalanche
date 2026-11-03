@@ -17,12 +17,10 @@ from sqlalchemy import select
 from stardb.ingest.vizier import tycho2_to_johnson
 from stardb.models import Photometry, SedFit, Star
 from stardb.sed.fit import fit_star_sed
-from stardb.sed.phoenix import CACHE_PATH, load_grid
+from stardb.sed.phoenix import grid_available, load_grid
 from stardb.sed.stellar import _model_flux
 
-pytestmark = pytest.mark.skipif(
-    not CACHE_PATH.exists(), reason="needs the PHOENIX cache data/phoenix_grid.npz"
-)
+pytestmark = pytest.mark.skipif(not grid_available(), reason="needs a PHOENIX grid (config/phoenix_grid.npz)")
 
 DISTANCE_PC = 17.3488  # Gaia DR3
 ZERO_POINT_JY = {

@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from stardb.api import create_app
+from stardb.auth import hash_token
 from stardb.db import init_db, make_engine, make_session_factory
 from stardb.ingest.simbad import SimbadStar, StarNotFoundError
 from stardb.jobs import JobManager
@@ -78,7 +79,7 @@ def add_star(factory, oid: int, name: str, **values) -> int:  # noqa: ANN001
 
 
 def test_health_counts_the_stars(client, factory) -> None:  # noqa: ANN001
-    assert client.get("/health").json() == {"status": "ok", "stars": 0}
+    assert client.get("/health").json() == {"status": "ok", "stars": 0, "writes": "open"}
     add_star(factory, 1, "HD 1")
     assert client.get("/health").json()["stars"] == 1
 
@@ -88,8 +89,13 @@ def test_unknown_star_is_404_with_a_hint(client) -> None:  # noqa: ANN001
     assert response.status_code == 404 and "POST /jobs" in response.json()["detail"]
 
 
-def test_fetch_true_starts_a_job_and_the_star_is_then_stored(client) -> None:  # noqa: ANN001
-    response = client.get("/star/HD 7", params={"fetch": "true"})
+def test_a_get_never_starts_a_job(client) -> None:  # noqa: ANN001
+    assert client.get("/star/HD 7", params={"fetch": "true"}).status_code == 404
+    assert client.get("/jobs").json() == []
+
+
+def test_a_fetch_job_stores_the_star(client) -> None:  # noqa: ANN001
+    response = client.post("/jobs", json={"action": "fetch", "name": "HD 7"})
     assert response.status_code == 202
     job = client.get(f"/jobs/{response.json()['id']}").json()
     assert (job["status"], job["action"], job["star"]) == ("done", "fetch", "HD 7")
@@ -369,3 +375,47 @@ def test_a_single_refresh_queries_everything_but_a_batch_refresh_uses_the_cache(
     assert len(asked) == 3 * first  # an age of 0 days is "everything is stale"
     client.post("/jobs", json={"action": "refresh", "name": "HD 7", "max_age_days": 30})
     assert len(asked) == 3 * first  # a single refresh can ask for the cache too
+
+
+TOKEN = "s3cret-token-for-tests"
+
+
+@pytest.fixture
+def locked(factory):  # noqa: ANN001, ANN201
+    """An API where only the holder of TOKEN ('ana') may start jobs."""
+    app = create_app(
+        factory,
+        resolver=resolver,
+        query=nothing_found,
+        jobs=JobManager(factory, InlineExecutor()),
+        tokens={hash_token(TOKEN): "ana"},
+    )
+    return TestClient(app)
+
+
+def test_starting_jobs_needs_a_valid_token(locked) -> None:  # noqa: ANN001
+    body = {"action": "fetch", "name": "HD 7"}
+    assert locked.post("/jobs", json=body).status_code == 401
+    assert locked.post("/jobs", json=body, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert locked.post("/jobs", json=body, headers={"Authorization": f"Basic {TOKEN}"}).status_code == 401
+    refused = locked.post("/jobs/batch", json={"action": "fetch", "names": ["HD 7"]})
+    assert refused.status_code == 401 and refused.headers["WWW-Authenticate"] == "Bearer"
+    assert locked.get("/jobs").json() == []  # nothing ran
+
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    assert locked.post("/jobs", json=body, headers=headers).status_code == 202
+    batch = locked.post("/jobs/batch", json={"action": "fetch", "names": ["HD 7"]}, headers=headers)
+    assert batch.status_code == 202
+
+
+def test_reads_stay_open_when_tokens_are_set(locked) -> None:  # noqa: ANN001
+    assert locked.get("/health").json()["writes"] == "token"
+    for path in ("/stars", "/stars/columns", "/stars.csv", "/jobs"):
+        assert locked.get(path).status_code == 200
+
+
+def test_names_are_checked_before_anything_is_queued(client) -> None:  # noqa: ANN001
+    for bad in ("x" * 101, "HD 7\nHD 8", "HD\x00 7"):
+        assert client.post("/jobs", json={"action": "fetch", "name": bad}).status_code == 422
+    batch = client.post("/jobs/batch", json={"action": "fetch", "names": ["HD 7", "y" * 200]})
+    assert batch.status_code == 422 and client.get("/jobs").json() == []

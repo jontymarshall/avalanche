@@ -3,10 +3,13 @@
 The files hold surface flux F_lambda in erg/s/cm^2/cm on one shared wavelength axis (0.05 to 5.5 micron), in
 folders Z-0.5, Z-0.0 and Z+0.5 (named `lte<Teff>-<logg><[M/H]>...fits`). Reading every file takes minutes, so
 the spectra are binned onto a coarse log-spaced wavelength axis once and cached in `data/phoenix_grid.npz`.
+The binned grid is only 2.4 MB, so a copy is committed as `config/phoenix_grid.npz` (checked against
+`config/phoenix_grid.sha256`): a deployment needs none of the 3.5 GB of model files.
 
 Beyond the last model wavelength the spectrum is continued as a Rayleigh-Jeans tail (F_nu ~ lambda^-2).
 """
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -19,6 +22,8 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 PHOENIX_DIR = PROJECT_ROOT / "data" / "phoenix"
 CACHE_PATH = PROJECT_ROOT / "data" / "phoenix_grid.npz"
+SHIPPED_PATH = PROJECT_ROOT / "config" / "phoenix_grid.npz"  # the committed copy of the cache
+SHIPPED_CHECKSUM_PATH = PROJECT_ROOT / "config" / "phoenix_grid.sha256"
 WAVE_FILE = "WAVE_PHOENIX-ACES-AGSS-COND-2011.fits"
 METALLICITY_FOLDERS = {-0.5: "Z-0.5", 0.0: "Z-0.0", 0.5: "Z+0.5"}
 BIN_EDGES_UM = np.logspace(np.log10(0.05), np.log10(5.4), 1201)  # 1200 bins
@@ -120,11 +125,47 @@ def save_grid(grid: PhoenixGrid, path: Path = CACHE_PATH) -> None:
     )
 
 
-def load_grid(directory: Path = PHOENIX_DIR, cache: Path = CACHE_PATH) -> PhoenixGrid:
-    """The binned grid, built from the model files on first use and cached afterwards."""
+def _read_cache(path: Path) -> PhoenixGrid:
+    data = np.load(path)
+    return PhoenixGrid(data["teff"], data["logg"], data["mh"], data["wave_um"], data["log_flux_nu"])
+
+
+def file_checksum(path: Path) -> str:
+    """SHA-256 of a file, as hex."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify_shipped_grid(path: Path = SHIPPED_PATH, checksum_path: Path = SHIPPED_CHECKSUM_PATH) -> None:
+    """Raise ValueError unless the committed grid matches its recorded SHA-256 (a changed or damaged file)."""
+    expected = checksum_path.read_text().split()[0]
+    if file_checksum(path) != expected:
+        raise ValueError(f"{path} does not match {checksum_path.name}: the grid was changed or damaged")
+
+
+def grid_available(
+    directory: Path = PHOENIX_DIR, cache: Path = CACHE_PATH, shipped: Path = SHIPPED_PATH
+) -> bool:
+    """True if `load_grid` can find a grid: a cache, the committed copy, or the model files."""
+    return cache.exists() or shipped.exists() or directory.is_dir()
+
+
+def load_grid(
+    directory: Path = PHOENIX_DIR,
+    cache: Path = CACHE_PATH,
+    shipped: Path = SHIPPED_PATH,
+    checksum_path: Path = SHIPPED_CHECKSUM_PATH,
+) -> PhoenixGrid:
+    """The binned grid: the cache if there is one, else the committed copy (checked against its SHA-256),
+    else built from the model files (minutes) and cached. Raises FileNotFoundError if there is none."""
     if cache.exists():
-        data = np.load(cache)
-        return PhoenixGrid(data["teff"], data["logg"], data["mh"], data["wave_um"], data["log_flux_nu"])
+        return _read_cache(cache)
+    if shipped.exists():
+        verify_shipped_grid(shipped, checksum_path)
+        return _read_cache(shipped)
+    if not directory.is_dir():
+        raise FileNotFoundError(
+            f"no PHOENIX grid: none of {cache}, {shipped} or the model files in {directory} exist"
+        )
     logger.warning("building the PHOENIX cache from %s: this takes a few minutes", directory)
     grid = build_grid(directory)
     save_grid(grid, cache)
