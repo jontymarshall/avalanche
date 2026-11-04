@@ -19,7 +19,6 @@ token, and no GET ever starts one.
 """
 
 import logging
-import os
 from collections.abc import Callable
 from typing import Annotated, Literal
 
@@ -30,7 +29,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from stardb.auth import tokens_from_environment, who_is
-from stardb.db import find_star_by_name, init_db, make_engine, make_session_factory, wide_table
+from stardb.db import (
+    database_url,
+    find_star_by_name,
+    init_db,
+    make_engine,
+    make_session_factory,
+    wide_table,
+)
 from stardb.ingest.simbad import resolve_name
 from stardb.ingest.vizier import QueryFunction
 from stardb.jobs import JobManager, ProgressFn, Work, jobs_session_factory
@@ -356,15 +362,17 @@ def _json(data: object) -> object:
 def create_default_app() -> FastAPI:
     """The app on the project's SQLite file (created if missing), for `uvicorn --factory`.
 
-    Set STARDB_DB to a SQLite file path to use another database, and STARDB_API_TOKENS (see `stardb.auth`)
-    to require a token for starting jobs.
+    DATABASE_URL (PostgreSQL, migrated first: `stardb.migrate`) or STARDB_DB (another SQLite file) picks the
+    database, and STARDB_API_TOKENS (see `stardb.auth`) requires a token for starting jobs. With
+    DATABASE_URL_READONLY too, requests read through that (a role that cannot write) and only the jobs write.
     """
-    path = os.environ.get("STARDB_DB")
-    engine = make_engine(f"sqlite:///{path}" if path else None)
+    engine = make_engine(database_url())
     init_db(engine)
     factory = make_session_factory(engine)
+    read_url = database_url("DATABASE_URL_READONLY")
+    read_factory = make_session_factory(make_engine(read_url)) if read_url else factory
     manager = JobManager(factory, jobs_factory=jobs_session_factory(engine, factory))
     interrupted = manager.recover_interrupted()  # this process owns the jobs: none can still be running
     if interrupted:
         logger.warning("marked %d job(s) left over from the last run as failed", interrupted)
-    return create_app(factory, jobs=manager, tokens=tokens_from_environment() or None)
+    return create_app(read_factory, jobs=manager, tokens=tokens_from_environment() or None)

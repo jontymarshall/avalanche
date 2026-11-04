@@ -1,5 +1,6 @@
 """Database engine, sessions and read helpers."""
 
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -184,12 +185,43 @@ def refresh_star_orientation(star: Star, catalog_priority: list[str] | None = No
         update_disk_orientation(disk, catalog_priority)
 
 
+def normalize_url(url: str) -> str:
+    """A database URL SQLAlchemy can use with the installed driver: `postgres://` and `postgresql://` (what
+    hosts hand out) become `postgresql+psycopg://`."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url.removeprefix(prefix)
+    return url
+
+
+def database_url(variable: str = "DATABASE_URL") -> str | None:
+    """The database to use, from the environment: DATABASE_URL (PostgreSQL), else a SQLite file named by
+    STARDB_DB, else None (the default file in `data/`). `variable` names another URL (the read-only one)."""
+    url = os.environ.get(variable)
+    if url:
+        return normalize_url(url)
+    path = os.environ.get("STARDB_DB") if variable == "DATABASE_URL" else None
+    return f"sqlite:///{path}" if path else None
+
+
+def pool_size() -> int:
+    """Connections kept open to PostgreSQL (STARDB_DB_POOL, default 10); as many more at peaks."""
+    try:
+        return max(int(os.environ.get("STARDB_DB_POOL", "10")), 1)
+    except ValueError:
+        return 10
+
+
 def make_engine(url: str | None = None) -> Engine:
     """Create an engine. Defaults to the local SQLite file in `data/`."""
     if url is None:
         DEFAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         url = f"sqlite:///{DEFAULT_DB_PATH}"
-    engine = create_engine(url)
+    url = normalize_url(url)
+    if url.startswith("sqlite"):
+        engine = create_engine(url)
+    else:  # a server database: test a pooled connection before use, so a database restart fails no request
+        engine = create_engine(url, pool_pre_ping=True, pool_size=pool_size(), max_overflow=pool_size())
 
     if engine.dialect.name == "sqlite":
         # SQLite ignores foreign keys (and ON DELETE CASCADE) unless switched on per connection.
@@ -230,9 +262,16 @@ def add_missing_columns(engine: Engine) -> list[str]:
 
 
 def init_db(engine: Engine) -> None:
-    """Create all tables that do not exist yet, and add any columns an older database is missing."""
-    Base.metadata.create_all(engine)
-    add_missing_columns(engine)
+    """Make a SQLite database ready: create the tables that do not exist yet and add any columns an older file
+    lacks. A server database (PostgreSQL) is never changed here: it must already be at the current migration
+    (`python -m stardb.migrate upgrade`), or this raises RuntimeError saying so."""
+    if engine.dialect.name == "sqlite":
+        Base.metadata.create_all(engine)
+        add_missing_columns(engine)
+    else:
+        from stardb.migrate import require_current
+
+        require_current(engine)
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

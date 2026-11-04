@@ -151,7 +151,7 @@ class CatalogFetch(Base):
     source_id: Mapped[str | None] = mapped_column(String(100))  # identifier of the matched catalog row
     separation_arcsec: Mapped[float | None] = mapped_column(Float)
     n_candidates: Mapped[int | None] = mapped_column(Integer)  # sources inside the match radius
-    error_message: Mapped[str | None] = mapped_column(String(500))
+    error_message: Mapped[str | None] = mapped_column(Text)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     star: Mapped[Star] = relationship(back_populates="fetches")
@@ -292,8 +292,8 @@ class StellarFit(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), unique=True, index=True)
     status: Mapped[str] = mapped_column(String(20))  # "ok", "no_distance", "too_few_points", "failed"
-    message: Mapped[str | None] = mapped_column(String(300))
-    model_grid: Mapped[str | None] = mapped_column(String(100))  # e.g. "PHOENIX-ACES logg=4.5 [M/H]=0.0"
+    message: Mapped[str | None] = mapped_column(Text)
+    model_grid: Mapped[str | None] = mapped_column(Text)  # e.g. "PHOENIX-ACES logg=4.5 [M/H]=0.0"
     n_points: Mapped[int | None] = mapped_column(Integer)
     chi2: Mapped[float | None] = mapped_column(Float)
     dof: Mapped[int | None] = mapped_column(Integer)
@@ -322,7 +322,7 @@ class SedFit(Base):
     kind: Mapped[str] = mapped_column(String(20))
     component: Mapped[str] = mapped_column(String(30), default="cold")
     status: Mapped[str] = mapped_column(String(20))  # "ok", "no_excess", "no_data", "no_radius", "failed"
-    message: Mapped[str | None] = mapped_column(String(300))
+    message: Mapped[str | None] = mapped_column(Text)
     n_points: Mapped[int | None] = mapped_column(Integer)
     chi2: Mapped[float | None] = mapped_column(Float)
     dof: Mapped[int | None] = mapped_column(Integer)

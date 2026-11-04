@@ -6,7 +6,8 @@ See `PROJECT_CONTEXT.md` for the full decision log.
 
 ## Stack
 - Python 3.12, managed with **uv** (`uv sync`, `uv run ...`).
-- SQLAlchemy 2.x ORM on SQLite (`data/stardb.sqlite`). Keep it PostgreSQL-compatible: no SQLite-only SQL.
+- SQLAlchemy 2.x ORM on SQLite (`data/stardb.sqlite`) locally, PostgreSQL for a shared deployment (see PostgreSQL). Keep it
+  portable: no SQLite-only SQL.
 - FastAPI (API), Plotly Dash (dashboard), astroquery (SIMBAD/VizieR), pandas/numpy.
 - Users: a research group, fewer than 100k stars, run locally.
 
@@ -37,6 +38,19 @@ kept after they end, so a restart loses no history and the table is the audit tr
 text is memory only. On SQLite the table is in its own file, `<database>.jobs.sqlite` (`jobs_session_factory`), because a job holds the main
 file's write lock while it fetches and queueing another must not wait; on PostgreSQL it shares the database. SQLite connections wait up to
 30 s for a lock and use WAL.
+**PostgreSQL**: set `DATABASE_URL=postgresql://user:password@host/stardb` (wins over `STARDB_DB`; `db.database_url`, pool size
+`STARDB_DB_POOL`, default 10, connections tested before use). Its schema is changed only by Alembic migrations (`migrations/`,
+baseline `0001`): `uv run python -m stardb.migrate upgrade` on every deploy (`check`, `stamp` also exist, `stardb/migrate.py`).
+`init_db` never alters a server database and the API refuses to start on one that is not at the current revision. SQLite files
+keep the automatic create-and-add-columns path. A change to `models.py` needs `uv run alembic revision --autogenerate -m "..."`
+against a database at the previous revision (DATABASE_URL), a read of the file, and a commit; `tests/test_migrations.py` fails when
+models and migrations differ. Free-text columns are `Text` (PostgreSQL enforces `String(n)`). `scripts/sqlite_to_postgres.py
+<file>` copies a SQLite database (and its jobs file) into an empty migrated PostgreSQL and checks the row counts.
+`scripts/postgres_roles.sql` makes `stardb_app` (writes, for `DATABASE_URL`) and `stardb_readonly` (`DATABASE_URL_READONLY`: requests
+read through it, only jobs write); `scripts/backup_postgres.sh` takes a `pg_dump` and deletes old ones. Docker: `docker compose
+--profile postgres up -d` adds the `db` and a daily `backup` service (steps in `docker-compose.yml`). `tests/test_postgres.py`
+runs against a real server when `STARDB_TEST_POSTGRES_URL` names a scratch database (verified 2026-11-04 on PostgreSQL 16: migrate,
+copy, a SED-fit job, the read-only role).
 Dashboard: `uv run python -m stardb.serve` starts the API (:8000) and the dashboard (:8050) together; the pages only
 work while both processes run (a page left open after they stop does nothing, and shows an API warning if only the API
 is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
@@ -83,7 +97,8 @@ written without Docker on the development machine and have not been built there 
 ```
 config/catalogs.yaml        catalog → VizieR ID (or TAP table), columns, units, parameter names
 src/stardb/models.py        SQLAlchemy schema (stars, aliases, catalog_fetches, measurements, photometry, disks)
-src/stardb/db.py            engine/session factory, init_db() (also adds columns an older database lacks)
+src/stardb/db.py            engine/session factory, init_db() (also adds columns an older SQLite file lacks)
+src/stardb/migrate.py       Alembic migrations (migrations/): upgrade / check / stamp for PostgreSQL
 src/stardb/catalogs.py      load and validate catalogs.yaml
 src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py, limits.py (rate limits per service)
 src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)

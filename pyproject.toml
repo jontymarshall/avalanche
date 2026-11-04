@@ -22,6 +22,8 @@ dependencies = [
     "pyphot>=2.1.1",
     "waitress>=3.0.2",
     "artefact",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.13",
 ]
 
 [dependency-groups]

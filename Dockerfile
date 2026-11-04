@@ -28,6 +28,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 # the project itself, installed in place: the code finds config/ next to src/
 COPY src ./src
 COPY config ./config
+COPY migrations ./migrations
 COPY scripts ./scripts
 RUN uv sync --frozen --no-dev
 

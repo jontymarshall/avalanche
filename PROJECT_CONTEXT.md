@@ -161,4 +161,7 @@ and an audit table, (4) PostgreSQL with Alembic and backups, (5) a separate work
   for a public deployment; the dashboard cannot tell visitors apart.
 - [x] 3 done (2026-11-04): `jobs` table with submitter and times, kept as the audit trail, interrupted jobs failed at start-up.
   Still one process owns the jobs (a second would fail the first's running jobs at start-up); a separate worker is step 5.
-- [ ] 4 and 5 open.
+- [x] 4 done (2026-11-04): `DATABASE_URL`, Alembic baseline, `stardb.migrate`, SQLite copy script, two roles, `pg_dump` backup,
+  compose `db` + `backup` profile; run against a real PostgreSQL 16 (pgserver), not through Docker (the daemon was off).
+  Backups still need copying off the machine; the Docker setup is untested.
+- [ ] 5 open.
