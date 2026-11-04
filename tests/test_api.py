@@ -79,7 +79,9 @@ def add_star(factory, oid: int, name: str, **values) -> int:  # noqa: ANN001
 
 
 def test_health_counts_the_stars(client, factory) -> None:  # noqa: ANN001
-    assert client.get("/health").json() == {"status": "ok", "stars": 0, "writes": "open"}
+    assert client.get("/health").json() == {
+        "status": "ok", "stars": 0, "writes": "open", "queued_jobs": 0, "oldest_queued_seconds": None,
+    }  # fmt: skip
     add_star(factory, 1, "HD 1")
     assert client.get("/health").json()["stars"] == 1
 

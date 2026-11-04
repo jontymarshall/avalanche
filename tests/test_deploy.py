@@ -1,3 +1,4 @@
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -79,10 +80,52 @@ def test_compose_publishes_on_this_machine_only_and_mounts_the_data() -> None:
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     service = compose["services"]["stardb"]
     assert all(port.startswith("127.0.0.1:") for port in service["ports"])
-    assert "./data:/app/data" in service["volumes"]
+    assert "${STARDB_DATA_DIR:-./data}:/app/data" in service["volumes"]
     assert {"STARDB_SIMBAD_SERVER", "STARDB_VIZIER_SERVER", "ADS_API_TOKEN"} <= set(service["environment"])
 
 
 @pytest.mark.parametrize("pattern", ["data", ".venv", "*.sqlite"])
 def test_the_image_leaves_out_the_data_and_the_virtual_environment(pattern: str) -> None:
     assert pattern in (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
+
+
+def test_the_image_is_built_in_two_stages_from_pinned_bases_and_runs_unprivileged() -> None:
+    lines = (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    bases = [line for line in lines if line.startswith("FROM ")]
+    assert len(bases) == 2 and all("@sha256:" in line for line in bases)  # build stage, then the run stage
+    run_stage = "\n".join(lines[lines.index(bases[1]) :])
+    assert "git" not in run_stage and "USER stardb" in run_stage and "--no-create-home" in run_stage
+    assert (
+        "HOME=/tmp" in run_stage and "NUMBA_CACHE_DIR=/tmp/numba" in run_stage
+    )  # caches go where it can write
+
+
+def test_the_application_containers_are_hardened_and_the_worker_is_optional() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    for name in ("stardb", "worker"):
+        service = compose["services"][name]
+        assert service["read_only"] is True and service["cap_drop"] == ["ALL"] and service["init"] is True
+        assert (
+            "no-new-privileges:true" in service["security_opt"]
+            and service["pids_limit"]
+            and service["mem_limit"]
+        )
+        assert service["user"].startswith("${STARDB_UID") and any(
+            m.startswith("/tmp") for m in service["tmpfs"]
+        )
+    worker = compose["services"]["worker"]
+    assert worker["profiles"] == ["worker"] and worker["command"] == ["python", "-m", "stardb.worker"]
+    assert worker["healthcheck"]["test"][-2:] == ["stardb.worker", "check"] and worker["stop_grace_period"]
+    assert "ports" not in worker and compose["services"]["stardb"]["environment"]["STARDB_JOBS"].endswith(
+        "inline}"
+    )
+    for name in ("db", "backup"):  # the database images are pinned too
+        assert "@sha256:" in compose["services"][name]["image"]
+
+
+def test_secrets_and_backups_stay_out_of_the_image_and_the_runtime_leaves_out_the_paper_tools() -> None:
+    assert {".env", "backups"} <= set((ROOT / ".dockerignore").read_text(encoding="utf-8").split())
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    runtime = " ".join(project["project"]["dependencies"])
+    assert "pdfplumber" not in runtime and "pyphot" not in runtime
+    assert {"papers", "filters"} <= set(project["project"]["optional-dependencies"])

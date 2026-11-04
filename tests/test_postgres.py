@@ -8,6 +8,7 @@ database: each test empties its `public` schema first. For example, with Docker:
 
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -88,3 +89,23 @@ def test_the_sqlite_copy_script(engine, tmp_path) -> None:  # noqa: ANN001
         session.add(new)
         session.commit()  # the id counter was moved past the copied row
         assert new.id > 1
+
+
+def test_two_workers_never_take_the_same_job(engine) -> None:  # noqa: ANN001
+    migrate.upgrade(engine)
+    factory = make_session_factory(engine)
+    queue = JobManager(factory, external=True)
+    ids = [queue.submit("fetch", f"HD {n}", None).id for n in range(20)]
+    taken: list[str] = []
+
+    def take(worker: str) -> None:
+        mine = JobManager(factory, external=True)
+        while job := mine.claim_next(worker):
+            taken.append(job.id)
+
+    threads = [threading.Thread(target=take, args=(f"w{n}",)) for n in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert sorted(taken) == sorted(ids)

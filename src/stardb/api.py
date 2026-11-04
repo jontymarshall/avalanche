@@ -19,6 +19,7 @@ token, and no GET ever starts one.
 """
 
 import logging
+import os
 from collections.abc import Callable
 from typing import Annotated, Literal
 
@@ -39,25 +40,22 @@ from stardb.db import (
 )
 from stardb.ingest.simbad import resolve_name
 from stardb.ingest.vizier import QueryFunction
-from stardb.jobs import JobManager, ProgressFn, Work, jobs_session_factory
+from stardb.jobs import JobManager, Work, jobs_session_factory
 from stardb.models import Star, normalize_name
 from stardb.sed.curves import sed_curves
-from stardb.sed.fit import fit_star_sed
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.services import (
     MAX_PAGE_SIZE,
     Resolver,
     UnknownColumnError,
     cache_days,
-    fetch_summary,
-    get_or_fetch_star,
     query_stars,
-    refresh_star,
     star_detail,
     star_points,
     stars_csv,
     table_schema,
 )
+from stardb.work import make_work
 
 logger = logging.getLogger(__name__)
 
@@ -175,33 +173,22 @@ def create_app(
         return star
 
     def work_for(action: str, name: str, max_age_days: float | None = None) -> Work:
-        def fetch(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
-            star = get_or_fetch_star(session, name, resolver=resolver, query=query, progress=progress)
-            return fetch_summary(star), star.main_id
-
-        def refresh(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
-            star = refresh_star(session, name, query=query, max_age_days=max_age_days, progress=progress)
-            return fetch_summary(star), star.main_id
-
-        def fit(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
-            progress("fitting the photosphere and the disk")
-            star = stored_star(session, name)
-            chosen = grid() if callable(grid) else (grid or load_grid())
-            report = fit_star_sed(session, star, grid=chosen)
-            session.commit()
-            disks = ", ".join(f"{kind}: {status}" for kind, status in report.disk_status.items())
-            return f"star {report.stellar_status}" + (f"; {disks}" if disks else ""), star.main_id
-
-        return {"fetch": fetch, "refresh": refresh, "fit": fit}[action]
+        return make_work(action, name, max_age_days, resolver=resolver, query=query, grid=grid)
 
     @app.get("/health")
     def health() -> dict[str, object]:
         with session_factory() as session:
-            return {
-                "status": "ok",
-                "stars": session.scalar(select(func.count()).select_from(Star)),
-                "writes": "open" if tokens is None else "token",  # who may start jobs
-            }
+            stars = session.scalar(select(func.count()).select_from(Star))
+        waiting, oldest = manager.queue_state()
+        return {
+            "status": "ok",
+            "stars": stars,
+            "writes": "open" if tokens is None else "token",  # who may start jobs
+            "queued_jobs": waiting,
+            "oldest_queued_seconds": None
+            if oldest is None
+            else round(oldest),  # growing: no worker is running
+        }
 
     @app.get("/star/{name:path}")
     def star(name: str) -> JSONResponse:
@@ -300,7 +287,7 @@ def create_app(
                 stored_star(session, name)
         logger.info("%s started %s of %r", writer, request.action, name)
         work = work_for(request.action, name, request.max_age_days)
-        return manager.submit(request.action, name, work, writer).as_dict()
+        return manager.submit(request.action, name, work, writer, request.max_age_days).as_dict()
 
     @app.post("/jobs/batch", status_code=202)
     def start_batch(request: BatchRequest, writer: Writer) -> dict[str, object]:
@@ -328,7 +315,7 @@ def create_app(
                 continue
             queued.append(
                 manager.submit(
-                    request.action, name, work_for(request.action, name, max_age), writer
+                    request.action, name, work_for(request.action, name, max_age), writer, max_age
                 ).as_dict()
             )
         return {"jobs": queued, "skipped": skipped}
@@ -365,14 +352,17 @@ def create_default_app() -> FastAPI:
     DATABASE_URL (PostgreSQL, migrated first: `stardb.migrate`) or STARDB_DB (another SQLite file) picks the
     database, and STARDB_API_TOKENS (see `stardb.auth`) requires a token for starting jobs. With
     DATABASE_URL_READONLY too, requests read through that (a role that cannot write) and only the jobs write.
+    STARDB_JOBS=external makes this process only queue jobs; `stardb.worker` processes run them.
     """
     engine = make_engine(database_url())
     init_db(engine)
     factory = make_session_factory(engine)
     read_url = database_url("DATABASE_URL_READONLY")
     read_factory = make_session_factory(make_engine(read_url)) if read_url else factory
-    manager = JobManager(factory, jobs_factory=jobs_session_factory(engine, factory))
-    interrupted = manager.recover_interrupted()  # this process owns the jobs: none can still be running
-    if interrupted:
-        logger.warning("marked %d job(s) left over from the last run as failed", interrupted)
+    external = os.environ.get("STARDB_JOBS", "inline") == "external"  # a worker process runs the jobs
+    manager = JobManager(factory, jobs_factory=jobs_session_factory(engine, factory), external=external)
+    if not external:
+        interrupted = manager.recover_interrupted()  # this process owns the jobs: none can still be running
+        if interrupted:
+            logger.warning("marked %d job(s) left over from the last run as failed", interrupted)
     return create_app(read_factory, jobs=manager, tokens=tokens_from_environment() or None)

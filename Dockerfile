@@ -1,23 +1,23 @@
-# stardb: the API (port 8000) and the dashboard (port 8050) in one container.
+# stardb: one image for the API (port 8000) with the dashboard (port 8050), and for the job worker.
 #
 #   docker compose up --build        then open http://127.0.0.1:8050/
+#   docker compose --profile worker up -d     also run the jobs in a separate worker (STARDB_JOBS=external)
 #
-# The database and the PHOENIX model cache live in ./data on the host (mounted at /app/data), not in the image.
-FROM python:3.12-slim
+# The database lives in ./data on the host (mounted at /app/data), or in PostgreSQL; the PHOENIX grid is in the image
+# (config/phoenix_grid.npz). The base image is pinned by digest: to update it, pull python:3.12-slim, copy its new
+# digest here (`docker inspect --format '{{index .RepoDigests 0}}' python:3.12-slim`), rebuild and run the tests.
+
+# --- build: needs git (artefact is installed from GitHub); none of this reaches the final image -------------------
+FROM python:3.12-slim@sha256:b18b261e1b4974b4f321451ad5251ded85abb22c2b8b262da527dda1d031ab30 AS build
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
 
-# artefact is installed from GitHub, which needs git
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
-# numba (used by artefact) keeps its compiled code in a place the non-root user can write
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    PYTHONUNBUFFERED=1 \
-    NUMBA_CACHE_DIR=/tmp/numba \
-    STARDB_HOST=0.0.0.0 \
-    STARDB_DB=/app/data/stardb.sqlite
+    UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /app
 
@@ -25,17 +25,34 @@ WORKDIR /app
 COPY pyproject.toml uv.lock CLAUDE.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-# the project itself, installed in place: the code finds config/ next to src/
+# the project itself, installed in place: the code finds config/ and migrations/ next to src/
 COPY src ./src
 COPY config ./config
 COPY migrations ./migrations
 COPY scripts ./scripts
 RUN uv sync --frozen --no-dev
 
-RUN useradd --create-home stardb && mkdir -p /app/data && chown stardb /app/data
-USER stardb
+# --- run: Python and the finished environment only ----------------------------------------------------------------
+FROM python:3.12-slim@sha256:b18b261e1b4974b4f321451ad5251ded85abb22c2b8b262da527dda1d031ab30
 
-ENV PATH="/app/.venv/bin:$PATH"
+# an unprivileged user that owns nothing and has no home: the root filesystem can then be read-only. The code is
+# root-owned and cannot be changed by the application; only /app/data and /tmp are written.
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin stardb \
+    && mkdir -p /app/data && chown stardb /app/data
+
+COPY --from=build /app /app
+
+# numba (used by artefact) and astropy keep caches: put them, and HOME, in /tmp
+ENV PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
+    NUMBA_CACHE_DIR=/tmp/numba \
+    XDG_CACHE_HOME=/tmp/cache \
+    PATH="/app/.venv/bin:$PATH" \
+    STARDB_HOST=0.0.0.0 \
+    STARDB_DB=/app/data/stardb.sqlite
+
+WORKDIR /app
+USER stardb
 EXPOSE 8000 8050
 VOLUME /app/data
 

@@ -1,6 +1,10 @@
-# One container: the API (8000) and the dashboard (8050). The ports are published on this machine only. To expose
-# them, put a TLS proxy in front, set STARDB_API_TOKENS (python -m stardb.auth new <name>) and STARDB_API_TOKEN for
-# the dashboard, and set STARDB_ALLOW_OPEN to 0.
+# The API (8000) and the dashboard (8050) in one container; optionally a job worker and PostgreSQL. The ports are
+# published on this machine only. To expose them, put a TLS proxy in front, set STARDB_API_TOKENS
+# (python -m stardb.auth new <name>) and STARDB_API_TOKEN for the dashboard, and set STARDB_ALLOW_OPEN to 0.
+#
+# A separate worker (long fits no longer share a process with requests; the API can restart without touching
+# running jobs):
+#   STARDB_JOBS=external docker compose --profile worker up -d --build
 #
 # PostgreSQL instead of the SQLite file (recommended for a shared deployment):
 #   1. put POSTGRES_PASSWORD=... in .env, then:  docker compose --profile postgres up -d db
@@ -8,36 +12,74 @@
 #        docker compose run --rm stardb python -m stardb.migrate upgrade
 #   3. optional: copy the SQLite data:  docker compose run --rm stardb python scripts/sqlite_to_postgres.py data/stardb.sqlite
 #   4. docker compose --profile postgres up -d     (also starts the daily backup into ./backups)
-# The database is not published; only the stardb container reaches it. See scripts/postgres_roles.sql for the
-# read-only role (DATABASE_URL_READONLY) and scripts/backup_postgres.sh.
+# The database is not published; only the stardb and worker containers reach it. See scripts/postgres_roles.sql
+# for the read-only role (DATABASE_URL_READONLY) and scripts/backup_postgres.sh.
+#
+# Hardening shared by the stardb and worker containers: no root, a read-only root filesystem (only /tmp and the
+# data folder are written), no Linux capabilities, no privilege escalation, a process and memory limit, and an
+# init process to pass signals on. On Linux, ./data must be writable by STARDB_UID (default 10001).
+
+x-stardb: &stardb
+  build: .
+  image: stardb:latest
+  restart: unless-stopped
+  init: true
+  user: "${STARDB_UID:-10001}:${STARDB_GID:-10001}"
+  read_only: true
+  tmpfs:
+    - /tmp:size=1g,mode=1777
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  mem_limit: ${STARDB_MEM_LIMIT:-6g}
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "5"}
+  volumes:
+    - ${STARDB_DATA_DIR:-./data}:/app/data   # stardb.sqlite (unless DATABASE_URL is set)
+  environment: &stardb-environment
+    # set these on a network that cannot reach the CDS (Strasbourg); see CLAUDE.md
+    STARDB_SIMBAD_SERVER: ${STARDB_SIMBAD_SERVER:-simbad.cds.unistra.fr}
+    STARDB_VIZIER_SERVER: ${STARDB_VIZIER_SERVER:-}
+    STARDB_VIZIER_SCHEME: ${STARDB_VIZIER_SCHEME:-https}
+    ADS_API_TOKEN: ${ADS_API_TOKEN:-}
+    STARDB_FETCH_WORKERS: ${STARDB_FETCH_WORKERS:-6}
+    STARDB_JOB_WORKERS: ${STARDB_JOB_WORKERS:-2}
+    STARDB_CACHE_DAYS: ${STARDB_CACHE_DAYS:-30}
+    DATABASE_URL: ${DATABASE_URL:-}                    # PostgreSQL; empty: the SQLite file in ./data
+    DATABASE_URL_READONLY: ${DATABASE_URL_READONLY:-}  # optional role that cannot write, used for requests
+
 services:
   stardb:
-    build: .
-    image: stardb:latest
-    restart: unless-stopped
+    <<: *stardb
     ports:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:8050:8050"
-    volumes:
-      - ./data:/app/data   # stardb.sqlite and phoenix_grid.npz (the PHOENIX cache the SED fits need)
     environment:
-      # set these on a network that cannot reach the CDS (Strasbourg); see CLAUDE.md
-      STARDB_SIMBAD_SERVER: ${STARDB_SIMBAD_SERVER:-simbad.cds.unistra.fr}
-      STARDB_VIZIER_SERVER: ${STARDB_VIZIER_SERVER:-}
-      STARDB_VIZIER_SCHEME: ${STARDB_VIZIER_SCHEME:-https}
-      ADS_API_TOKEN: ${ADS_API_TOKEN:-}
+      <<: *stardb-environment
       STARDB_API_TOKENS: ${STARDB_API_TOKENS:-}   # name:sha256 entries; who may start jobs through the API
       STARDB_API_TOKEN: ${STARDB_API_TOKEN:-}     # the token the dashboard sends; without it the dashboard is read-only
       STARDB_ALLOW_OPEN: ${STARDB_ALLOW_OPEN:-1}  # 1: start without tokens (safe only while the ports are local)
-      STARDB_FETCH_WORKERS: ${STARDB_FETCH_WORKERS:-6}
-      STARDB_JOB_WORKERS: ${STARDB_JOB_WORKERS:-2}
-      STARDB_CACHE_DAYS: ${STARDB_CACHE_DAYS:-30}
-      DATABASE_URL: ${DATABASE_URL:-}                    # PostgreSQL; empty: the SQLite file in ./data
-      DATABASE_URL_READONLY: ${DATABASE_URL_READONLY:-}  # optional role that cannot write, used for requests
+      STARDB_JOBS: ${STARDB_JOBS:-inline}         # external: only queue jobs, the worker service runs them
+
+  worker:
+    <<: *stardb
+    profiles: ["worker"]
+    command: ["python", "-m", "stardb.worker"]
+    stop_grace_period: 2m   # time to finish running jobs after a stop (STARDB_STOP_GRACE, default 120 s)
+    environment:
+      <<: *stardb-environment
+      STARDB_WORKER_ID: ${STARDB_WORKER_ID:-worker}  # unique and stable for each worker
+    healthcheck:
+      test: ["CMD", "python", "-m", "stardb.worker", "check"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
 
   db:
     profiles: ["postgres"]
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
     restart: unless-stopped
     environment:
       POSTGRES_USER: stardb
@@ -53,7 +95,7 @@ services:
 
   backup:
     profiles: ["postgres"]
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
     restart: unless-stopped
     depends_on:
       db:

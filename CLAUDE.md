@@ -38,6 +38,14 @@ kept after they end, so a restart loses no history and the table is the audit tr
 text is memory only. On SQLite the table is in its own file, `<database>.jobs.sqlite` (`jobs_session_factory`), because a job holds the main
 file's write lock while it fetches and queueing another must not wait; on PostgreSQL it shares the database. SQLite connections wait up to
 30 s for a lock and use WAL.
+**Worker**: by default the API process runs the jobs on its own threads (inline). With `STARDB_JOBS=external` it only queues them, and
+`uv run python -m stardb.worker` (any number, each with its own stable `STARDB_WORKER_ID`, default "worker"; `STARDB_JOB_WORKERS` jobs at
+once each) takes the oldest queued job with an atomic claim (`JobManager.claim_next`), runs it (`stardb/work.py`, shared with the API) and
+takes the next. Progress is written to the table (except when the table shares one SQLite file with the jobs' sessions) so the API
+shows it. At start-up a worker fails only the jobs its own previous run left running, never queued jobs or other workers' jobs; on
+SIGTERM it finishes running jobs (`STARDB_STOP_GRACE`, default 120 s). `/health` reports `queued_jobs` and `oldest_queued_seconds`
+(a growing queue means no worker is running); `python -m stardb.worker check` reads the heartbeat file (the Docker health check).
+Jobs cannot be cancelled, and a job killed mid-run is marked failed, not retried.
 **PostgreSQL**: set `DATABASE_URL=postgresql://user:password@host/stardb` (wins over `STARDB_DB`; `db.database_url`, pool size
 `STARDB_DB_POOL`, default 10, connections tested before use). Its schema is changed only by Alembic migrations (`migrations/`,
 baseline `0001`): `uv run python -m stardb.migrate upgrade` on every deploy (`check`, `stamp` also exist, `stardb/migrate.py`).
@@ -89,9 +97,17 @@ grid (2.4 MB) is committed as `config/phoenix_grid.npz` and copied into the imag
 clear error). Rebuild it from the 3.5 GB files only to change the grid, then update the checksum.
 Compose passes `STARDB_SIMBAD_SERVER`, `STARDB_VIZIER_SERVER`, `STARDB_VIZIER_SCHEME`, `ADS_API_TOKEN` and the
 `STARDB_FETCH_WORKERS` / `STARDB_JOB_WORKERS` / `STARDB_CACHE_DAYS` settings from the shell or a `.env` file. There is no
-login unless tokens are set (see Login), so the ports are published on 127.0.0.1 only. Run exactly one container: it owns the jobs and marks any left over from the last run as failed at start-up.
-`stardb.serve` listens on `STARDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress. The Docker files were
-written without Docker on the development machine and have not been built there (the tests check them only statically).
+login unless tokens are set (see Login), so the ports are published on 127.0.0.1 only. Run exactly one `stardb` container (inline mode
+it owns the jobs and fails any left over from the last run at start-up); with `STARDB_JOBS=external docker compose --profile worker up -d`
+a `worker` container (same image, `python -m stardb.worker`) runs them instead. `STARDB_DATA_DIR` moves the data folder.
+`stardb.serve` listens on `STARDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress.
+The image is built in two stages from `python:3.12-slim` pinned by digest (update steps in the Dockerfile; git and the build tools stay in
+the first stage; `pdfplumber` and `pyphot` are the extras `papers` and `filters`, left out of the image, ~1.4 GB, mostly numba/llvmlite,
+scipy, pandas, plotly). `stardb` and `worker` run as uid 10001 (`STARDB_UID`; on Linux `./data` must be writable by it) with a read-only root
+filesystem (only `/tmp` and `/app/data` are written; HOME and the numba / astropy caches are in `/tmp`), no capabilities, no new
+privileges, a process and memory limit (`STARDB_MEM_LIMIT`, default 6g), an init process and size-capped logs. **Built and run 2026-11-04**
+(Docker Desktop, Windows): both containers healthy, a fit queued through the API ran in the worker, writes outside `/tmp` and `/app/data`
+refused, no capabilities. Not tried: the `db` and `backup` services, Linux bind-mount permissions, a proxy in front.
 
 ## Architecture
 ```
@@ -106,7 +122,9 @@ src/stardb/filters/         library.py (filter curves in config/filters/), bands
                             svo.py (download), alma.py (spectral-window filters); python -m stardb.filters missing
 src/stardb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
 src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry(), query_stars(), star_detail()
-src/stardb/jobs.py          JobManager: background fetch / refresh / fit jobs on worker threads, one session each
+src/stardb/jobs.py          JobManager: queue, claim and run fetch / refresh / fit jobs (jobs table), one session each
+src/stardb/work.py          make_work(): what a fetch, refresh or fit job does (used by the API and the worker)
+src/stardb/worker.py        `python -m stardb.worker`: runs queued jobs in its own process
 src/stardb/api.py           FastAPI: /star/{name}, /sed/{name} (plot curves), /stars (filters), /jobs, /health
 src/stardb/sed/curves.py    sed_curves(): photometry points and fitted curves rebuilt from stored values (no refit)
 src/stardb/dashboard/       Dash: app.py (routing, single-star page `/`), group_page.py (layout + callbacks of `/group`),

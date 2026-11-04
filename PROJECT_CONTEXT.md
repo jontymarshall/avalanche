@@ -164,4 +164,8 @@ and an audit table, (4) PostgreSQL with Alembic and backups, (5) a separate work
 - [x] 4 done (2026-11-04): `DATABASE_URL`, Alembic baseline, `stardb.migrate`, SQLite copy script, two roles, `pg_dump` backup,
   compose `db` + `backup` profile; run against a real PostgreSQL 16 (pgserver), not through Docker (the daemon was off).
   Backups still need copying off the machine; the Docker setup is untested.
-- [ ] 5 open.
+- [x] 5 done (2026-11-04): `stardb.worker` and `STARDB_JOBS=external` (atomic claim, progress in the table, per-worker recovery,
+  heartbeat check, queue age in `/health`); migration 0002; two-stage image pinned by digest, unprivileged, read-only, no
+  capabilities, limits; compose `worker` profile. Built and run in Docker Desktop (API container queued a fit, worker container ran it) and
+  across real processes on PostgreSQL 16. Left: a TLS login proxy, off-machine backups, retries and cancellation for jobs,
+  Linux permissions and the `db` / `backup` services untried, image is 1.4 GB.

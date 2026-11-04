@@ -450,8 +450,13 @@ class JobRecord(Base):
     name: Mapped[str] = mapped_column(String(200))  # the star name as requested
     status: Mapped[str] = mapped_column(String(16), index=True)  # queued, running, done or failed
     message: Mapped[str] = mapped_column(Text, default="")
+    progress: Mapped[str | None] = mapped_column(Text, default="")  # what a running job is doing now
     star: Mapped[str | None] = mapped_column(String(200))  # the star's main_id once known
     submitted_by: Mapped[str] = mapped_column(String(100), default="anonymous")  # the token's name
+    max_age_days: Mapped[float | None] = mapped_column(
+        Float
+    )  # refresh only: keep catalogs fetched this recently
+    claimed_by: Mapped[str | None] = mapped_column(String(100))  # the worker that runs or ran it
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -16,6 +16,11 @@ at start-up.
 On SQLite a running job can hold the database's one write lock for minutes (a fetch writes as it goes), and
 queueing another job must not wait for it. So there the job table lives in its own file next to the database
 (`jobs_session_factory`); on PostgreSQL it shares the main database.
+
+Two ways to run them. Inline (the default): the API process runs the jobs on its own threads. External
+(`external=True`, STARDB_JOBS=external): the API only queues them, and one or more worker processes
+(`stardb.worker`) take them from the table with `claim_next`, so a long fit never competes with requests and
+the API can restart without touching running jobs.
 """
 
 import logging
@@ -28,10 +33,10 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from stardb.db import make_engine, make_session_factory
+from stardb.db import add_missing_columns, make_engine, make_session_factory
 from stardb.models import JobRecord, normalize_name
 
 logger = logging.getLogger(__name__)
@@ -50,6 +55,7 @@ class Job:
     progress: str = ""  # what a running job is doing now, e.g. "7 of 22 catalogs (allwise)"
     star: str | None = None  # the star's main_id once known
     submitted_by: str = "anonymous"  # the API token's name
+    claimed_by: str | None = None  # the worker running it
     created_at: str = ""
     started_at: str | None = None
     finished_at: str | None = None
@@ -66,6 +72,7 @@ def jobs_session_factory(engine: Engine, main: sessionmaker[Session]) -> session
         return main
     jobs_engine = make_engine(f"sqlite:///{Path(path).with_suffix('.jobs.sqlite')}")
     JobRecord.__table__.create(jobs_engine, checkfirst=True)
+    add_missing_columns(jobs_engine)  # a jobs file made by an older version
     return make_session_factory(jobs_engine)
 
 
@@ -79,7 +86,8 @@ def _iso(moment: datetime | None) -> str | None:
 def _job(record: JobRecord) -> Job:
     return Job(
         id=record.id, action=record.action, name=record.name, status=record.status, message=record.message,
-        star=record.star, submitted_by=record.submitted_by,
+        progress=record.progress or "", star=record.star, submitted_by=record.submitted_by,
+        claimed_by=record.claimed_by,
         created_at=_iso(record.created_at) or "", started_at=_iso(record.started_at),
         finished_at=_iso(record.finished_at),
     )  # fmt: skip
@@ -100,38 +108,66 @@ def job_workers() -> int:
 
 
 class JobManager:
-    """Runs jobs on an executor and keeps every job in the database."""
+    """Queues jobs, runs them (on an executor, or by `claim_next` and `run_claimed` in a worker) and keeps
+    every job in the database."""
 
     def __init__(
         self,
         session_factory: sessionmaker[Session],
         executor: Executor | None = None,
         jobs_factory: sessionmaker[Session] | None = None,
+        *,
+        external: bool = False,
     ) -> None:
-        """`session_factory` gives each job its session; `jobs_factory` (default: same) holds the table."""
+        """`session_factory` gives each job its session; `jobs_factory` (default: same) holds the table.
+        With `external` the manager only queues: a worker process runs the jobs."""
         self._session_factory = session_factory
         self._jobs_factory = jobs_factory or session_factory
-        self._executor = executor or ThreadPoolExecutor(
-            max_workers=job_workers(), thread_name_prefix="stardb-job"
+        self._external = external
+        # Progress goes into the table (so another process can read it), except when the table shares a SQLite
+        # file with the jobs' sessions: one may hold the write lock, so there it stays in memory.
+        shared_sqlite = (
+            self._jobs_factory is session_factory and session_factory.kw["bind"].dialect.name == "sqlite"
+        )
+        self._persist_progress = not shared_sqlite
+        self._executor = (
+            None
+            if external
+            else executor or ThreadPoolExecutor(max_workers=job_workers(), thread_name_prefix="stardb-job")
         )
         self._lock = threading.Lock()  # makes "is it already running?" and "queue it" one step
         self._progress: dict[str, str] = {}  # job id -> what it is doing now (running jobs only)
 
-    def recover_interrupted(self) -> int:
-        """Mark every job still queued or running as failed (its server is gone). Returns how many.
+    def recover_interrupted(self, worker_id: str | None = None) -> int:
+        """Mark the jobs a stopped process left as failed. Returns how many.
 
-        Call once at start-up, and only from the process that runs the jobs: another process's running jobs
-        would be wrongly failed."""
+        Inline (no `worker_id`): every job still queued or running, since the one process that ran them is
+        gone; call it only from that process. A worker passes its own id and loses only the jobs it was
+        running; queued jobs wait for the next worker, and other workers' jobs are left alone."""
+        if worker_id is None:
+            wanted = JobRecord.status.in_(ACTIVE)
+        else:
+            wanted = (JobRecord.status == "running") & (JobRecord.claimed_by == worker_id)
         with self._jobs_factory() as session:
-            stale = session.scalars(select(JobRecord).where(JobRecord.status.in_(ACTIVE))).all()
+            stale = session.scalars(select(JobRecord).where(wanted)).all()
             for record in stale:
                 record.status, record.message = "failed", INTERRUPTED
                 record.finished_at = datetime.now(UTC)
             session.commit()
         return len(stale)
 
-    def submit(self, action: str, name: str, work: Work, submitted_by: str = "anonymous") -> Job:
-        """Queue `work` and return its Job, or the running job for the same action and star."""
+    def submit(
+        self,
+        action: str,
+        name: str,
+        work: Work | None,
+        submitted_by: str = "anonymous",
+        max_age_days: float | None = None,
+    ) -> Job:
+        """Queue a job and return it, or the queued or running job for the same action and star.
+
+        Inline, `work` runs on a thread now. External, `work` is not used: the worker builds its own from the
+        action, name and `max_age_days`."""
         wanted = normalize_name(name)
         with self._lock, self._jobs_factory() as session:
             active = session.scalars(
@@ -141,13 +177,52 @@ class JobManager:
                 if normalize_name(record.name) == wanted:
                     return self._with_progress(_job(record))
             record = JobRecord(
-                id=uuid.uuid4().hex[:12], action=action, name=name, status="queued", submitted_by=submitted_by
-            )
+                id=uuid.uuid4().hex[:12], action=action, name=name, status="queued",
+                submitted_by=submitted_by, max_age_days=max_age_days,
+            )  # fmt: skip
             session.add(record)
             session.commit()
             job_id = record.id
-        self._executor.submit(self._run, job_id, work)
+        if self._executor is not None and work is not None:
+            self._executor.submit(self._run, job_id, work)
         return self.get(job_id)  # an inline executor has finished it already
+
+    def claim_next(self, worker_id: str) -> Job | None:
+        """Take the oldest queued job for this worker (it becomes running), or None if none is waiting.
+
+        Several workers may call this at once: the update only succeeds for the one that finds the job still
+        queued, so each job is taken once."""
+        oldest_first = (JobRecord.created_at, JobRecord.id)
+        with self._jobs_factory() as session:
+            waiting = session.scalars(
+                select(JobRecord.id).where(JobRecord.status == "queued").order_by(*oldest_first).limit(10)
+            ).all()
+            for job_id in waiting:
+                taken = session.execute(
+                    update(JobRecord)
+                    .where(JobRecord.id == job_id, JobRecord.status == "queued")
+                    .values(status="running", claimed_by=worker_id, started_at=datetime.now(UTC))
+                )
+                session.commit()
+                if taken.rowcount == 1:
+                    return self.get(job_id)
+        return None
+
+    def queue_state(self) -> tuple[int, float | None]:
+        """(jobs waiting, seconds the oldest has waited or None). A queue that only grows: no worker."""
+        with self._jobs_factory() as session:
+            queued = select(JobRecord.created_at).where(JobRecord.status == "queued")
+            times = session.scalars(queued.order_by(JobRecord.created_at)).all()
+        if not times:
+            return 0, None
+        oldest = times[0] if times[0].tzinfo else times[0].replace(tzinfo=UTC)
+        return len(times), (datetime.now(UTC) - oldest).total_seconds()
+
+    def spec(self, job_id: str) -> tuple[str, str, float | None] | None:
+        """(action, name, max_age_days) of a job: what a worker needs to build its work."""
+        with self._jobs_factory() as session:
+            record = session.get(JobRecord, job_id)
+            return (record.action, record.name, record.max_age_days) if record else None
 
     def get(self, job_id: str) -> Job | None:
         with self._jobs_factory() as session:
@@ -163,8 +238,16 @@ class JobManager:
             return [self._with_progress(_job(r)) for r in records]
 
     def _with_progress(self, job: Job) -> Job:
-        job.progress = self._progress.get(job.id, "") if job.status == "running" else ""
+        if job.status != "running":
+            job.progress = ""
+        elif job.id in self._progress:  # a job of this process: fresher than the table
+            job.progress = self._progress[job.id]
         return job
+
+    def _report(self, job_id: str, text: str) -> None:
+        self._progress[job_id] = text
+        if self._persist_progress:
+            self._update(job_id, progress=text)
 
     def _update(self, job_id: str, **fields: object) -> None:
         try:
@@ -178,17 +261,24 @@ class JobManager:
             logger.exception("could not update job %s", job_id)
 
     def _run(self, job_id: str, work: Work) -> None:
-        self._update(job_id, status="running", started_at=datetime.now(UTC))
+        self._update(job_id, status="running", started_at=datetime.now(UTC), claimed_by="api")
+        self.run_claimed(job_id, work)
+
+    def run_claimed(self, job_id: str, work: Work) -> None:
+        """Run `work` for a job that is already running (claimed) and record how it ended. Never raises."""
         try:
             with self._session_factory() as session:
-                message, star = work(session, lambda text: self._progress.__setitem__(job_id, text))
+                message, star = work(session, lambda text: self._report(job_id, text))
             outcome = ("done", message, star)
         except Exception as error:  # noqa: BLE001 - a failed job is reported, never raised into the worker
             logger.exception("job %s failed", job_id)
             outcome = ("failed", f"{type(error).__name__}: {error}"[:500], None)
         status, message, star = outcome
-        self._update(job_id, status=status, message=message, star=star, finished_at=datetime.now(UTC))
+        self._update(
+            job_id, status=status, message=message, star=star, progress="", finished_at=datetime.now(UTC)
+        )
         self._progress.pop(job_id, None)
 
     def shutdown(self) -> None:
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        if self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)

@@ -15,19 +15,24 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "dash>=2.18",
-    "pdfplumber>=0.11.10",
     "requests>=2.34.2",
     "lmfit>=1.3.4",
     "dust-extinction>=1.7",
-    "pyphot>=2.1.1",
     "waitress>=3.0.2",
     "artefact",
     "psycopg[binary]>=3.2",
     "alembic>=1.13",
 ]
 
+[project.optional-dependencies]
+# not needed to run the API, the dashboard or the worker, so the Docker image leaves them out
+papers = ["pdfplumber>=0.11.10"]  # reading paper PDFs (ingest/papers.py)
+filters = ["pyphot>=2.1.1"]  # cross-checking the filter library against pyphot
+
 [dependency-groups]
 dev = [
+    "pdfplumber>=0.11.10",
+    "pyphot>=2.1.1",
     "httpx>=0.28.1",
     "pytest>=8.0",
     "ruff>=0.6",
