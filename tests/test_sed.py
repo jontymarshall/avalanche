@@ -285,12 +285,13 @@ def test_fit_star_sed_stores_star_and_disk_results(session) -> None:
     report = fit_star_sed(session, star, grid=GRID)
     session.commit()
 
-    assert report.stellar_status == "ok" and report.mass_source == "main_sequence"
+    assert report.stellar_status == "ok" and report.mass_source == "mist"
     assert report.disk_status == {"free": "ok", "assumed_radius": "ok", "resolved_radius": "no_radius"}
     assert star.tstar == pytest.approx(TEFF, rel=0.03) and star.rstar == pytest.approx(RADIUS, rel=0.06)
     assert star.lstar_err_lo is not None and star.tstar_err_hi is not None
-    assert star.mstar == pytest.approx(float(main_sequence_mass(star.lstar)[0]))
-    assert star.mstar_source == "main_sequence" and star.age_myr is None and star.moving_group == "field"
+    assert star.mstar == pytest.approx(float(main_sequence_mass(star.lstar)[0]), rel=0.15)
+    assert star.mstar_source == "mist" and star.age_source == "mist" and star.moving_group == "field"
+    assert star.age_myr > 0 and star.age_err_lo_myr is not None and star.mstar_err_hi is not None
 
     row = session.scalars(select(StellarFitRow)).one()
     assert row.status == "ok" and row.extinction_av == 0.0 and "PHOENIX" in row.model_grid
@@ -351,6 +352,13 @@ def test_star_without_distance_is_reported(session) -> None:
     assert report.stellar_status == "no_distance" and star.lstar is None and report.disk_status == {}
 
 
+def test_without_the_isochrone_grid_the_main_sequence_relation_gives_the_mass(session, monkeypatch) -> None:
+    monkeypatch.setattr(fit_module.mist, "grid_available", lambda: False)
+    star = make_star(session)
+    fit_star_sed(session, star, grid=GRID)
+    assert star.mstar_source == "main_sequence" and star.age_myr is None
+
+
 def test_gaia_flame_mass_and_age_come_first(session) -> None:
     star = make_star(session)
     for name, value in [
@@ -380,7 +388,7 @@ def test_fit_all_stars_and_the_group_view(session) -> None:
     reports = fit_all_stars(session, grid=GRID)
     assert [r.stellar_status for r in reports] == ["ok"]
     row = wide_table(session, catalog_priority=[]).iloc[0]
-    assert row["moving_group"] == "field" and row["mstar_source"] == "main_sequence"
+    assert row["moving_group"] == "field" and row["mstar_source"] == "mist"
     assert row["disk_lambda0_um"] > 0 and row["disk_beta"] >= 0 and row["disk_dust_temperature_k"] > 0
 
 

@@ -213,9 +213,15 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   without one; [Fe/H] 0 +- 0.3), because photometry alone barely constrains them and, free, they inflate the Teff and
   radius errors tenfold. The `stellar_fits.message` records the priors. Treat log g and [Fe/H] as prior-dominated unless
   their errors are well inside the prior width. The Gaia `logg_gspphot` only starts the fit and is hidden from the menus.
-- **Mass and age**: mass from Gaia FLAME (`gaia_dr3_apsis` catalog), else MIST isochrones (not installed yet), else
-  the main-sequence mass-luminosity relation (`mstar_source` says which). Age from FLAME only, never overwriting an
-  uploaded age; otherwise empty. `moving_group` defaults to "field".
+- **Mass and age**: mass from Gaia FLAME (`gaia_dr3_apsis` catalog), else MIST isochrones (`sed/mist.py`), else
+  the main-sequence mass-luminosity relation (`mstar_source` says which). Age from FLAME, else MIST (`age_source`), never
+  overwriting an uploaded age. MIST v1.2 (vvcrit 0.4, [Fe/H] -4 to +0.5) is binned into the committed `config/mist_grid.npz`
+  (6 MB, SHA-256 in `config/mist_grid.sha256`; rebuild with `scripts/build_mist_grid.py` from the 221 MB
+  `MIST_v1.2_vvcrit0.4_basic_isos.txz`, waps.cfa.harvard.edu/MIST, extracted to `data/mist/`). The fitted Teff and L are
+  compared with the isochrone points of the nearest [Fe/H] (errors floored at 0.01 dex in Teff, 0.03 dex in L); the prior is
+  mass interval x Salpeter IMF x flat in age; mass and age are the weighted median and 16/84 percentiles. A main-sequence
+  star's age is loose (Sun-like: about +-3 Gyr): read the errors. Stars off the grid (white dwarfs) fall back to the
+  main-sequence relation and no age. `moving_group` defaults to "field".
 - **Disk**: fitted to the flux left after subtracting the star, three ways (`sed_fits` table):
   `free` (a modified blackbody, temperature fitted, radius = R_bb = (278.3/T)^2 sqrt(L)), `assumed_radius` (belt at
   R = R0 L^gamma from REASONS, Matra et al. 2025: R0 = 92 au, gamma = 0.14, confirmed) and `resolved_radius` (belt at a
@@ -281,7 +287,7 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   errors are not propagated (typically small); composition / porosity fitting, scattered light and image modelling are future
   GitHub requests; fluxes (Jy) are the uniform unit where possible; more IRS spectra wait on the Spitzer Heritage Archive.
   The star page has a "Download JSON" button (`app.star_json`: the record and the SED curves).
-- Not done: MIST isochrones with an age from them in stellar-parameter ingestion; a resolved extent for tau Ceti from a paper
+- Not done: a resolved extent for tau Ceti from a paper
   (Lawler+2014, ALMA and Herschel sizes) to check its small a_min; catalogues for a core database of debris discs.
 
 ## Conventions

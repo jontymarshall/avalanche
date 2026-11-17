@@ -271,7 +271,8 @@ SED-fitting method in detail.
 - The grain size distribution's largest size is fixed at 3 mm, and the dust mass depends on it (1 mm gives about
   20% less, 10 mm about 40% more for HD 10647). Grain composition is astronomical silicate only.
 - Scattered light is not modelled. The dust-model fits ignore it because it is faint beyond 4 micron.
-- Stellar masses use Gaia FLAME, else the main-sequence mass-luminosity relation; MIST isochrones are not installed.
+- Stellar masses and ages use Gaia FLAME, else MIST isochrones (`config/mist_grid.npz`); a main-sequence star's age from
+  temperature and luminosity alone is loose, so read its errors.
 - IRS spectra are included for HD 10647 only so far.
 - Pan-STARRS1 and GLIMPSE could not be reached on the VizieR mirrors tested.
 - Jobs cannot be cancelled, and a job interrupted by a restart is marked failed rather than retried.

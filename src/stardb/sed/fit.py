@@ -18,9 +18,11 @@ from sqlalchemy.orm import Session
 from stardb.filters.bands import BandResponse, load_mapping, missing_bands, response_for
 from stardb.models import Disk, Measurement, Photometry, SedFit, Star
 from stardb.models import StellarFit as StellarFitRow
+from stardb.sed import mist
 from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, load_tables, local_index
 from stardb.sed.disk import KINDS, DiskFit, DiskInputs, fit_disk
 from stardb.sed.dust import fit_disk_dust
+from stardb.sed.mist import MistResult
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.sed.stellar import (
     FEH_PRIOR,
@@ -208,12 +210,24 @@ def _set_quantity(target: object, name: str, quantity: Quantity, suffix: str = "
     setattr(target, f"{name}_err_hi{suffix}", quantity.err_hi)
 
 
-def adopt_mass_and_age(session: Session, star: Star, luminosity: Quantity, samples: np.ndarray) -> str | None:
-    """Mass: Gaia FLAME, else MIST isochrones (not installed yet), else the main-sequence relation.
+def _isochrone_result(star: Star) -> MistResult | None:
+    """The MIST mass and age for the star's fitted Teff and luminosity (None: no grid, or off the grid)."""
+    if star.tstar is None or star.lstar is None or not mist.grid_available():
+        return None
+    return mist.isochrone_mass_and_age(
+        Quantity(star.tstar, star.tstar_err_lo, star.tstar_err_hi),
+        Quantity(star.lstar, star.lstar_err_lo, star.lstar_err_hi),
+        star.feh,
+    )
 
-    Age: Gaia FLAME only (kept when someone else set it, e.g. an uploaded value); MIST is not installed, the
-    main-sequence assumption gives no age, so it stays empty. Returns where the mass came from.
+
+def adopt_mass_and_age(session: Session, star: Star, luminosity: Quantity, samples: np.ndarray) -> str | None:
+    """Mass: Gaia FLAME, else MIST isochrones (`sed.mist`), else the main-sequence relation.
+
+    Age: Gaia FLAME, else MIST (never over an age someone else set, e.g. an uploaded value; a star the
+    isochrones cannot place keeps no age). Returns where the mass came from.
     """
+    isochrone = _isochrone_result(star)
     mass = _measurement(session, star, FLAME_CATALOG, "mass_flame")
     if mass is not None:
         low = _measurement(session, star, FLAME_CATALOG, "mass_flame_lower")
@@ -221,8 +235,10 @@ def adopt_mass_and_age(session: Session, star: Star, luminosity: Quantity, sampl
         star.mstar, star.mstar_source = mass, "gaia_flame"
         star.mstar_err_lo = None if low is None else max(mass - low, 0.0)
         star.mstar_err_hi = None if high is None else max(high - mass, 0.0)
+    elif isochrone is not None:
+        _set_quantity(star, "mstar", isochrone.mass)
+        star.mstar_source = "mist"
     else:
-        # MIST isochrones would go here; they are not installed, so use the main-sequence relation
         value = float(main_sequence_mass(luminosity.value)[0])
         quantity = percentile_errors(value, main_sequence_mass(samples)) if len(samples) else Quantity(value)
         _set_quantity(star, "mstar", quantity)
@@ -235,6 +251,13 @@ def adopt_mass_and_age(session: Session, star: Star, luminosity: Quantity, sampl
         star.age_myr, star.age_source = age * 1000.0, "gaia_flame"
         star.age_err_lo_myr = None if low is None else max(age - low, 0.0) * 1000.0
         star.age_err_hi_myr = None if high is None else max(high - age, 0.0) * 1000.0
+    elif (
+        age is None
+        and isochrone is not None
+        and (star.age_myr is None or star.age_source in ("gaia_flame", "mist"))
+    ):
+        _set_quantity(star, "age", isochrone.age_myr, "_myr")
+        star.age_source = "mist"
     return star.mstar_source
 
 
