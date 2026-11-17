@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 #   STARDB_VIZIER_SERVER=vizier.nao.ac.jp,vizier.china-vo.org STARDB_VIZIER_SCHEME=http
 # Mirrors hold different catalogs, and a mirror whose database is down still answers "200 OK" with an empty
 # table and an error message inside it, so `_check_response` turns those into errors (not "no match").
-DEFAULT_VIZIER_SERVER = "vizier.cds.unistra.fr"
+DEFAULT_VIZIER_SERVER = "vizier.cfa.harvard.edu"
 
 # (catalog, ra_deg, dec_deg) -> table of sources inside the match radius, with a "_r" column (arcsec), or None
 QueryFunction = Callable[[Catalog, float, float], Table | None]

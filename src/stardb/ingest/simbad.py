@@ -25,7 +25,7 @@ ADQL_TEMPLATE = (
 
 # SIMBAD mirror to query: "simbad.cds.unistra.fr" (Strasbourg) or "simbad.harvard.edu" (Harvard).
 # Same data; use the other one if your network blocks CDS. Override with STARDB_SIMBAD_SERVER.
-DEFAULT_SIMBAD_SERVER = "simbad.cds.unistra.fr"
+DEFAULT_SIMBAD_SERVER = "simbad.harvard.edu"
 
 QueryFunction = Callable[[str], Table]
 
