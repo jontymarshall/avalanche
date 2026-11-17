@@ -54,13 +54,15 @@ wheels = [
 
 [[package]]
 name = "artefact"
-version = "0.0.7"
-source = { git = "https://github.com/jontymarshall/artefact#297709abec98f30ecf959e02c052a357a89dc10c" }
+version = "0.1.0"
+source = { git = "https://github.com/jontymarshall/artefact#3133cf051533185657afe6241170f81e75926d78" }
 dependencies = [
     { name = "astropy" },
+    { name = "lmfit" },
     { name = "miepython" },
     { name = "numba" },
     { name = "numpy" },
+    { name = "pyyaml" },
     { name = "scipy" },
 ]
 

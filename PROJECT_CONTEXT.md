@@ -169,3 +169,10 @@ and an audit table, (4) PostgreSQL with Alembic and backups, (5) a separate work
   capabilities, limits; compose `worker` profile. Built and run in Docker Desktop (API container queued a fit, worker container ran it) and
   across real processes on PostgreSQL 16. Left: a TLS login proxy, off-machine backups, retries and cancellation for jobs,
   Linux permissions and the `db` / `backup` services untried, image is 1.4 GB.
+
+## artefact 0.1.0 (2026-11-17)
+Locked to commit 3133cf0 (was 0.0.7). It became a package with shipped optical constants, filters and PHOENIX models, a native
+`dtype="multi"` (several belts) and a scattered-light method. dust_cloud needed no change beyond a guarded import: the upstream `@jit`
+NameError is worked around in `dust.import_artefact` (to be removed when artefact is fixed). HD 10647 and tau Cet fits are identical to the
+0.0.7 results. Possible later work: use artefact's multi-belt disc for the inner belt, its scattered light, and its shipped
+optical constants (the committed astrosil.lnk has the same numbers).

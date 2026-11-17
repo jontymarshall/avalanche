@@ -229,3 +229,20 @@ def test_the_model_continues_past_3_mm_for_centimetre_data(basis) -> None:  # no
     assert values[0] == 0.0 and values[1] > 0  # nothing shortward of the grid
     assert values[3] == pytest.approx(flux[-1] * (6760.0 / basis.wave_um[-1]) ** last_slope, rel=1e-6)
     assert 0 < values[4] < values[3] < values[2]  # a falling tail, not zero
+
+
+def test_artefact_imports_with_or_without_its_jit_bug(monkeypatch) -> None:  # noqa: ANN001
+    """artefact 0.1.0 forgets to import `jit`; `import_artefact` copes. If this still passes after the line
+    `builtins.jit = ...` in `dust.py` is deleted, artefact has been fixed and the retry can go."""
+    import builtins
+    import sys
+
+    for name in [m for m in sys.modules if m == "artefact" or m.startswith("artefact.")]:
+        monkeypatch.delitem(sys.modules, name)  # import it afresh; the real modules come back after the test
+    had_jit = hasattr(builtins, "jit")
+    try:
+        module = dust.import_artefact()
+        assert hasattr(module, "RTModel") and dust._version(module.__version__) >= (0, 1, 0)
+    finally:
+        if not had_jit and hasattr(builtins, "jit"):
+            del builtins.jit
