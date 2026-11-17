@@ -8,7 +8,7 @@ import re
 from dash import html
 
 from stardb.dashboard.client import ApiClient, ApiError
-from stardb.models import normalize_name
+from stardb.names import name_key
 
 MAX_NAMES = 500  # the API's limit for one batch
 ACTIONS = [
@@ -28,7 +28,7 @@ def parse_names(text: str | None) -> list[str]:
     for part in re.split(r"[\n;,]+", text or ""):
         name = " ".join(part.split())
         if name:
-            names.setdefault(normalize_name(name), name)
+            names.setdefault(name_key(name), name)
     return list(names.values())
 
 

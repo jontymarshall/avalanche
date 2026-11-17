@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from stardb.catalogs import load_catalogs
 from stardb.models import Alias, Base, Disk, DiskObservation, Measurement, Star, normalize_name
+from stardb.names import name_key
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "stardb.sqlite"
 
@@ -268,6 +269,9 @@ def init_db(engine: Engine) -> None:
     if engine.dialect.name == "sqlite":
         Base.metadata.create_all(engine)
         add_missing_columns(engine)
+        with engine.begin() as connection:  # an older file has the column now but not its index
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_aliases_name_key ON aliases (name_key)"))
+        backfill_name_keys(engine)
     else:
         from stardb.migrate import require_current
 
@@ -278,10 +282,36 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
+def backfill_name_keys(engine: Engine) -> int:
+    """Fill `aliases.name_key` where it is empty (rows from before the column); returns how many were set."""
+    with engine.begin() as connection:
+        rows = connection.execute(text("SELECT id, name FROM aliases WHERE name_key IS NULL")).all()
+        for alias_id, name in rows:
+            connection.execute(
+                text("UPDATE aliases SET name_key = :key WHERE id = :id"),
+                {"key": name_key(name), "id": alias_id},
+            )
+    return len(rows)
+
+
 def find_star_by_name(session: Session, name: str) -> Star | None:
-    """Look up a star by any stored alias (case/whitespace insensitive)."""
-    query = select(Star).join(Alias).where(Alias.name_normalized == normalize_name(name))
-    return session.scalars(query).first()
+    """Look up a star by any stored alias, ignoring the small differences that do not change the star.
+
+    An alias that matches as typed (case and white space aside) wins. Otherwise the forgiving `name_key`
+    decides, so "HD10647", "hd 010647" and "* HD 10647" all find "HD 10647", "alpha Lyrae" finds "* alf Lyr"
+    and "q1 Eri" finds "* q01 Eri" (see `stardb.names`). None for an empty name or an unknown one.
+    """
+    if not name.strip():
+        return None
+    exact = session.scalars(
+        select(Star).join(Alias).where(Alias.name_normalized == normalize_name(name))
+    ).first()
+    if exact is not None:
+        return exact
+    key = name_key(name)
+    if not key:
+        return None
+    return session.scalars(select(Star).join(Alias).where(Alias.name_key == key).order_by(Star.id)).first()
 
 
 def wide_table(session: Session, catalog_priority: list[str] | None = None) -> pd.DataFrame:

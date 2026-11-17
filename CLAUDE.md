@@ -71,6 +71,9 @@ Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
 catalog queries in red; a VizieR query's notes give its catalog id, and stored VizieR errors are short ("vizier.nao.ac.jp:
 VizierError: database unavailable or catalog not hosted"). Fluxes are written in fixed notation (`view.flux_text`) and no number uses exponents. The fractional luminosity is
 shown in units of 10^-6 everywhere (`labels.DISPLAY_EXPONENTS`: tables, plots, menus) and stored as the actual value.
+Star-page SED fits are two tables, "Modified blackbody" (the `free` kind: T, R_bb, f_d, mass, λ0, β) and "Dust model (artefact)"
+(assumed and resolved radius: T, R, f_d, mass, q, a_min); the "Download JSON" file leaves out the alias list (database id and
+`main_id` only).
 `dashboard/labels.py` gives columns readable names, units and power-of-ten
 scales (axes read "Disk fractional luminosity (×10⁻⁶)"); menus (`group.menu_columns`) leave out error columns (`*_err_*`, `*_lower`, `*_upper`), true/false flags, the parallax and
 every distance except the adopted `distance_pc`, duplicates of adopted values (proper motion, age, mass, Teff) and
@@ -144,7 +147,11 @@ N days that did not fail (errors are always retried); the API's single refresh q
 given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown stars) uses `STARDB_CACHE_DAYS` (default 30).
 
 ## Data model rules
-- Canonical identity: SIMBAD `oid` (unique) + `main_id`. Every queried name is stored in `aliases`.
+- Canonical identity: SIMBAD `oid` (unique) + `main_id`. Every queried name is stored in `aliases`. Lookups use
+  `stardb.names.name_key` (stored as `aliases.name_key`, migration 0003, back-filled for SQLite files at start-up): it ignores
+  case, spaces (`HD10647`), leading zeros, `*` / `V*` / `NAME` prefixes, Greek letters (`alpha` / `α` -> `alf`) and constellation
+  names (`Ceti` -> `Cet`), so `HD10647`, `hd 010647` and `* q1 Eri` find the stored star; an exact alias still wins. Name
+  comparisons for jobs, batches and paper / SONS / REASONS labels use the key too.
 - Fetching a star (`services.py`): Gaia DR3 first (it gives the proper motion), then the other verified catalogs, each
   searched at its `epoch` (the star's J2000 position moved by its proper motion) so fast movers still match.
   `adopt_astrometry` then sets the adopted parallax, distance (1000/parallax, asymmetric errors) and proper motions.

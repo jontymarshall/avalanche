@@ -103,10 +103,23 @@ def test_star_from_search() -> None:
     )
 
 
+def test_the_fits_are_two_tables_with_their_own_headings(api, fitted) -> None:  # noqa: ANN001
+    from stardb.dashboard.app import fit_tables
+
+    page = str(fit_tables(api.star("HD 1"), None))
+    assert page.index("Modified blackbody") < page.index("R_bb (au)") < page.index("Dust model (artefact)")
+    assert page.index("Dust model (artefact)") < page.index("a_min (µm)")
+    assert "Free temperature" not in page and "R_bb (au)" not in page[page.index("Dust model (artefact)") :]
+
+
 def test_json_export_holds_the_record_and_the_curves(api, fitted) -> None:  # noqa: ANN001
     filename, text = star_json(api, "?star=hd 1")
     assert filename.endswith(".json")
     data = json.loads(text)
+    assert (
+        "aliases" not in data["record"] and "HD 1" in text
+    )  # no alternative names, only the main identifier
+    assert set(data["record"]["star"]) >= {"star_id", "main_id"}  # the database id and the common name
     assert data["record"]["star"]["main_id"] and data["record"]["photometry"]
     assert set(data["sed_curves"]["fits"]) >= {"free"}
     assert star_json(api, "") is None and star_json(api, "?star=nobody") is None
@@ -136,10 +149,17 @@ def test_rows_of_a_fitted_star(api, fitted) -> None:  # noqa: ANN001
     assert (
         summary["log g (cgs)"] == "4.5" and summary["[Fe/H]"] == "0"
     )  # the one-node test grid keeps its start values
-    fits = view.fit_rows(detail)
-    assert {row["fit"] for row in fits} >= {"Free temperature", "Assumed radius (dust model)"}
+    fits = view.fit_rows(detail)  # the dust-model fits only
+    kinds = {row["fit"] for row in fits}
+    assert "Assumed radius (dust model)" in kinds and kinds <= {
+        "Assumed radius (dust model)",
+        "Resolved radius (dust model)",
+    }
     assert all(row["component"] in ("cold", "+ warm blackbody", "+ inner belt") for row in fits)
-    free = next(r for r in fits if r["fit"] == "Free temperature" and r["component"] == "cold")
+    blackbody = view.blackbody_rows(detail)
+    assert "fit" not in blackbody[0] and {"R_bb (au)", "λ0 (µm)", "β"} <= set(blackbody[0])
+    assert "q" not in blackbody[0] and "a_min (µm)" not in blackbody[0]
+    free = next(r for r in blackbody if r["component"] == "cold")
     assert free["T (K)"].startswith("5") and "/" in free["χ² / dof"]
     rows = view.photometry_rows(api.sed("HD 1")["points"])
     assert len(rows) == len(detail["photometry"]) and {r["used in fit"] for r in rows} == {"yes"}
@@ -149,9 +169,9 @@ def test_rows_of_a_fitted_star(api, fitted) -> None:  # noqa: ANN001
 def test_figure_draws_the_chosen_fits(api, fitted) -> None:  # noqa: ANN001
     curves = api.sed("HD 1")
     names = {trace.name for trace in sed_figure(curves).data}
-    assert {"Star (PHOENIX)", "Free temperature", "Free total", "Catalog photometry"} <= names
+    assert {"Star (PHOENIX)", "Modified blackbody", "Modified blackbody total", "Catalog photometry"} <= names
     only_free = {trace.name for trace in sed_figure(curves, ("free",)).data}
-    assert "Assumed radius (dust model)" not in only_free and "Free temperature" in only_free
+    assert "Assumed radius (dust model)" not in only_free and "Modified blackbody" in only_free
     assert len(sed_figure(None).data) == 0  # nothing to draw yet
 
 
@@ -339,7 +359,7 @@ def test_fractional_luminosity_is_shown_in_units_of_1e_minus_6() -> None:
         "fractional_luminosity_err_hi": 1.4e-5, "dust_mass_mearth": None,
         "dust_mass_err_lo_mearth": None, "dust_mass_err_hi_mearth": None,
     }  # fmt: skip
-    row = view.fit_rows({"sed_fits": [fit]})[0]
+    row = view.blackbody_rows({"sed_fits": [fit]})[0]
     assert row["f_d (×10⁻⁶)"] == "299 (-23 / +14)"  # the database keeps 2.99e-4
     disk = {"disks": [{"is_primary": True, "method": "sed_fit", "component": "cold", "bibcode": None,
                        "fractional_luminosity": 1.333e-5, "fractional_luminosity_err_lo": 1e-6,

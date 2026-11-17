@@ -41,7 +41,8 @@ from stardb.db import (
 from stardb.ingest.simbad import resolve_name
 from stardb.ingest.vizier import QueryFunction
 from stardb.jobs import JobManager, Work, jobs_session_factory
-from stardb.models import Star, normalize_name
+from stardb.models import Star
+from stardb.names import name_key
 from stardb.sed.curves import sed_curves
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.services import (
@@ -296,9 +297,7 @@ def create_app(
         `fetch` queues every name. `refresh` and `fit` queue the stored stars and list the others under
         `skipped`. A batch refresh keeps catalogs fetched recently (`max_age_days`, default `cache_days()`).
         """
-        distinct = {
-            normalize_name(n): clean_name(n) for n in reversed(request.names) if n.strip()
-        }  # spacing, case
+        distinct = {name_key(n): clean_name(n) for n in reversed(request.names) if n.strip()}  # spacing, case
         names = list(reversed(distinct.values()))  # in the order given, the first spelling of each
         if not names:
             raise HTTPException(422, "no names given")

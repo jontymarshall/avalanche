@@ -9,7 +9,7 @@ import math
 from stardb.dashboard.labels import DISPLAY_EXPONENTS, power_text
 
 FIT_LABELS = {
-    "free": "Free temperature",
+    "free": "Modified blackbody",
     "assumed_radius": "Assumed radius (dust model)",
     "resolved_radius": "Resolved radius (dust model)",
 }
@@ -134,10 +134,42 @@ def disk_rows(detail: dict) -> list[tuple[str, str]]:
     ]
 
 
-def fit_rows(detail: dict) -> list[dict[str, str]]:
-    """The stored SED fits, one row per fit and component."""
+BLACKBODY_KIND = "free"  # the modified blackbody; every other kind is a dust-model fit
+
+
+def blackbody_rows(detail: dict) -> list[dict[str, str]]:
+    """The modified-blackbody fits (temperature, blackbody radius, shape), one row per component."""
     rows = []
     for fit in detail["sed_fits"]:
+        if fit["kind"] != BLACKBODY_KIND:
+            continue
+        row = {"component": COMPONENT_LABELS.get(fit["component"], fit["component"])}
+        columns = ["T (K)", "R_bb (au)", FD_HEADING, "Dust mass (M⊕)", "λ0 (µm)", "β", "χ² / dof"]
+        if fit["status"] != "ok":
+            row |= dict.fromkeys(columns, DASH)
+            row["note"] = fit.get("message") or fit["status"]
+        else:
+            chi2 = f"{number(fit['chi2'], 3)} / {fit['dof']}" if fit.get("chi2") is not None else DASH
+            row |= {
+                "T (K)": field(fit, "temperature", "_k", 3),
+                "R_bb (au)": field(fit, "radius", "_au", 3),
+                FD_HEADING: field(fit, "fractional_luminosity", "", 3, FD_EXPONENT),
+                "Dust mass (M⊕)": field(fit, "dust_mass", "_mearth", 3),
+                "λ0 (µm)": field(fit, "lambda0", "_um", 3) if fit.get("shape_free") else DASH,
+                "β": field(fit, "beta", "", 3) if fit.get("shape_free") else DASH,
+                "χ² / dof": chi2,
+                "note": fit.get("message") or "",
+            }
+        rows.append(row)
+    return rows
+
+
+def fit_rows(detail: dict) -> list[dict[str, str]]:
+    """The stored dust-model SED fits (assumed and resolved radius), one row per fit and component."""
+    rows = []
+    for fit in detail["sed_fits"]:
+        if fit["kind"] == BLACKBODY_KIND:
+            continue
         row = {
             "fit": FIT_LABELS.get(fit["kind"], fit["kind"]),
             "component": COMPONENT_LABELS.get(fit["component"], fit["component"]),

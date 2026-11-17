@@ -16,7 +16,8 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from stardb.ingest import papers, reasons, sons
-from stardb.models import Star, normalize_name
+from stardb.models import Star
+from stardb.names import name_key
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ def bibcode_from_stem(stem: str) -> str:
 
 def star_names(star: Star) -> set[str]:
     """Every stored name of a star, normalised for comparison with a paper's labels."""
-    return {normalize_name(alias.name) for alias in star.aliases} | {normalize_name(star.main_id)}
+    return {name_key(alias.name) for alias in star.aliases} | {name_key(star.main_id)}
 
 
 def apply_paper_csvs(session: Session, star: Star, directory: Path | None = None) -> list[str]:
@@ -39,7 +40,7 @@ def apply_paper_csvs(session: Session, star: Star, directory: Path | None = None
         rows, problems = papers.read_paper_csv(path)
         for problem in problems:
             logger.warning("%s: %s", path.name, problem)
-        mine = [row for row in rows if normalize_name(row.label) in names]
+        mine = [row for row in rows if name_key(row.label) in names]
         if not mine:
             continue
         bibcode = bibcode_from_stem(path.stem)
@@ -59,8 +60,8 @@ def apply_sons_tables(
     Used only when no paper CSV holds the SONS paper for the star, so a point is never stored twice.
     """
     names = star_names(star)
-    photometry = [r for r in sons.read_csv(photometry_path) if normalize_name(r.name) in names]
-    geometry = [r for r in sons.read_geometry_csv(geometry_path) if normalize_name(r.name) in names]
+    photometry = [r for r in sons.read_csv(photometry_path) if name_key(r.name) in names]
+    geometry = [r for r in sons.read_geometry_csv(geometry_path) if name_key(r.name) in names]
     for row in photometry:
         sons.store_sons_row(session, star, row)
     if photometry or geometry:
@@ -74,7 +75,7 @@ def apply_reasons_table(session: Session, star: Star, path: Path = reasons.DEFAU
     names = star_names(star)
     frame = reasons.read_reasons_csv(path)
     for _, row in frame.iterrows():
-        if normalize_name(reasons.simbad_name(str(row["Target"]))) in names:
+        if name_key(reasons.simbad_name(str(row["Target"]))) in names:
             reasons.store_reasons_row(session, star, row)
             return True
     return False

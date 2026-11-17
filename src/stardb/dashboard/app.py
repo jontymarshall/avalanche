@@ -127,7 +127,7 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
         name, filter_notice(detail), False, True, not can_write, not can_write,
         key_values(view.summary_rows(detail)),
         disk_view(detail),
-        table(view.fit_rows(detail)) if detail["sed_fits"] else (no_fit or table([])),
+        fit_tables(detail, no_fit),
         table(view.observation_rows(detail)),
         table(view.photometry_rows(points), photometry_row_class),
         table(view.catalog_rows(detail), catalog_row_class),
@@ -152,8 +152,25 @@ def star_json(api: ApiClient, search: str | None) -> tuple[str, str] | None:
         curves = api.sed(main_id)
     except ApiError:
         return None
+    detail = {key: value for key, value in detail.items() if key != "aliases"}  # one name: the database's
     text = json.dumps({"record": detail, "sed_curves": curves}, indent=2, allow_nan=False, default=str)
     return f"{re.sub(r'[^A-Za-z0-9._-]+', '_', main_id).strip('_') or 'star'}.json", text
+
+
+def fit_tables(detail: dict, no_fit: html.P | None) -> html.Div:
+    """The SED fits as two tables with their own headers: the modified blackbody, then the dust-model fits
+    (assumed and resolved radius). A star without a fit shows `no_fit`; a missing kind shows a short note."""
+    if not detail["sed_fits"]:
+        return html.Div(no_fit or table([]))
+    blackbody, dust = view.blackbody_rows(detail), view.fit_rows(detail)
+    return html.Div(
+        [
+            html.H3("Modified blackbody"),
+            table(blackbody) if blackbody else html.P("Not fitted.", className="muted"),
+            html.H3("Dust model (artefact)"),
+            table(dust) if dust else html.P("Not fitted.", className="muted"),
+        ]
+    )
 
 
 def step_job(

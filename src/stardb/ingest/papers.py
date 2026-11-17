@@ -44,7 +44,8 @@ from stardb.catalogs import DEFAULT_CATALOGS_PATH, FLUX_UNIT_TO_JY
 from stardb.db import refresh_star_orientation
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, StarNotFoundError, resolve_name
-from stardb.models import CatalogFetch, Disk, DiskObservation, Measurement, Photometry, Star, normalize_name
+from stardb.models import CatalogFetch, Disk, DiskObservation, Measurement, Photometry, Star
+from stardb.names import name_key
 
 logger = logging.getLogger(__name__)
 
@@ -355,7 +356,7 @@ def store_paper_rows(
 
 
 def _matches(label: str, wanted: set[str]) -> bool:
-    return normalize_name(label) in wanted
+    return name_key(label) in wanted
 
 
 def load_paper_csv(
@@ -379,17 +380,17 @@ def load_paper_csv(
             report.unresolved_objects[name] = str(error)
             continue
         # the paper may use any of the star's names, not the one the caller typed
-        wanted = {normalize_name(n) for n in [name, *simbad_star.identifiers]}
+        wanted = {name_key(n) for n in [name, *simbad_star.identifiers]}
         mine = [row for row in rows if _matches(row.label, wanted)]
         if not mine:
             report.missing_objects.append(name)
             continue
-        claimed.update(normalize_name(row.label) for row in mine)
+        claimed.update(name_key(row.label) for row in mine)
         star = store_star(session, simbad_star, queried_name=name)
         session.flush()
         store_paper_rows(session, star, mine, article, key)
         report.stored[name] = len(mine)
-    report.ignored_labels = sorted({row.label for row in rows if normalize_name(row.label) not in claimed})
+    report.ignored_labels = sorted({row.label for row in rows if name_key(row.label) not in claimed})
     session.commit()
     return report
 

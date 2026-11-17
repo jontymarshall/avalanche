@@ -31,6 +31,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from stardb.names import name_key
+
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
@@ -126,11 +128,14 @@ class Alias(Base):
     star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     name_normalized: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    # forgiving comparison key (`stardb.names.name_key`): "HD10647" and "HD 10647" share one. Null only in a
+    # database from before the column existed, until `db.backfill_name_keys` fills it.
+    name_key: Mapped[str | None] = mapped_column(String(100), index=True)
 
     star: Mapped[Star] = relationship(back_populates="aliases")
 
     def __init__(self, name: str, **kwargs: object) -> None:
-        super().__init__(name=name, name_normalized=normalize_name(name), **kwargs)
+        super().__init__(name=name, name_normalized=normalize_name(name), name_key=name_key(name), **kwargs)
 
 
 class CatalogFetch(Base):

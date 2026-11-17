@@ -37,7 +37,8 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from stardb.db import add_missing_columns, make_engine, make_session_factory
-from stardb.models import JobRecord, normalize_name
+from stardb.models import JobRecord
+from stardb.names import name_key
 
 logger = logging.getLogger(__name__)
 
@@ -168,13 +169,13 @@ class JobManager:
 
         Inline, `work` runs on a thread now. External, `work` is not used: the worker builds its own from the
         action, name and `max_age_days`."""
-        wanted = normalize_name(name)
+        wanted = name_key(name)
         with self._lock, self._jobs_factory() as session:
             active = session.scalars(
                 select(JobRecord).where(JobRecord.status.in_(ACTIVE), JobRecord.action == action)
             ).all()
             for record in active:
-                if normalize_name(record.name) == wanted:
+                if name_key(record.name) == wanted:
                     return self._with_progress(_job(record))
             record = JobRecord(
                 id=uuid.uuid4().hex[:12], action=action, name=name, status="queued",
