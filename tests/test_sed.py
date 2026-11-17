@@ -402,16 +402,16 @@ def test_saturated_magnitudes_without_an_error_are_left_out(session) -> None:
     )
     phot = photometer_for(star)
     assert 500.0 not in phot.flux_jy  # a magnitude with no error is dropped
-    assert 6.0 in phot.flux_jy  # a plain flux without an error is kept (and treated as 20% uncertain)
+    assert 6.0 not in phot.flux_jy  # IRAS is never fitted
 
 
-def test_iras_points_are_dropped_only_where_a_better_catalog_covers_the_band(session) -> None:
+def test_iras_points_are_never_fitted_but_stay_in_the_database(session) -> None:
     star = make_star(session, with_disk=False)
     star.photometry.append(Photometry(band="IRAS.12", wavelength_um=12.0, flux_jy=9.0, catalog="iras_psc"))
     star.photometry.append(Photometry(band="IRAS.150", wavelength_um=150.0, flux_jy=1.0, catalog="iras_psc"))
     phot = photometer_for(star)
-    assert 9.0 not in phot.flux_jy  # make_star has a 12 micron point from another catalog
-    assert 1.0 in phot.flux_jy  # nothing else is within a factor of 1.7 of 150 micron
+    assert 9.0 not in phot.flux_jy and 1.0 not in phot.flux_jy
+    assert sum(p.catalog == "iras_psc" for p in star.photometry) == 2
 
 
 def test_fixed_temperature_fits_have_sensible_dust_mass_errors() -> None:

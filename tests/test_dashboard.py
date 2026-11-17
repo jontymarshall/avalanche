@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from dash import no_update
 from fastapi.testclient import TestClient
@@ -6,7 +8,14 @@ from test_sed import GRID, make_star
 
 from stardb.api import create_app
 from stardb.dashboard import view
-from stardb.dashboard.app import create_dash_app, job_message, render_star, star_from_search, step_job
+from stardb.dashboard.app import (
+    create_dash_app,
+    job_message,
+    render_star,
+    star_from_search,
+    star_json,
+    step_job,
+)
 from stardb.dashboard.client import ApiClient, ApiError
 from stardb.dashboard.figures import sed_figure
 from stardb.db import init_db, make_engine, make_session_factory
@@ -92,6 +101,15 @@ def test_star_from_search() -> None:
     assert (
         star_from_search("") is None and star_from_search(None) is None and star_from_search("?star=") is None
     )
+
+
+def test_json_export_holds_the_record_and_the_curves(api, fitted) -> None:  # noqa: ANN001
+    filename, text = star_json(api, "?star=hd 1")
+    assert filename.endswith(".json")
+    data = json.loads(text)
+    assert data["record"]["star"]["main_id"] and data["record"]["photometry"]
+    assert set(data["sed_curves"]["fits"]) >= {"free"}
+    assert star_json(api, "") is None and star_json(api, "?star=nobody") is None
 
 
 # --- the page for a fitted star ---

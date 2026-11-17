@@ -225,6 +225,28 @@ def fractional_luminosity(basis: DustBasis, flux_jy: np.ndarray, luminosity_lsun
     return float(4 * np.pi * (basis.distance_pc * PARSEC_M) ** 2 * integral / (luminosity_lsun * L_SUN_W))
 
 
+def mass_for_largest_grain(
+    mass_mearth: float, q: float, amin_um: float, amax_um: float, new_amax_um: float = GRAIN_MAX_UM
+) -> float:
+    """The dust mass (Earth masses) the same size distribution holds with grains up to `new_amax_um`.
+
+    The stored mass is for grains up to the fitted `amax_um` (3 mm). The mass of a distribution dn/da ~ a^q is
+    proportional to the integral of a^(q+3) da, so the mass for another largest size follows from the fit's q
+    and smallest size without a refit. This assumes the extra (or missing) big grains change the millimetre
+    flux little, true while the fit is not driven by them; refit the model if that matters.
+    """
+    if not 0 < amin_um < min(amax_um, new_amax_um) or amax_um <= 0:
+        raise ValueError("grain sizes must satisfy 0 < amin < amax")
+    power = q + 4.0
+
+    def integral(upper_um: float) -> float:
+        if abs(power) < 1e-9:
+            return float(np.log(upper_um / amin_um))
+        return float((upper_um**power - amin_um**power) / power)
+
+    return mass_mearth * integral(new_amax_um) / integral(amax_um)
+
+
 def blowout_size_um(luminosity_lsun: float) -> float:
     """Approximate radiation blow-out size of compact silicate grains (micron), taking M ~ L^0.25."""
     return 0.8 * luminosity_lsun**0.75

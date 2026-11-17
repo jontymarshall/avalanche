@@ -33,6 +33,18 @@ def basis() -> dust.DustBasis:
 # --- the physics ---
 
 
+def test_the_mass_scales_to_another_largest_grain_size() -> None:
+    mass = 0.0234
+    assert dust.mass_for_largest_grain(mass, -3.5, 4.0, 3000.0, 3000.0) == pytest.approx(mass)
+    one_mm = dust.mass_for_largest_grain(mass, -3.5, 4.0, 3000.0, 1000.0)
+    ten_mm = dust.mass_for_largest_grain(mass, -3.5, 4.0, 3000.0, 10000.0)
+    assert one_mm < mass < ten_mm
+    assert one_mm / mass == pytest.approx((1000.0**0.5 - 4.0**0.5) / (3000.0**0.5 - 4.0**0.5))
+    assert dust.mass_for_largest_grain(mass, -4.0, 4.0, 3000.0, 3000.0 / 2) > 0  # the q + 4 = 0 branch
+    with pytest.raises(ValueError):
+        dust.mass_for_largest_grain(mass, -3.5, 4.0, 3000.0, 3.0)
+
+
 def test_grain_temperatures_follow_size_big_grains_are_blackbody_small_ones_hotter(basis) -> None:  # noqa: ANN001
     blackbody = 278.3 / 50.0**0.5 * LUMINOSITY**0.25
     assert basis.temperature_k[-1] == pytest.approx(blackbody, rel=0.1)

@@ -245,8 +245,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
 - **Photometry used**: a catalog flux is dropped where a paper gives its own detection in the same filter (two bands are
   the same filter when `config/filters.yaml` maps them to one; `fit.drop_where_a_paper_measured_the_band`): the catalogs'
   point-source Herschel and MIPS fluxes are too low for a resolved disk (HD 10647: SPIRE 250 0.25 Jy against 0.312 Jy
-  for the whole disk), and a paper's upper limit never replaces a detection. Magnitudes without an error (saturated) are dropped; IRAS points are dropped where another
-  catalog has a band within a factor 1.7 in wavelength; a flux without an error counts as 20% uncertain.
+  for the whole disk), and a paper's upper limit never replaces a detection. Magnitudes without an error (saturated) are dropped; all IRAS points are dropped (kept in the data and on the plots,
+  superseded by WISE, Spitzer, AKARI and Herschel; decided 2026-11-17); a flux without an error counts as 20% uncertain.
 - The fit reads only the database. `get_or_fetch_star` / `refresh_star` fill it from the catalogs and then apply
   the curated files (`config/papers/*.csv`, SONS tables) via `ingest/stored_sources.py`, so no separate load is needed.
   A new paper CSV is picked up on the next refresh of each star it mentions.
@@ -276,7 +276,13 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   the BIC improves by 10 and it is at least 1.3x the cold temperature. The dust-model fits use the inner belt
   above instead. For HD 10647 a single belt was 5 sigma short at 24 micron; the inner belt (about 350 K, 0.7 au, near the
   smallest radius allowed) cuts chi2 from 154 to 66, so it is as much a warm-dust component as a distinct belt.
-- Not done: MIST isochrones, robust handling of cirrus-contaminated IRAS 100 micron points.
+- Decisions 2026-11-17: the 3 mm largest grain stays (`dust.mass_for_largest_grain` scales the mass to another size from the
+  fitted q and a_min); the HD 10647 mm excess is probably a background galaxy in low-resolution data and is left; belt-radius
+  errors are not propagated (typically small); composition / porosity fitting, scattered light and image modelling are future
+  GitHub requests; fluxes (Jy) are the uniform unit where possible; more IRS spectra wait on the Spitzer Heritage Archive.
+  The star page has a "Download JSON" button (`app.star_json`: the record and the SED curves).
+- Not done: MIST isochrones with an age from them in stellar-parameter ingestion; a resolved extent for tau Ceti from a paper
+  (Lawler+2014, ALMA and Herschel sizes) to check its small a_min; catalogues for a core database of debris discs.
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.

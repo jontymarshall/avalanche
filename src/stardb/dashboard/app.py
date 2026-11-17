@@ -9,6 +9,8 @@ and reloads the star when it finishes.
     uv run python -m stardb.dashboard        # http://127.0.0.1:8050, API at STARDB_API_URL (default :8000)
 """
 
+import json
+import re
 from collections.abc import Callable
 from urllib.parse import parse_qs, quote
 
@@ -135,6 +137,25 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
     )  # fmt: skip
 
 
+def star_json(api: ApiClient, search: str | None) -> tuple[str, str] | None:
+    """The file name and text of everything stored about the star in `search`: its database record (star,
+    disk, fits, observations, photometry, catalog queries) and, when it has been fitted, the SED curves.
+    None when no star is chosen, it is not in the database or the API cannot be reached."""
+    name = star_from_search(search)
+    if name is None:
+        return None
+    try:
+        detail = api.star(name)
+        if detail is None:
+            return None
+        main_id = detail["star"]["main_id"]
+        curves = api.sed(main_id)
+    except ApiError:
+        return None
+    text = json.dumps({"record": detail, "sed_curves": curves}, indent=2, allow_nan=False, default=str)
+    return f"{re.sub(r'[^A-Za-z0-9._-]+', '_', main_id).strip('_') or 'star'}.json", text
+
+
 def step_job(
     api: ApiClient, triggered: str | None, search: str | None, job: dict | None, reloads: int | None
 ):
@@ -214,6 +235,8 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
                             ),
                             html.Button("Refresh catalogs", id="btn-refresh", n_clicks=0, hidden=True),
                             html.Button("Re-fit SED", id="btn-fit", n_clicks=0, hidden=True),
+                            html.Button("Download JSON", id="btn-json", n_clicks=0),
+                            dcc.Download(id="json-download"),
                         ],
                         className="actions",
                     ),
@@ -335,6 +358,16 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
     )
     def show_star(search: str | None, _reload: int):  # noqa: ANN202
         return render_star(api, search)
+
+    @app.callback(
+        Output("json-download", "data"),
+        Input("btn-json", "n_clicks"),
+        State("url", "search"),
+        prevent_initial_call=True,
+    )
+    def download_json(_clicks: int, search: str | None):  # noqa: ANN202
+        found = star_json(api, search)
+        return no_update if found is None else dcc.send_string(found[1], found[0])
 
     @app.callback(Output("sed", "figure"), Input("curves", "data"), Input("shown-fits", "value"))
     def draw_sed(curves: dict | None, shown: list[str] | None):  # noqa: ANN202
