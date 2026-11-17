@@ -136,6 +136,11 @@ src/stardb/dashboard/       Dash: app.py (routing, single-star page `/`), group_
 tests/                      pytest; recorded/fixture API responses, no live network
 ```
 
+**Importing a table of stars**: `uv run python scripts/import_star_list.py <file.csv>` (`ingest/starlist.py`) fetches every star named in the
+first column (text between `$` signs, a LaTeX footnote mark, is stripped first; repeats, and stars already stored under any
+spelling, are skipped, so it can be rerun) and adds a line per name to `data/import_<file>.csv`. One worker on SQLite (one writer;
+two gave "database is locked"), about 40 s a star.
+
 ## Fetching: concurrency, rate limits, cache
 A star's catalogs are queried at the same time (`vizier.fetch_all_catalogs`: up to `STARDB_FETCH_WORKERS`, default 6, threads
 that only do network work; results are stored one by one on the calling thread, which owns the session). Every request goes
