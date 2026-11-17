@@ -55,7 +55,7 @@ wheels = [
 [[package]]
 name = "artefact"
 version = "0.1.0"
-source = { git = "https://github.com/jontymarshall/artefact#3133cf051533185657afe6241170f81e75926d78" }
+source = { git = "https://github.com/jontymarshall/artefact#eb235c97840d24c1188c0b94dfb302281ced7bba" }
 dependencies = [
     { name = "astropy" },
     { name = "lmfit" },

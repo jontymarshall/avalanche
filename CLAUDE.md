@@ -237,8 +237,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   the exponent of dn/da (the same as ours), and its emission scale factor now conserves energy (N pi a^2 Qabs B(T) / d^2; we
   check it against the geometric cross-section), so its own emission is used and `build_basis` refuses an older version.
   artefact 0.1.0 (commit 3133cf0, 2026-11-17) is a package (`core`, `fitting`, `image`, `phoenix`, shipped data) instead of one module; the `RTModel`
-  calls used here are unchanged and HD 10647 gives identical numbers (chi2 78.1/26, q -3.90, a_min 4.37 micron, M 0.0234 M_earth). Its import fails
-  upstream (`@jit` used but not imported), so `dust.import_artefact` supplies numba's `jit` and retries; delete that once artefact is fixed.
+  calls used here are unchanged and HD 10647 gives identical numbers (chi2 78.1/26, q -3.90, a_min 4.37 micron, M 0.0234 M_earth). Its first commit (3133cf0)
+  failed to import (`@jit` not imported); fixed upstream in eb235c9, which is what uv.lock holds.
   Update with `uv lock --upgrade-package artefact`. Beyond the model's 3 mm grid (ATCA, VLA data) the model is continued along its last slope (`_model_at`). Plot curves are rebuilt from the stored values (`curves._dust_curve`). Mie needs `MIEPYTHON_USE_JIT=1`
   (set by `dust.py`), else it takes a minute. The old single-temperature `fit_disk` kinds remain for comparison but are
   not run.

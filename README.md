@@ -276,4 +276,3 @@ SED-fitting method in detail.
 - Pan-STARRS1 and GLIMPSE could not be reached on the VizieR mirrors tested.
 - Jobs cannot be cancelled, and a job interrupted by a restart is marked failed rather than retried.
 - No licence file has been added yet.
-- artefact 0.1.0 fails to import on its own (an upstream bug); `stardb.sed.dust.import_artefact` works around it.

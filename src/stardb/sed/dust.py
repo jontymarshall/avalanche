@@ -80,29 +80,6 @@ _QABS: dict[tuple, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}  # Mie effici
 MIN_ARTEFACT_VERSION = (0, 0, 7)  # 0.0.7 fixed the size exponent and the emission scale factor
 
 
-def import_artefact():  # noqa: ANN201
-    """The artefact module, imported on first use.
-
-    artefact 0.1.0 (commit 3133cf0) decorates `calculate_mass` with `@jit` but imports only `njit`, so the
-    import stops with `NameError: name 'jit' is not defined`. Nothing here calls that function, so when this
-    happens numba's `jit` is made available and the import retried. Delete the retry once artefact imports
-    `jit` itself (`test_artefact_imports_with_or_without_its_jit_bug` shows whether it is still needed).
-    """
-    try:
-        import artefact
-    except NameError as error:
-        if "jit" not in str(error):
-            raise
-        import builtins
-
-        import numba
-
-        logger.warning("artefact does not import numba's jit (upstream bug): supplying it")
-        builtins.jit = numba.jit
-        import artefact
-    return artefact
-
-
 def _version(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in text.split(".")[:3] if part.isdigit())
 
@@ -164,7 +141,7 @@ def build_basis(
     comes back
     for each size is the emission per grain. Raises DustModelError if it cannot solve a temperature.
     """
-    artefact = import_artefact()  # imported here: it compiles with numba on first use
+    import artefact  # imported here: it compiles with numba on first use
 
     if _version(artefact.__version__) < MIN_ARTEFACT_VERSION:
         raise ImportError(
