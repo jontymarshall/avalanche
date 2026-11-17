@@ -287,8 +287,12 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   errors are not propagated (typically small); composition / porosity fitting, scattered light and image modelling are future
   GitHub requests; fluxes (Jy) are the uniform unit where possible; more IRS spectra wait on the Spitzer Heritage Archive.
   The star page has a "Download JSON" button (`app.star_json`: the record and the SED curves).
-- Not done: a resolved extent for tau Ceti from a paper
-  (Lawler+2014, ALMA and Herschel sizes) to check its small a_min; catalogues for a core database of debris discs.
+- tau Ceti: `config/papers/2014MNRAS.444.2665L.csv` (Lawler+2014, arXiv 1408.2791) gives a Herschel-resolved extended belt:
+  inner edge 2-3 au (1-10 acceptable), outer 55 +- 5 au, stored as radius 29 +- 5 au and width 52 +- 7 au (mid-point and
+  difference of the edges), inclination 35 +- 10 deg, PA 105 +- 10 deg. The resolved-radius fit now uses it. Its Herschel
+  fluxes (Table 2) are not loaded: it is unclear whether they are star-subtracted. Not yet refitted: the VizieR mirrors were down
+  on 2026-11-17, so tau Ceti's a_min with this belt is unchecked.
+- Not done: catalogues for a core database of debris discs.
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.

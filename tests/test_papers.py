@@ -232,3 +232,25 @@ def test_locate_finds_bare_catalog_numbers_at_the_start_of_table_rows() -> None:
     pages = ["see HD 99 elsewhere", table, "values 110647 and x10647"]
     found = locate_objects(pages, {"HD 10647": ["HD 10647"], "HD 10700": ["HD 10700"]})
     assert found == {"HD 10647": [2], "HD 10700": [2]}  # 110647 and x10647 are other numbers
+
+
+def test_lawler_2014_gives_tau_ceti_a_resolved_herschel_belt(session) -> None:  # noqa: ANN001
+    """The committed CSV for Lawler et al. (2014) gives a resolved far-infrared belt."""
+    from stardb.ingest.stored_sources import apply_paper_csvs
+    from stardb.models import Alias
+    from stardb.sed.fit import resolved_radius, resolved_width
+
+    star = Star(simbad_oid=10700, main_id="* tau Cet", ra_deg=26.0, dec_deg=-15.9)
+    star.aliases.extend([Alias("* tau Cet"), Alias("HD 10700"), Alias("tau Cet")])
+    session.add(star)
+    session.commit()
+    assert "2014MNRAS.444.2665L" in apply_paper_csvs(session, star)
+    session.commit()
+    radius = resolved_radius(star)
+    assert radius is not None and radius.value == 29.0 and resolved_width(star) == 52.0
+    observation = star.disks[0].observations[0]
+    assert (observation.regime, observation.inclination_deg, observation.position_angle_deg) == (
+        "far_ir",
+        35.0,
+        105.0,
+    )

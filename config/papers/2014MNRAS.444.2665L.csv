@@ -1,0 +1,5 @@
+object,parameter,value,err_lo,err_hi,is_upper_limit,is_lower_limit,unit,regime,instrument,wavelength_um,component,page,table,note,limit_sigma
+tau Cet,radius_au,29,5,5,,,au,far_ir,Herschel,70,,6,,"Mid-point of the extended annulus fitted to the Herschel 70 and 160 um images: inner edge 2-3 au (acceptable 1-10 au), outer edge 55 +- 5 au. The disk is radially extended, a narrow ring failed",
+tau Cet,width_au,52,7,7,,,au,far_ir,Herschel,70,,6,,"Outer minus inner edge (55 - 3 au); the inner edge is poorly constrained (1-10 au), which sets the error",
+tau Cet,inclination_deg,35,10,10,,,deg,far_ir,Herschel,70,,6,,"From face-on; 1 sigma from brute-force grid calculations",
+tau Cet,position_angle_deg,105,10,10,,,deg,far_ir,Herschel,70,,6,,"East of North; 1 sigma from brute-force grid calculations",
