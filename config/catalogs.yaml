@@ -15,7 +15,7 @@
 #
 # `verified: true` means the VizieR ID and every configured column name were found on live VizieR
 # (scripts/verify_catalogs.py, 2026-10-30, via the NAOJ and China-VO mirrors; Gaia DR3 via the ESA archive).
-# Pan-STARRS1 and GLIMPSE could not be checked from this network (timeouts / not on the mirrors).
+# Pan-STARRS1, GLIMPSE and TD-1 were checked on 2026-11-18 on the Harvard VizieR mirror (vizier.cfa.harvard.edu).
 # Not VizieR catalogs, read from local files instead: ALMA REASONS (stardb/ingest/reasons.py) and JCMT SONS
 # (stardb/ingest/sons.py, from Tables 2-4 of Holland et al. 2017).
 
@@ -262,8 +262,9 @@ catalogs:
     name: Pan-STARRS1 DR1
     vizier_id: II/349/ps1
     bibcode: 2016arXiv161205560C
+    epoch: 2012.0  # mean epoch of the PS1 3pi survey (2010-2014)
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true  # id and columns found on vizier.cfa.harvard.edu, 2026-11-18
     columns:
       - {column: gmag, error_column: e_gmag, band: PS1.g, wavelength_um: 0.481, zero_point_jy: 3631.0, kind: photometry}
       - {column: rmag, error_column: e_rmag, band: PS1.r, wavelength_um: 0.617, zero_point_jy: 3631.0, kind: photometry}
@@ -271,28 +272,31 @@ catalogs:
       - {column: zmag, error_column: e_zmag, band: PS1.z, wavelength_um: 0.866, zero_point_jy: 3631.0, kind: photometry}
       - {column: ymag, error_column: e_ymag, band: PS1.y, wavelength_um: 0.962, zero_point_jy: 3631.0, kind: photometry}
 
-  # Spitzer GLIMPSE (IRAC) point sources, fluxes in mJy. Column names are astroquery's sanitised forms of
-  # VizieR's "F(3.6)" etc., as read by pysed.py. Bibcode (Churchwell 2009) is from memory.
+  # Spitzer GLIMPSE (IRAC) point sources, fluxes in mJy. The columns are VizieR's own "F(3.6)" etc. (the sanitised
+  # F_3.6_ form read by pysed.py does not exist in the current astroquery). Bibcode (Churchwell 2009) is from memory.
   - key: glimpse
     name: Spitzer GLIMPSE I/II/3D
     vizier_id: II/293/glimpse
     bibcode: 2009PASP..121..213C
+    epoch: 2005.0  # GLIMPSE I/II/3D observed 2003-2005
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true  # id and columns found on vizier.cfa.harvard.edu, 2026-11-18
     columns:
-      - {column: F_3.6_, error_column: e_F_3.6_, band: IRAC.3.6, wavelength_um: 3.6, flux_unit: mJy, kind: photometry}
-      - {column: F_4.5_, error_column: e_F_4.5_, band: IRAC.4.5, wavelength_um: 4.5, flux_unit: mJy, kind: photometry}
-      - {column: F_5.8_, error_column: e_F_5.8_, band: IRAC.5.8, wavelength_um: 5.8, flux_unit: mJy, kind: photometry}
-      - {column: F_8.0_, error_column: e_F_8.0_, band: IRAC.8.0, wavelength_um: 8.0, flux_unit: mJy, kind: photometry}
+      - {column: "F(3.6)", error_column: "e_F(3.6)", band: IRAC.3.6, wavelength_um: 3.6, flux_unit: mJy, kind: photometry}
+      - {column: "F(4.5)", error_column: "e_F(4.5)", band: IRAC.4.5, wavelength_um: 4.5, flux_unit: mJy, kind: photometry}
+      - {column: "F(5.8)", error_column: "e_F(5.8)", band: IRAC.5.8, wavelength_um: 5.8, flux_unit: mJy, kind: photometry}
+      - {column: "F(8.0)", error_column: "e_F(8.0)", band: IRAC.8.0, wavelength_um: 8.0, flux_unit: mJy, kind: photometry}
 
   # TD-1 ultraviolet fluxes. pysed.py multiplies the catalogue values by 1e-2 to get W/m^2/nm ("centiWatts to
   # Watts"), then converts to flux density at the band wavelength; flux_unit cW/m2/nm does the same.
-  # That unit is copied from pysed and should be sanity-checked against a bright star in milestone 3.
-  # Bibcode is from memory.
+  # Checked 2026-11-18: VizieR gives the unit as cW/(nm m2) (= erg/s/cm2/A numerically), and Vega's 2740 A value 3.123e-9
+  # becomes 782 Jy. The positions are epoch 1950 (J2000 coordinates of a 1950 catalogue, accurate to about 1"):
+  # without the epoch the stars found were 20-100" away and never matched. Bibcode is from memory.
   - key: td1
     name: TD-1 stellar ultraviolet fluxes (Thompson 1978)
     vizier_id: II/59B
     bibcode: 1978csuf.book.....T
+    epoch: 1950.0
     match_radius_arcsec: 3.0
     verified: true
     columns:

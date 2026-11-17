@@ -227,12 +227,18 @@ def missing_columns(catalog: Catalog, available: list[str]) -> list[str]:
     return [name for name in dict.fromkeys(wanted) if name not in available]
 
 
+RETRY_NUDGE_DEG = 1e-6
+
+
 def _query_with_retries(
     query: QueryFunction, catalog: Catalog, ra_deg: float, dec_deg: float, *, attempts: int, backoff: float
 ) -> Table | None:
     for attempt in range(1, attempts + 1):
         try:
-            return query(catalog, ra_deg, dec_deg)
+            # The Harvard mirror answers some exact cones with a database error ("Postgres connect error")
+            # every time, while a cone a hair away works (II/59B at tau Cet, 2026-11-18). Each retry therefore
+            # moves the centre by 1e-6 degrees (0.004 arcsec), far below any match radius.
+            return query(catalog, ra_deg + (attempt - 1) * RETRY_NUDGE_DEG, dec_deg)
         except Exception as error:  # noqa: BLE001 - requests/astroquery raise many unrelated types
             logger.warning("VizieR %s failed (attempt %d/%d): %s", catalog.key, attempt, attempts, error)
             if attempt == attempts:

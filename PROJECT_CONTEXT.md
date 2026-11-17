@@ -98,11 +98,11 @@ default servers (unset the mirror overrides first):
 - [ ] **SIMBAD**: `uv run python -c "from stardb.ingest.simbad import resolve_name; print(resolve_name('HD 10647'))"`
   with `STARDB_SIMBAD_SERVER` unset (default CDS Strasbourg). Also try `tau Cet` and a name that does not exist.
 - [ ] **VizieR**: `uv run python scripts/verify_catalogs.py` with the mirror variables unset, then
-  `get_or_fetch_star(session, "tau Cet")`. Check Pan-STARRS1 and GLIMPSE (never reached so far; `verified: false`),
-  and that no catalog reports status "error".
+  `get_or_fetch_star(session, "tau Cet")`. Pan-STARRS1, GLIMPSE and TD-1 were checked on the Harvard mirror on 2026-11-18
+  (`verified: true`; GLIMPSE columns fixed to `F(3.6)`...); still to check with the CDS servers and that no catalog reports status "error".
 - [ ] **ADS**: set `ADS_API_TOKEN`, then run `get_data_from_pdf(session, ["HD 10647"], "2017MNRAS.470.3606H")`
   without `pdf_path` (the download step has only been tested with stand-ins).
-- [ ] Re-check the TD-1 flux unit (`cW/m2/nm`, copied from pysed.py) against a bright star.
+- [x] TD-1 flux unit checked 2026-11-18 on Vega, Sirius, Fomalhaut (VizieR unit cW/(nm m2); Vega 2740 A 3.123e-9 -> 782 Jy). Its positions are epoch 1950 (set `epoch: 1950.0`; before, 3 arcsec matching never found a star).
 
 ## Future action items
 - [x] **artefact dust model for the `assumed_radius` and `resolved_radius` fits** (done 2026-11-03; `stardb/sed/dust.py`).

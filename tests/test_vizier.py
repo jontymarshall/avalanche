@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from stardb.catalogs import Catalog, ColumnMapping, load_catalogs
 from stardb.ingest.vizier import (
+    VizierError,
     build_adql,
     fetch_all_catalogs,
     fetch_catalog,
@@ -347,3 +348,19 @@ def test_the_stored_error_does_not_repeat_the_catalog_id(session) -> None:
 
     fetch = fetch_catalog(session, star, gaia(), query=broken, attempts=1, backoff_seconds=0)
     assert fetch.status == "error" and fetch.error_message == "boom"  # the id (vizier_id) is shown beside it
+
+
+def test_a_retry_moves_the_cone_a_hair_so_a_mirror_that_fails_one_exact_cone_can_answer(session) -> None:
+    star = make_star(session)
+    centres: list[tuple[float, float]] = []
+    table = result(_r=[1.0], Plx=[20.0], e_Plx=[0.1], Jmag=[5.0], e_Jmag=[0.02])
+
+    def fails_the_first_exact_cone(_catalog, ra: float, dec: float):  # noqa: ANN202
+        centres.append((ra, dec))
+        if len(centres) == 1:
+            raise VizierError("database unavailable or catalog not hosted")
+        return table
+
+    fetch = fetch_catalog(session, star, twomass_like(), query=fails_the_first_exact_cone, backoff_seconds=0)
+    assert fetch.status == "matched" and len(centres) == 2
+    assert centres[1][0] - centres[0][0] == pytest.approx(1e-6) and centres[1][1] == centres[0][1]

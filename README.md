@@ -274,6 +274,7 @@ SED-fitting method in detail.
 - Stellar masses and ages use Gaia FLAME, else MIST isochrones (`config/mist_grid.npz`); a main-sequence star's age from
   temperature and luminosity alone is loose, so read its errors.
 - IRS spectra are included for HD 10647 only so far.
-- Pan-STARRS1 and GLIMPSE could not be reached on the VizieR mirrors tested.
+- Pan-STARRS1, GLIMPSE and TD-1 were verified on the Harvard VizieR mirror only; GLIMPSE covers the Galactic plane and
+  Pan-STARRS1 saturates for bright stars, so most nearby debris-disc hosts have no match in them.
 - Jobs cannot be cancelled, and a job interrupted by a restart is marked failed rather than retried.
 - No licence file has been added yet.

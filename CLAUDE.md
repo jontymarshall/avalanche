@@ -84,7 +84,7 @@ ones (`simbad.cds.unistra.fr`, `vizier.cds.unistra.fr`). Other VizieR mirrors ne
 Mirrors hold different catalogs and report a down database as an empty table with an error inside, which
 `ingest/vizier.py` records as a fetch with status "error", never "no_match". Gaia DR3 is read instead from the ESA archive over
 TAP (`service: tap` in catalogs.yaml; HTTPS works), with sources moved back to J2000 by proper motion before
-matching. Pan-STARRS1 and GLIMPSE could not be reached on the mirrors. `scripts/verify_catalogs.py <mirrors>` checks catalogs.yaml against live VizieR (2026-10-30).
+matching. `scripts/verify_catalogs.py <mirrors>` checks catalogs.yaml against live VizieR (2026-10-30; with the Harvard defaults, 2026-11-18: Pan-STARRS1, GLIMPSE and TD-1 verified, GLIMPSE's columns are `F(3.6)` etc., TD-1 positions are epoch 1950 and its unit is right: Vega 2740 A = 782 Jy). The Harvard VizieR mirror fails some exact cones every time with "Postgres connect error" (shown as "database unavailable"), so a retry moves the cone centre by 1e-6 degrees (`vizier.RETRY_NUDGE_DEG`).
 SIMBAD matches names case- and whitespace-insensitively, but only registered identifiers: `HD 10647` works,
 `q1 Eri` does not (SIMBAD calls it `* q01 Eri`). Live-verified for the resolver on 2026-10-29.
 
