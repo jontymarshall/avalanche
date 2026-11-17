@@ -55,6 +55,14 @@ def test_every_filter_the_mapping_names_is_in_the_library() -> None:
     assert wanted_filters() <= set(load_library()), sorted(wanted_filters() - set(load_library()))
 
 
+def test_the_band_names_the_sons_ingest_writes_all_have_a_filter() -> None:
+    from stardb.ingest.sons import BANDS
+
+    mapping = bands_module.load_mapping()
+    for band, _wavelength, _sigma in BANDS.values():
+        assert mapping.spec_for(band) is not None, band  # was: "no filter for SCUBA2.450, SCUBA2.850"
+
+
 def test_a_filter_survives_writing_and_reading(tmp_path) -> None:  # noqa: ANN001
     curve = FilterCurve(
         "Test/Test.F", np.array([1.0, 2.0, 3.0]), np.array([0.0, 1.0, 0.0]), "energy", 2.0, "x"

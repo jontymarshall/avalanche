@@ -66,6 +66,9 @@ bands:
   SCUBA-2.450um: {filter: JCMT/SCUBA2.450GHz}
   ALMA.B7.856um: {filter: ALMA/ALMA.B7}  # Band 7 at the standard continuum windows (Lovell et al. 2021)
   SCUBA-2.850um: {filter: JCMT/SCUBA2.850GHz}
+  # the names the SONS ingest gives (ingest/sons.py BANDS)
+  SCUBA2.450: {filter: JCMT/SCUBA2.450GHz}
+  SCUBA2.850: {filter: JCMT/SCUBA2.850GHz}
 
 # bands that are a flat flux density at one wavelength need no filter: they are compared with the model at that
 # wavelength and are never reported as missing (`monochromatic: true` instead of `filter`)

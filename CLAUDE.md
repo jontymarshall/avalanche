@@ -77,9 +77,9 @@ every distance except the adopted `distance_pc`, duplicates of adopted values (p
 photometry (the Stromgren indices); text columns appear only where categories make sense (columns, sort, colour).
 uv was installed by winget. If `uv` is not on PATH, restart the shell.
 
-Network: this machine cannot reach the CDS (Strasbourg) servers, but the Harvard SIMBAD mirror works. Set
-`STARDB_SIMBAD_SERVER=simbad.harvard.edu` before live SIMBAD calls (default is `simbad.cds.unistra.fr`).
-VizieR: CDS is unreachable here too, and HTTPS to the mirrors is blocked, but plain HTTP to two mirrors works:
+Network: this machine cannot reach the CDS (Strasbourg) servers. The defaults are the Harvard mirrors, `simbad.harvard.edu` and
+`vizier.cfa.harvard.edu` (both answer over HTTPS, checked 2026-11-18); set `STARDB_SIMBAD_SERVER` / `STARDB_VIZIER_SERVER` for the CDS
+ones (`simbad.cds.unistra.fr`, `vizier.cds.unistra.fr`). Other VizieR mirrors need plain HTTP and hold fewer catalogs:
 `STARDB_VIZIER_SERVER=vizier.nao.ac.jp,vizier.china-vo.org STARDB_VIZIER_SCHEME=http` (servers are tried in turn).
 Mirrors hold different catalogs and report a down database as an empty table with an error inside, which
 `ingest/vizier.py` records as a fetch with status "error", never "no_match". Gaia DR3 is read instead from the ESA archive over

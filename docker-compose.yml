@@ -38,9 +38,9 @@ x-stardb: &stardb
   volumes:
     - ${STARDB_DATA_DIR:-./data}:/app/data   # stardb.sqlite (unless DATABASE_URL is set)
   environment: &stardb-environment
-    # set these on a network that cannot reach the CDS (Strasbourg); see CLAUDE.md
-    STARDB_SIMBAD_SERVER: ${STARDB_SIMBAD_SERVER:-simbad.cds.unistra.fr}
-    STARDB_VIZIER_SERVER: ${STARDB_VIZIER_SERVER:-}
+    # the Harvard mirrors by default; set the CDS (Strasbourg) servers here if you can reach them, see CLAUDE.md
+    STARDB_SIMBAD_SERVER: ${STARDB_SIMBAD_SERVER:-simbad.harvard.edu}
+    STARDB_VIZIER_SERVER: ${STARDB_VIZIER_SERVER:-vizier.cfa.harvard.edu}
     STARDB_VIZIER_SCHEME: ${STARDB_VIZIER_SCHEME:-https}
     ADS_API_TOKEN: ${ADS_API_TOKEN:-}
     STARDB_FETCH_WORKERS: ${STARDB_FETCH_WORKERS:-6}

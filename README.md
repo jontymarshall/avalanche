@@ -96,8 +96,8 @@ Check the installation:
 uv run pytest
 ```
 
-**Network access.** Fetching needs SIMBAD, VizieR and the ESA Gaia archive. If your network cannot reach the CDS
-servers in Strasbourg, use mirrors (see [Configuration](#configuration)):
+**Network access.** Fetching needs SIMBAD, VizieR and the ESA Gaia archive. The Harvard mirrors of SIMBAD and VizieR
+are the defaults. To use the CDS servers in Strasbourg, or other mirrors, set (see [Configuration](#configuration)):
 
 ```bash
 export STARDB_SIMBAD_SERVER=simbad.harvard.edu
@@ -214,8 +214,8 @@ Set through environment variables.
 | `STARDB_JOB_WORKERS` | 2 | jobs run at once |
 | `STARDB_FETCH_WORKERS` | 6 | catalogs queried at once for one star |
 | `STARDB_CACHE_DAYS` | 30 | batch refresh keeps catalogs fetched this recently |
-| `STARDB_SIMBAD_SERVER` | `simbad.cds.unistra.fr` | SIMBAD server |
-| `STARDB_VIZIER_SERVER`, `STARDB_VIZIER_SCHEME` | CDS, `https` | VizieR servers (comma-separated, tried in turn) |
+| `STARDB_SIMBAD_SERVER` | `simbad.harvard.edu` | SIMBAD server (CDS: `simbad.cds.unistra.fr`) |
+| `STARDB_VIZIER_SERVER`, `STARDB_VIZIER_SCHEME` | `vizier.cfa.harvard.edu`, `https` | VizieR servers (comma-separated, tried in turn) |
 | `STARDB_RATE_SIMBAD`, `STARDB_RATE_VIZIER`, `STARDB_RATE_TAP` | see `CLAUDE.md` | `"<min interval s>,<max concurrent>"` |
 | `ADS_API_TOKEN` | unset | NASA ADS, for downloading paper PDFs |
 

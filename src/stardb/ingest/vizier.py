@@ -29,8 +29,8 @@ from stardb.models import CatalogFetch, Measurement, Photometry, Star
 
 logger = logging.getLogger(__name__)
 
-# VizieR mirrors (comma-separated, tried in turn) and URL scheme. The CDS server is the default; some networks
-# only reach a mirror, and some block HTTPS to VizieR hosts, e.g.
+# VizieR servers (comma-separated, tried in turn) and URL scheme. The Harvard mirror is the default (the CDS
+# server in Strasbourg is `vizier.cds.unistra.fr`); some networks block HTTPS to VizieR hosts, e.g.
 #   STARDB_VIZIER_SERVER=vizier.nao.ac.jp,vizier.china-vo.org STARDB_VIZIER_SCHEME=http
 # Mirrors hold different catalogs, and a mirror whose database is down still answers "200 OK" with an empty
 # table and an error message inside it, so `_check_response` turns those into errors (not "no match").
