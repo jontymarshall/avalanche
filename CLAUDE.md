@@ -164,7 +164,7 @@ given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown st
   searched at its `epoch` (the star's J2000 position moved by its proper motion) so fast movers still match.
   `adopt_astrometry` then sets the adopted parallax, distance (1000/parallax, asymmetric errors) and proper motions.
 - `stars` holds **adopted** values. Raw per-catalog values stay in `measurements`.
-  - Parallax: Gaia DR3, else Hipparcos (`parallax_source`). `distance_pc` is implied by the adopted parallax.
+  - Parallax: Gaia DR3, else Hipparcos, else Gaia DR2 (`parallax_source`). `distance_pc` is implied by the adopted parallax.
   - Proper motions come from Gaia DR3.
   - `lstar`, `rstar`, `tstar`, `mstar` (L_sun, R_sun, K, M_sun) are calculated internally by a least-squares fit
     of the photometry to stellar models.

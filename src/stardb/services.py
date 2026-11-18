@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 Resolver = Callable[[str], SimbadStar]
 
 # Catalogs tried in order for the adopted parallax; proper motions come from Gaia only.
-PARALLAX_CATALOGS = ["gaia_dr3", "hipparcos"]
+PARALLAX_CATALOGS = ["gaia_dr3", "hipparcos", "gaia_dr2"]  # in order of preference
 PROPER_MOTION_CATALOG = "gaia_dr3"
 
 
@@ -55,9 +55,10 @@ def _latest(session: Session, star: Star, catalog: str, parameter: str) -> Measu
 def adopt_astrometry(session: Session, star: Star) -> None:
     """Set the star's adopted parallax, implied distance and Gaia proper motions from its measurements.
 
-    Parallax is Gaia DR3's, else Hipparcos'. The distance is 1000 / parallax; its asymmetric errors come from
-    the parallax interval [p - e, p + e], and the upper one is left empty when that interval reaches zero.
-    A parallax that is not positive gives no distance. Fields with no source are cleared. Caller commits.
+    Parallax is Gaia DR3's, else Hipparcos', else Gaia DR2's.
+    The distance is 1000 / parallax; its asymmetric errors come from the parallax interval [p - e, p + e],
+    and the upper one is left empty when that interval reaches zero. A parallax that is not positive gives
+    no distance. Fields with no source are cleared. Caller commits.
     """
     star.parallax_mas = star.parallax_err_lo_mas = star.parallax_err_hi_mas = star.parallax_source = None
     star.distance_pc = star.distance_err_lo_pc = star.distance_err_hi_pc = None

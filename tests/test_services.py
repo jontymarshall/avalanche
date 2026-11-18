@@ -222,3 +222,27 @@ def test_a_failing_fit_keeps_the_fetched_star(session) -> None:
     star = get_or_fetch_star(session, "HD 1", resolver=make_resolver([]), query=gaia_query(), fit=broken)
     assert star.main_id == "HD 1"
     assert session.scalars(select(Star)).all()[0].parallax_mas is not None
+
+
+def test_gaia_dr2_parallax_is_the_last_choice(session) -> None:
+    star = get_or_fetch_star(session, "HD 1", resolver=make_resolver([]), query=gaia_query(), catalogs=[GAIA])
+    session.add_all(
+        [
+            Measurement(star_id=star.id, parameter="parallax", value=19.0, error=0.4, catalog="gaia_dr2"),
+            Measurement(star_id=star.id, parameter="parallax", value=21.0, error=0.4, catalog="hipparcos"),
+        ]
+    )
+    session.flush()
+    adopt_astrometry(session, star)
+    assert star.parallax_source == "gaia_dr3"  # DR3 first, then Hipparcos, then DR2
+    for measurement in session.scalars(select(Measurement).where(Measurement.catalog != "hipparcos")):
+        if measurement.parameter == "parallax" and measurement.catalog == "gaia_dr3":
+            session.delete(measurement)
+    session.flush()
+    adopt_astrometry(session, star)
+    assert (star.parallax_source, star.parallax_mas) == ("hipparcos", 21.0)
+    for measurement in session.scalars(select(Measurement).where(Measurement.catalog == "hipparcos")):
+        session.delete(measurement)
+    session.flush()
+    adopt_astrometry(session, star)
+    assert (star.parallax_source, star.parallax_mas) == ("gaia_dr2", 19.0)
