@@ -307,6 +307,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   difference of the edges), inclination 35 +- 10 deg, PA 105 +- 10 deg. The resolved-radius fit now uses it. Its Herschel
   fluxes (Table 2) are not loaded: it is unclear whether they are star-subtracted. Not yet refitted: the VizieR mirrors were down
   on 2026-11-17, so tau Ceti's a_min with this belt is unchecked.
+- Gaia DR2 (`gaia_dr2`, VizieR I/345/gaia2, parallax only) is in `config/catalogs.yaml` with `verified: false` (not fetched): no mirror could
+  serve it on 2026-11-19. Verify with `scripts/verify_catalogs.py` and set `verified: true` when one can.
 - Not done: catalogues for a core database of debris discs.
 
 ## Conventions
