@@ -139,7 +139,10 @@ tests/                      pytest; recorded/fixture API responses, no live netw
 **Importing a table of stars**: `uv run python scripts/import_star_list.py <file.csv>` (`ingest/starlist.py`) fetches every star named in the
 first column (text between `$` signs, a LaTeX footnote mark, is stripped first; repeats, and stars already stored under any
 spelling, are skipped, so it can be rerun) and adds a line per name to `data/import_<file>.csv`. One worker on SQLite (one writer;
-two gave "database is locked"), about 40 s a star.
+two gave "database is locked"), about 40 s a star. **A star new to the database is fitted straight away**
+(`get_or_fetch_star(..., fit=fit_star_sed)`: the fetch job, the import script (`--no-fit` skips it); a failed fit is logged and
+the star stays; a star already stored is never refitted by a fetch). `uv run python scripts/fit_stars.py [--all] [--retry-failed]`
+fits every stored star with no fit (about 5 s each, resumable, report in `data/fit_report.csv`).
 
 ## Fetching: concurrency, rate limits, cache
 A star's catalogs are queried at the same time (`vizier.fetch_all_catalogs`: up to `STARDB_FETCH_WORKERS`, default 6, threads

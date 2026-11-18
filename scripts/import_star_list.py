@@ -3,11 +3,12 @@
     uv run python scripts/import_star_list.py E:/mydata/cao2023/Table1.csv [--workers N] [--limit N]
     (--column names the column with the star names, if it is not the first)
 
-Text between dollar signs at the end of a name (superscript footnote marks) is removed first. Stars already in
-the database are skipped, so the command can be repeated after an interruption. A report is added to
-data/import_<file name>.csv (one line per name: added, already_stored, not_found or failed). The database
-is DATABASE_URL, else STARDB_DB, else data/stardb.sqlite, like the API; the SIMBAD and VizieR servers are
-those of STARDB_SIMBAD_SERVER and STARDB_VIZIER_SERVER (the Harvard mirrors by default).
+Text between dollar signs at the end of a name (superscript footnote marks) is removed first. Each new
+star's SED is fitted too (--no-fit leaves it out). Stars already in the database are skipped, so the command
+can be repeated after an interruption. A report is added to data/import_<file name>.csv (one line per name:
+added, already_stored, not_found or failed). The database is DATABASE_URL, else STARDB_DB, else
+data/stardb.sqlite, like the API; the SIMBAD and VizieR servers are those of STARDB_SIMBAD_SERVER and
+STARDB_VIZIER_SERVER (the Harvard mirrors by default).
 """
 
 import argparse
@@ -18,8 +19,12 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from sqlalchemy.orm import Session
+
 from stardb.db import database_url, init_db, make_engine, make_session_factory
 from stardb.ingest.starlist import import_star_names, read_star_names
+from stardb.models import Star
+from stardb.sed.fit import fit_star_sed
 from stardb.services import get_or_fetch_star
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +46,7 @@ def main() -> None:
     )
     parser.add_argument("--limit", type=int, default=None, help="only the first N names (to try the import)")
     parser.add_argument("--report", type=Path, default=None)
+    parser.add_argument("--no-fit", action="store_true", help="do not fit the SED of each new star")
     arguments = parser.parse_args()
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
@@ -56,6 +62,9 @@ def main() -> None:
     workers = arguments.workers or (1 if engine.dialect.name == "sqlite" else 2)
     print(f"{len(names)} stars from {arguments.csv_file}; report: {report_path}", flush=True)
 
+    def fetch(session: Session, name: str) -> Star:
+        return get_or_fetch_star(session, name, fit=None if arguments.no_fit else fit_star_sed)
+
     counts: Counter[str] = Counter()
     started = time.monotonic()
     new_report = not report_path.exists() or report_path.stat().st_size == 0
@@ -63,9 +72,7 @@ def main() -> None:
         writer = csv.writer(handle)
         if new_report:
             writer.writerow(["name", "status", "main_id", "message"])
-        for done, result in enumerate(
-            import_star_names(factory, names, get_or_fetch_star, workers=workers), start=1
-        ):
+        for done, result in enumerate(import_star_names(factory, names, fetch, workers=workers), start=1):
             counts[result.status] += 1
             writer.writerow([result.name, result.status, result.main_id, result.message])
             handle.flush()

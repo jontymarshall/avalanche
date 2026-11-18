@@ -172,6 +172,7 @@ def get_or_fetch_star(
     query: QueryFunction | None = None,
     catalogs: list[Catalog] | None = None,
     progress: Callable[[str], None] | None = None,
+    fit: Callable[[Session, Star], object] | None = None,
     **fetch_options: float,
 ) -> Star:
     """Return the star called `name`, fetching it first if it is not stored.
@@ -181,6 +182,9 @@ def get_or_fetch_star(
     is refetched. A new star gets every catalog fetched (failures are recorded per catalog, not raised) and
     the curated paper values applied (`apply_stored_sources`). The catalogs are queried at the same time,
     within each service's rate limit. `progress` gets a line of text as each catalog finishes.
+    `fit(session, star)` (normally `fit_star_sed`) runs once on a star that is new to the database, after its
+    catalogs are stored; the star stays stored if the fit fails (the failure is logged and the fit can be
+    repeated by a "fit" job).
     `fetch_options` (attempts, backoff_seconds) go to the catalog fetches.
     Raises StarNotFoundError if SIMBAD does not know the name, SimbadError if SIMBAD cannot be reached.
     """
@@ -196,6 +200,16 @@ def get_or_fetch_star(
     session.flush()
     if existing is None:
         _fetch_and_adopt(session, star, catalogs, query, fetch_options, progress=progress)
+        session.commit()  # the fetched data is safe whatever the fit does
+        if fit is not None:
+            if progress is not None:
+                progress("fitting the photosphere and the disk")
+            try:
+                fit(session, star)
+                session.commit()
+            except Exception:  # noqa: BLE001 - a failed fit must not lose or hide the fetched star
+                session.rollback()
+                logger.exception("SED fit of %s failed after its first import", star.main_id)
     session.commit()
     return star
 

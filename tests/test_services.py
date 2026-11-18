@@ -199,3 +199,26 @@ def test_gaia_is_fetched_first_so_later_searches_use_its_proper_motion(session) 
         -20.0,
     )  # Gaia is searched at J2000 (the catalog list order is ignored)
     assert positions["hipparcos"][1] == pytest.approx(-20.0 - 10 / 3600)  # 1"/yr north: 10" south in 1990
+
+
+def test_a_new_star_is_fitted_once_and_a_stored_star_is_not(session) -> None:
+    fitted: list[str] = []
+    calls: list[str] = []
+    resolver = make_resolver(calls)
+
+    def fit(_session, star) -> None:  # noqa: ANN001
+        fitted.append(star.main_id)
+
+    get_or_fetch_star(session, "HD 1", resolver=resolver, query=gaia_query(), fit=fit)
+    get_or_fetch_star(session, "HD 1", resolver=resolver, query=gaia_query(), fit=fit)
+    get_or_fetch_star(session, "HIP 1", resolver=resolver, query=gaia_query(), fit=fit)
+    assert fitted == ["HD 1"]
+
+
+def test_a_failing_fit_keeps_the_fetched_star(session) -> None:
+    def broken(_session, _star) -> None:  # noqa: ANN001
+        raise RuntimeError("no model grid")
+
+    star = get_or_fetch_star(session, "HD 1", resolver=make_resolver([]), query=gaia_query(), fit=broken)
+    assert star.main_id == "HD 1"
+    assert session.scalars(select(Star)).all()[0].parallax_mas is not None

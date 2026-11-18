@@ -1,4 +1,4 @@
-"""What each kind of job does: fetch a new star, refresh its catalogs, or re-fit its SED.
+"""What each kind of job does: fetch a new star (and fit its SED), refresh its catalogs, or re-fit its SED.
 
 Used by the API (jobs run in its own process) and by the worker process (`stardb.worker`), so both do
 exactly the same. The network and the model grid can be replaced, so tests run offline.
@@ -12,6 +12,7 @@ from stardb.db import find_star_by_name
 from stardb.ingest.simbad import resolve_name
 from stardb.ingest.vizier import QueryFunction
 from stardb.jobs import ProgressFn, Work
+from stardb.models import Star
 from stardb.sed.fit import fit_star_sed
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.services import Resolver, fetch_summary, get_or_fetch_star, refresh_star
@@ -33,8 +34,14 @@ def make_work(
     `max_age_days` is for refreshes (keep catalogs fetched that recently); `grid` is the PHOENIX grid, a
     function that gives it, or None for the committed one."""
 
+    def fit_new_star(session: Session, star: Star) -> None:
+        fit_star_sed(session, star, grid=grid() if callable(grid) else (grid or load_grid()))
+
     def fetch(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
-        star = get_or_fetch_star(session, name, resolver=resolver, query=query, progress=progress)
+        # a star new to the database is fitted straight away (a star already stored is left as it is)
+        star = get_or_fetch_star(
+            session, name, resolver=resolver, query=query, progress=progress, fit=fit_new_star
+        )
         return fetch_summary(star), star.main_id
 
     def refresh(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
