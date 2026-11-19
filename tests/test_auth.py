@@ -48,3 +48,56 @@ def test_the_server_refuses_to_listen_openly_without_tokens(monkeypatch) -> None
     monkeypatch.setenv("STARDB_HOST", "0.0.0.0")
     monkeypatch.setenv("STARDB_API_TOKENS", "")
     assert serve.main([]) == 1
+
+
+# --- accounts, passwords and session tokens ---
+
+
+def test_passwords_are_salted_and_checked() -> None:
+    first, second = auth.hash_password("correct horse battery"), auth.hash_password("correct horse battery")
+    assert first != second  # a new salt each time
+    assert auth.check_password("correct horse battery", first)
+    assert not auth.check_password("wrong password!", first)
+    assert not auth.check_password("x", "not a hash")
+
+
+def test_session_tokens_are_signed_and_expire() -> None:
+    token = auth.make_session_token("ana", "secret", hours=1, now=1000.0)
+    assert auth.username_from_session_token(token, "secret", now=1500.0) == "ana"
+    assert auth.username_from_session_token(token, "secret", now=1000.0 + 3601) is None  # expired
+    assert auth.username_from_session_token(token, "another secret", now=1500.0) is None
+    tampered = token.replace(token.split(".")[0], auth.make_session_token("bob", "x").split(".")[0])
+    assert auth.username_from_session_token(tampered, "secret", now=1500.0) is None
+    assert (
+        auth.username_from_session_token("rubbish", "secret") is None
+        and auth.username_from_session_token(None, "s") is None
+    )
+
+
+def test_accounts_are_made_and_authenticated(session) -> None:
+    assert not auth.accounts_exist(session)
+    auth.add_user(session, "ana", "long enough password", "admin")
+    assert auth.accounts_exist(session)
+    assert auth.authenticate(session, "ana", "long enough password").role == "admin"
+    assert auth.authenticate(session, "ana", "wrong password") is None
+    assert auth.authenticate(session, "nobody", "long enough password") is None
+    principal = auth.principal_for_user(session, "ana")
+    assert principal.allows("user") and principal.allows("admin") and not auth.GUEST.allows("user")
+    session.scalars(auth.select(auth.User)).first().disabled = True  # a disabled account is refused at once
+    assert auth.authenticate(session, "ana", "long enough password") is None
+    assert auth.principal_for_user(session, "ana") is None
+
+
+def test_bad_accounts_are_refused(session) -> None:
+    import pytest
+
+    auth.add_user(session, "ana", "long enough password")
+    good = "long enough password"
+    for name, password, role in [
+        ("ana", good, "user"),
+        ("b.c", good, "user"),
+        ("bob", "short", "user"),
+        ("bob", good, "root"),
+    ]:
+        with pytest.raises(ValueError):
+            auth.add_user(session, name, password, role)

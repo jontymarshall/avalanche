@@ -357,7 +357,13 @@ def wide_table(session: Session, catalog_priority: list[str] | None = None) -> p
         session.execute(select(Disk.star_id, *disk_columns).where(Disk.is_primary)).all(),
         columns=["star_id", *(f"disk_{name}" for name in PRIMARY_DISK_FIELDS)],
     ).set_index("star_id")
-    return stars.join(disks).join(_observation_columns(session, catalog_priority))
+    from stardb.surveys import membership_columns  # here, because surveys uses this module
+
+    return (
+        stars.join(disks)
+        .join(_observation_columns(session, catalog_priority))
+        .join(membership_columns(session))
+    )
 
 
 def _observation_columns(session: Session, catalog_priority: list[str]) -> pd.DataFrame:

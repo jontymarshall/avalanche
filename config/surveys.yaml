@@ -1,0 +1,25 @@
+# Predefined samples ("surveys") offered on the sample page. A survey is named by its first author and year
+# ("Matra+2025") unless it has a name of its own (`alias`, "REASONS"). `parent` makes it a subset of another survey:
+# the stars of a subset also belong to the survey above it (DEBRIS and its A-star, FGK-star and M-star papers).
+# `bibcodes` lists the papers the sample comes from. `members_from` says where the stars of a survey the project
+# already holds come from; any other survey gets its stars when they are ingested (Administration page, or
+# `scripts/import_star_list.py --survey <key>`).
+#
+# Example of a survey in parts (not yet ingested, so not listed):
+#   - {key: DEBRIS, alias: DEBRIS, name: "Herschel DEBRIS survey"}
+#   - {key: <A-star paper key>, parent: DEBRIS, name: "DEBRIS A stars", bibcodes: [<bibcode>]}
+
+surveys:
+  - key: Matra+2025
+    alias: REASONS
+    name: REsolved ALMA and SMA Observations of Nearby Stars
+    bibcodes: [2025A&A...693A.151M]
+    members_from: reasons
+  - key: Holland+2017
+    alias: SONS
+    name: SCUBA-2 Observations of Nearby Stars
+    bibcodes: [2017MNRAS.470.3606H]
+    members_from: sons
+  - key: Cao+2023
+    name: Table 1 of Cao et al. (2023)
+    description: Stars of Table 1 of Cao et al. (2023); the bibcode is not yet recorded.

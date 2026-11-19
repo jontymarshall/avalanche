@@ -8,6 +8,9 @@ Tables:
     photometry      long-format fluxes for SEDs (always Jy and microns)
     disks           disk properties from SED fits or the literature (f_d, T_dust, R_bb, dust mass)
     disk_observations resolved sizes and orientation: one row per instrument/source and regime
+    users           accounts of the dashboard and API (role: user or admin); guests have no account
+    surveys         named samples (a survey, or a subset of one through `parent_id`)
+    survey_members  the stars of a survey
 
 Convention (stars, disks): a value with an uncertainty has separate lower and upper 1-sigma errors,
 stored as positive numbers in the same unit, so the interval is [value - err_lo, value + err_hi], e.g.
@@ -464,7 +467,59 @@ class JobRecord(Base):
     max_age_days: Mapped[float | None] = mapped_column(
         Float
     )  # refresh only: keep catalogs fetched this recently
+    source: Mapped[str | None] = mapped_column(Text)  # ingest only: "catalog:<key>" or "paper:<bibcode>"
     claimed_by: Mapped[str | None] = mapped_column(String(100))  # the worker that runs or ran it
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class User(Base):
+    """An account. `role` is "user" (query and download) or "admin" (also refresh, re-fit and ingest); a
+    visitor with no account is a guest. The password is kept only as a salted scrypt hash (`stardb.auth`)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(String(10), default="user")
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class Survey(Base):
+    """A named sample of stars: a survey, or a subset of one (`parent_id`: DEBRIS and its A-star subset).
+
+    `key` names it uniquely, by first author and year ("Matra+2025") unless it has a name of its own; `alias`
+    is that name where the paper gives one ("REASONS"); `bibcodes` lists the papers it comes from, separated
+    by commas. A subset's stars are also the stars of every survey above it."""
+
+    __tablename__ = "surveys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    alias: Mapped[str | None] = mapped_column(String(100), index=True)
+    name: Mapped[str | None] = mapped_column(Text)
+    bibcodes: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("surveys.id", ondelete="SET NULL"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    members: Mapped[list["SurveyMember"]] = relationship(
+        back_populates="survey", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class SurveyMember(Base):
+    """A star in a survey, with the paper (bibcode) that lists it when that is known."""
+
+    __tablename__ = "survey_members"
+    __table_args__ = (UniqueConstraint("survey_id", "star_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    survey_id: Mapped[int] = mapped_column(ForeignKey("surveys.id", ondelete="CASCADE"), index=True)
+    star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), index=True)
+    bibcode: Mapped[str | None] = mapped_column(String(30))
+
+    survey: Mapped[Survey] = relationship(back_populates="members")

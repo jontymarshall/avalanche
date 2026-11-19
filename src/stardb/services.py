@@ -27,6 +27,7 @@ from stardb.ingest.simbad import SimbadStar, resolve_name
 from stardb.ingest.stored_sources import apply_stored_sources
 from stardb.ingest.vizier import QueryFunction, fetch_all_catalogs
 from stardb.models import Alias, CatalogFetch, Measurement, SedFit, Star, StellarFit, normalize_name
+from stardb.surveys import find_survey, survey_star_ids
 
 logger = logging.getLogger(__name__)
 
@@ -251,6 +252,22 @@ class UnknownColumnError(ValueError):
     """A filter or sort named a column the group table does not have."""
 
 
+class UnknownSurveyError(ValueError):
+    """A filter named a survey that is not defined."""
+
+
+def resolve_names(session: Session, names: Sequence[str]) -> tuple[set[int], list[str]]:
+    """The ids of the stored stars called `names` (any stored spelling) and the names that are not stored."""
+    ids, missing = set(), []
+    for name in names:
+        star = find_star_by_name(session, name)
+        if star is None:
+            missing.append(name)
+        else:
+            ids.add(star.id)
+    return ids, missing
+
+
 MAX_PAGE_SIZE = 1000
 
 
@@ -262,6 +279,8 @@ def filtered_stars(
     equals: Mapping[str, object] | None = None,
     present: Sequence[str] = (),
     name_contains: str | None = None,
+    survey: str | None = None,
+    name_list: Sequence[str] | None = None,
     sort: str | None = None,
     descending: bool = False,
 ) -> pd.DataFrame:
@@ -270,8 +289,9 @@ def filtered_stars(
     `minimum` / `maximum` bound numeric columns (inclusive; a star with no value in that column is left out),
     `equals` matches a column exactly (text, flag or number), `present` keeps only stars that have a value in
     each listed column, and `name_contains` matches part of the main id or any alias, case-insensitively.
-    Rows are sorted by `sort` with empty values last. Raises UnknownColumnError for a column that is not in
-    the table.
+    `survey` keeps the stars of that survey (its key or alias, subsets included) and `name_list` the stored
+    stars with those names. Rows are sorted by `sort` with empty values last. Raises UnknownColumnError for a column
+    that is not in the table and UnknownSurveyError for a survey that is not defined.
     """
     table = wide_table(session).reset_index()
     for names in (minimum or {}, maximum or {}, equals or {}, present, [sort] if sort else []):
@@ -296,6 +316,13 @@ def filtered_stars(
             )
         }
         mask &= table["star_id"].isin(matching) | table["main_id"].map(lambda m: wanted in normalize_name(m))
+    if survey:
+        chosen = find_survey(session, survey)
+        if chosen is None:
+            raise UnknownSurveyError(survey)
+        mask &= table["star_id"].isin(survey_star_ids(session, chosen))
+    if name_list is not None:
+        mask &= table["star_id"].isin(resolve_names(session, name_list)[0])
     table = table[mask]
     if sort:
         table = table.sort_values(sort, ascending=not descending, na_position="last", kind="stable")
