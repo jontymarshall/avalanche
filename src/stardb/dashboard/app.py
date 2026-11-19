@@ -1,4 +1,5 @@
-"""The dashboard: a single-star page (`/`) and a group page (`/group`, see `group_page.py`).
+"""The dashboard: a single-star page (`/`), a sample page (`/sample`, see `group_page.py`), an administration
+page (`/admin`, `admin_page.py`) and a sign-in page (`/login`, `account.py`).
 
 The star page looks a star up, shows its parameters, SED and fits, and starts slow jobs.
 
@@ -10,13 +11,16 @@ and reloads the star when it finishes.
 """
 
 import json
+import os
 import re
+import secrets
 from collections.abc import Callable
+from datetime import timedelta
 from urllib.parse import parse_qs, quote
 
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
-from stardb.dashboard import group_page, view
+from stardb.dashboard import account, admin_page, group_page, view
 from stardb.dashboard.client import ApiClient, ApiError
 from stardb.dashboard.figures import FIT_COLOURS, sed_figure
 
@@ -24,6 +28,12 @@ JOB_ACTIONS = {"btn-fetch": "fetch", "btn-refresh": "refresh", "btn-fit": "fit"}
 JOB_WORDS = {"fetch": "Fetching", "refresh": "Refreshing the catalogs of", "fit": "Fitting the SED of"}
 POLL_MILLISECONDS = 1500
 API_CHECK_MILLISECONDS = 8000
+
+
+def page_name(pathname: str | None) -> str:
+    """Which page an address shows: single, sample, admin or login (the old "/group" is the sample)."""
+    path = (pathname or "/").rstrip("/")
+    return {"/sample": "sample", "/group": "sample", "/admin": "admin", "/login": "login"}.get(path, "single")
 
 
 def star_from_search(search: str | None) -> str | None:
@@ -101,11 +111,11 @@ def render_star(api: ApiClient, search: str | None) -> tuple:
     (name box, message, content hidden, fetch / refresh / fit buttons hidden, then the summary, disk, fits,
     observations, photometry and catalog sections, the titles of the last two (they carry the counts), and
     the SED curves.) An unknown star offers the fetch button only; a star without a fit shows its photometry
-    and offers the re-fit button. A dashboard that cannot write shows no job buttons.
+    and offers the re-fit button. Only an administrator sees the job buttons.
     """
     name = star_from_search(search)
     sections = (no_update,) * 8
-    can_write = api.can_write()  # a read-only dashboard shows no job buttons
+    can_write = api.role() == "admin"  # only administrators fetch, refresh and re-fit
     if name is None:
         hint = html.P("Enter a star name to see what the database holds about it.", className="muted")
         return "", hint, True, True, True, True, *sections, None
@@ -201,12 +211,17 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
     """Build the page. `client` talks to the API (replaced by a fake in tests)."""
     api = client or ApiClient()
     app = Dash(__name__, title="stardb")
+    # the key signs each visitor's session cookie (which holds their API session token); without
+    # STARDB_SECRET_KEY it is random, and everyone has to sign in again when the dashboard restarts
+    app.server.secret_key = os.environ.get("STARDB_SECRET_KEY") or secrets.token_hex(32)
+    app.server.permanent_session_lifetime = timedelta(hours=account.SESSION_HOURS)
 
     fit_options = [{"label": view.FIT_LABELS[kind], "value": kind} for kind in FIT_COLOURS]
     app.layout = html.Div(
         [
             dcc.Location(id="url", refresh=False),
             dcc.Store(id="job"),
+            dcc.Store(id="signed-in", data=0),
             dcc.Store(id="reload", data=0),
             dcc.Store(id="curves"),
             dcc.Interval(id="api-check", interval=API_CHECK_MILLISECONDS),
@@ -218,8 +233,14 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
                     ),
                     html.Nav(
                         [
-                            dcc.Link("Star", href="/", id="nav-star"),
-                            dcc.Link("Group", href="/group", id="nav-group"),
+                            dcc.Link("Single", href="/", id="nav-star"),
+                            dcc.Link("Sample", href="/sample", id="nav-sample"),
+                            dcc.Link(
+                                "Administration", href="/admin", id="nav-admin", style={"display": "none"}
+                            ),
+                            dcc.Link("Sign in", href="/login", id="nav-login"),
+                            html.Span(id="user-box", className="muted"),
+                            html.Button("Sign out", id="logout", n_clicks=0, className="small", hidden=True),
                         ]
                     ),
                 ],
@@ -252,7 +273,7 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
                             ),
                             html.Button("Refresh catalogs", id="btn-refresh", n_clicks=0, hidden=True),
                             html.Button("Re-fit SED", id="btn-fit", n_clicks=0, hidden=True),
-                            html.Button("Download JSON", id="btn-json", n_clicks=0),
+                            html.Button("Download JSON", id="btn-json", n_clicks=0, hidden=True),
                             dcc.Download(id="json-download"),
                         ],
                         className="actions",
@@ -314,20 +335,38 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
             ),
             html.Div(id="api-banner"),
             group_page.layout(),
+            admin_page.layout(),
+            account.layout(),
         ],
         className="page",
     )
 
     @app.callback(
         Output("page-star", "hidden"),
-        Output("page-group", "hidden"),
+        Output("page-sample", "hidden"),
+        Output("page-admin", "hidden"),
+        Output("page-login", "hidden"),
         Output("nav-star", "className"),
-        Output("nav-group", "className"),
+        Output("nav-sample", "className"),
+        Output("nav-admin", "className"),
+        Output("nav-login", "className"),
         Input("url", "pathname"),
     )
     def choose_page(pathname: str | None):  # noqa: ANN202
-        on_group = (pathname or "/").rstrip("/") == "/group"
-        return on_group, not on_group, "" if on_group else "current", "current" if on_group else ""
+        page = page_name(pathname)
+        pages = ("single", "sample", "admin", "login")
+        return (
+            *[page != name for name in pages],
+            *["current" if page == name else "" for name in pages],
+        )
+
+    @app.callback(
+        Output("btn-json", "hidden"),
+        Input("url", "pathname"),
+        Input("signed-in", "data"),
+    )
+    def show_download(_pathname: str | None, _signed_in: object) -> bool:
+        return api.role() == "guest"  # downloads are for signed-in users
 
     @app.callback(Output("api-banner", "children"), Input("api-check", "n_intervals"))
     def check_api(_ticks: int | None):  # noqa: ANN202
@@ -342,6 +381,8 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
         return None
 
     group_page.register(app, api)
+    admin_page.register(app, api)
+    account.register(app, api)
 
     @app.callback(
         Output("url", "search"),
@@ -372,8 +413,9 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
         Output("curves", "data"),
         Input("url", "search"),
         Input("reload", "data"),
+        Input("signed-in", "data"),
     )
-    def show_star(search: str | None, _reload: int):  # noqa: ANN202
+    def show_star(search: str | None, _reload: int, _signed_in: object):  # noqa: ANN202
         return render_star(api, search)
 
     @app.callback(

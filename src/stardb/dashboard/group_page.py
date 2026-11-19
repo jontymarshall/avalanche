@@ -1,18 +1,21 @@
-"""The group page: filter the stars, read them as a table, plot any column against any other, export to CSV.
+"""The sample page: choose a survey or filter the stars, read them as a table, plot any column against any
+other, and export to CSV. Guests see only the predefined surveys; users also get the filters, a list of names
+and the CSV; the batch jobs are on the administration page.
 
 Layout and Dash callbacks only; the logic (API filters, table, figures) is in `stardb.dashboard.group`.
 """
 
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
-from stardb.dashboard import batch, group
+from stardb.dashboard import group, surveys_box
 from stardb.dashboard.client import ApiClient, ApiError
 from stardb.dashboard.labels import label_with_unit
 
-POLL_MILLISECONDS = 2000  # how often a running batch's table is refreshed
-
 # control name -> (component id, property); the filter rows are f0_col, f0_min, f0_max, ...
 CONTROLS: dict[str, tuple[str, str]] = {
+    "survey": ("g-survey", "value"),
+    "names": ("g-names", "value"),
+    "guest": ("g-role", "data"),
     "q": ("g-q", "value"),
     "group": ("g-group", "value"),
     "only_disk": ("g-disk", "value"),
@@ -43,6 +46,7 @@ PREFERRED = {"x": "lstar", "y": "disk_fractional_luminosity", "hist_column": "di
 def state_from(values: dict) -> dict:
     """The controls' values as the dict `group.build_view` expects (check boxes become True / False)."""
     state = {key: values.get(key) for key in group.STATE_KEYS if key != "filters"}
+    state["guest"] = values.get("guest") == "guest"
     for flag in FLAGS:
         state[flag] = bool(values.get(flag))
     state["filters"] = [
@@ -50,6 +54,11 @@ def state_from(values: dict) -> dict:
         for i in range(group.FILTER_ROWS)
     ]
     return state
+
+
+def on_sample_page(pathname: str | None) -> bool:
+    """True for the sample page's address (the old "/group" still works)."""
+    return (pathname or "/").rstrip("/") in ("/sample", "/group")
 
 
 def options(names: list[str]) -> list[dict[str, str]]:
@@ -93,6 +102,36 @@ def layout() -> html.Div:
             dcc.Store(id="g-nfilters", data=1),
             dcc.Store(id="g-page", data=0),
             dcc.Store(id="g-total", data={"total": 0, "size": group.PAGE_SIZES[1]}),
+            dcc.Store(id="g-role", data="guest"),
+            html.Section(
+                [
+                    html.H2("Surveys"),
+                    html.P(
+                        "Predefined samples. Choose one to see only its stars; the filters below, when "
+                        "you have them, narrow it further.",
+                        className="muted",
+                    ),
+                    dcc.Dropdown(id="g-survey", placeholder="all stars in the database", clearable=True),
+                    html.Div(id="g-survey-info", className="muted"),
+                ],
+                id="g-survey-card",
+                className="card",
+            ),
+            html.Section(
+                [
+                    html.H2("Names"),
+                    html.P(
+                        "Paste star names (one per line) to see only those stars, if stored.",
+                        className="muted",
+                    ),
+                    dcc.Textarea(
+                        id="g-names", placeholder="HD 10647" + chr(10) + "HD 207129", className="batch-names"
+                    ),
+                ],
+                id="g-names-card",
+                hidden=True,
+                className="card",
+            ),
             html.Section(
                 [
                     html.H2("Filters"),
@@ -107,6 +146,8 @@ def layout() -> html.Div:
                     *filter_rows,
                     html.Button("Add filter", id="g-add-filter", n_clicks=0, className="small"),
                 ],
+                id="g-filter-card",
+                hidden=True,
                 className="card",
             ),
             html.Section(
@@ -135,58 +176,14 @@ def layout() -> html.Div:
                         [
                             html.Button("Previous", id="g-prev", n_clicks=0),
                             html.Button("Next", id="g-next", n_clicks=0),
-                            html.Button("Download CSV", id="g-csv", n_clicks=0, className="primary"),
+                            html.Button(
+                                "Download CSV", id="g-csv", n_clicks=0, className="primary", hidden=True
+                            ),
                             dcc.Download(id="g-download"),
                         ],
                         className="actions",
                     ),
                 ],
-                className="card",
-            ),
-            html.Section(
-                [
-                    html.H2("Batch jobs"),
-                    html.P(
-                        "Fetch new stars, refresh their catalogs or re-fit their SEDs, several at a time. "
-                        "Type or paste names (one per line), or use the stars the filters above match. "
-                        "“Cache days” applies to refreshes only: catalogs fetched within that many days "
-                        "are kept (blank: the server's default).",
-                        className="muted",
-                    ),
-                    dcc.Textarea(
-                        id="g-batch-names", placeholder="HD 10647\nHD 207129\n…", className="batch-names"
-                    ),
-                    html.Div(
-                        [
-                            dcc.Dropdown(
-                                id="g-batch-action",
-                                options=batch.ACTIONS,
-                                value="fetch",
-                                clearable=False,
-                                className="batch-action",
-                            ),
-                            dcc.Input(
-                                id="g-batch-age",
-                                type="text",
-                                debounce=True,
-                                className="bound",
-                                placeholder="cache days",
-                            ),
-                            html.Button(
-                                "Use filtered stars", id="g-batch-fill", n_clicks=0, className="small"
-                            ),
-                            html.Button("Start batch", id="g-batch-start", n_clicks=0, className="primary"),
-                        ],
-                        className="filter-row",
-                    ),
-                    html.Div(id="g-batch-message"),
-                    html.Div(id="g-batch-summary", className="muted"),
-                    html.Div(id="g-batch-table"),
-                    dcc.Store(id="g-batch-ids", data=[]),
-                    dcc.Interval(id="g-batch-poll", interval=POLL_MILLISECONDS, disabled=True),
-                ],
-                id="g-batch-card",
-                hidden=True,  # shown by `show_batch_card` when this dashboard may start jobs
                 className="card",
             ),
             html.Section(
@@ -232,7 +229,7 @@ def layout() -> html.Div:
                 className="card",
             ),
         ],
-        id="page-group",
+        id="page-sample",
         className="group-page",
         hidden=True,
     )
@@ -243,13 +240,40 @@ def register(app: Dash, api: ApiClient) -> None:
     control_inputs = {key: Input(cid, prop) for key, (cid, prop) in CONTROLS.items()}
     control_states = {key: State(cid, prop) for key, (cid, prop) in CONTROLS.items()}
 
-    @app.callback(Output("g-batch-card", "hidden"), Input("url", "pathname"))
-    def show_batch_card(pathname: str | None) -> bool:
-        return pathname != "/group" or not api.can_write()  # a read-only dashboard has no batch jobs
+    @app.callback(
+        Output("g-role", "data"),
+        Output("g-filter-card", "hidden"),
+        Output("g-names-card", "hidden"),
+        Output("g-csv", "hidden"),
+        Input("url", "pathname"),
+        Input("signed-in", "data"),
+    )
+    def show_role_controls(pathname: str | None, _signed_in: object):  # noqa: ANN202
+        """Guests get the surveys and the plots; users also the filters, the names box and the CSV."""
+        if not on_sample_page(pathname):
+            return no_update, no_update, no_update, no_update
+        role = api.role()
+        free = role != "guest"
+        return role, not free, not free, not free
+
+    @app.callback(
+        Output("g-survey", "options"),
+        Output("g-survey", "value"),
+        Output("g-survey-info", "children"),
+        Input("g-role", "data"),
+        Input("g-survey", "value"),
+    )
+    def fill_surveys(role: str | None, chosen: str | None):  # noqa: ANN202
+        """The survey menu, and what the chosen survey is. A guest always has a survey: the first one."""
+        found = [s for s in api.surveys() if s["stars"]]
+        options_ = surveys_box.options(found)
+        keys = {o["value"] for o in options_}
+        value = chosen if chosen in keys else (surveys_box.default_key(found) if role == "guest" else None)
+        return options_, value, surveys_box.description(found, value)
 
     @app.callback(Output("schema", "data"), Input("url", "pathname"))
     def load_schema(pathname: str | None):  # noqa: ANN202
-        if pathname != "/group":
+        if not on_sample_page(pathname):
             return no_update
         try:
             return api.schema()
@@ -313,7 +337,7 @@ def register(app: Dash, api: ApiClient) -> None:
         Output("g-page", "data"),
         Input("g-prev", "n_clicks"),
         Input("g-next", "n_clicks"),
-        {key: Input(CONTROLS[key][0], "value") for key in TABLE_CONTROLS},
+        {key: Input(*CONTROLS[key]) for key in TABLE_CONTROLS},
         State("g-page", "data"),
         State("g-total", "data"),
         prevent_initial_call=True,
@@ -342,6 +366,8 @@ def register(app: Dash, api: ApiClient) -> None:
         if not schema:
             return no_update, "Loading…", no_update, no_update, no_update
         state = state_from(values)
+        if state["guest"] and not state.get("survey"):
+            return html.Div("Choose a survey.", className="notice"), "", no_update, no_update, no_update
         try:
             built = group.build_view(api, state, page or 0, schema)
         except ApiError as error:
@@ -364,50 +390,6 @@ def register(app: Dash, api: ApiClient) -> None:
             return dcc.send_string(api.csv(params), "stars.csv")
         except ApiError:
             return no_update
-
-    @app.callback(
-        Output("g-batch-names", "value"),
-        Output("g-batch-message", "children", allow_duplicate=True),
-        Input("g-batch-fill", "n_clicks"),
-        control_states,
-        prevent_initial_call=True,
-    )
-    def fill_batch_names(_clicks: int, values: dict):  # noqa: ANN202
-        names, message = batch.names_from_filters(api, group.api_params(state_from(values)))
-        notice = html.Div(message, className="notice" if names else "notice error")
-        return (names or no_update), notice
-
-    @app.callback(
-        Output("g-batch-ids", "data"),
-        Output("g-batch-message", "children"),
-        Output("g-batch-poll", "disabled"),
-        Input("g-batch-start", "n_clicks"),
-        State("g-batch-action", "value"),
-        State("g-batch-names", "value"),
-        State("g-batch-age", "value"),
-        prevent_initial_call=True,
-    )
-    def start_batch(_clicks: int, action: str | None, names: str | None, age: str | None):  # noqa: ANN202
-        kind, text, ids = batch.start_batch(api, action, names, age)
-        return (ids, html.Div(text, className=f"notice {kind}"), not ids) if ids else (
-            no_update, html.Div(text, className=f"notice {kind}"), no_update,
-        )  # fmt: skip
-
-    @app.callback(
-        Output("g-batch-table", "children"),
-        Output("g-batch-summary", "children"),
-        Output("g-batch-poll", "disabled", allow_duplicate=True),
-        Input("g-batch-poll", "n_intervals"),
-        Input("g-batch-ids", "data"),
-        prevent_initial_call=True,
-    )
-    def show_batch(_ticks: int, ids: list[str] | None):  # noqa: ANN202
-        """Update the job table; polling stops once every job in the batch has finished."""
-        try:
-            jobs = batch.batch_jobs(api, ids)
-        except ApiError as error:
-            return html.Div(str(error), className="notice error"), "", no_update
-        return batch.job_table(jobs), batch.summary_text(jobs), all(batch.is_finished(j) for j in jobs)
 
     @app.callback(
         Output("url", "pathname"),

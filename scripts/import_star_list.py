@@ -26,6 +26,7 @@ from stardb.ingest.starlist import import_star_names, read_star_names
 from stardb.models import Star
 from stardb.sed.fit import fit_star_sed
 from stardb.services import get_or_fetch_star
+from stardb.surveys import add_members, find_survey, sync_surveys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,6 +48,12 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None, help="only the first N names (to try the import)")
     parser.add_argument("--report", type=Path, default=None)
     parser.add_argument("--no-fit", action="store_true", help="do not fit the SED of each new star")
+    parser.add_argument(
+        "--survey", default=None, help="a survey (key or alias, see config/surveys.yaml) to add every star to"
+    )
+    parser.add_argument(
+        "--bibcode", default=None, help="the paper that lists these stars, kept with the survey"
+    )
     arguments = parser.parse_args()
 
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
@@ -83,6 +90,16 @@ def main() -> None:
                     f" {result.message}".rstrip(),
                     flush=True,
                 )
+    if arguments.survey:
+        with factory() as session:
+            sync_surveys(session)
+            survey = find_survey(session, arguments.survey)
+            if survey is None:
+                print(f"no survey {arguments.survey!r}: nothing added to it", flush=True)
+            else:
+                added, missing = add_members(session, survey, names, arguments.bibcode)
+                session.commit()
+                print(f"{survey.key}: {added} stars added, {len(missing)} not in the database", flush=True)
     print("done:", dict(counts), flush=True)
     sys.exit(1 if counts["failed"] else 0)
 

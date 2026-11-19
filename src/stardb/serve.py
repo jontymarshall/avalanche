@@ -4,11 +4,11 @@ The API listens on STARDB_API_PORT (default 8000) and the dashboard on STARDB_DA
 on STARDB_HOST (default 127.0.0.1; the Docker image sets 0.0.0.0). STARDB_DB points both at another SQLite
 file. The dashboard is served by waitress. Stop with Ctrl+C.
 
-Starting jobs needs a token once STARDB_API_TOKENS is set (`stardb.auth`); the dashboard sends
-STARDB_API_TOKEN.
-Listening on an address other than this machine's own with no tokens set is refused, unless
-STARDB_ALLOW_OPEN=1
-(the Docker setup, whose published ports are local).
+Visitors are guests, users or administrators (`stardb.auth`): make accounts with
+`python -m stardb.auth add-user <name> <user|admin>` and set STARDB_SECRET_KEY (it signs the sign-in cookies;
+a random one is made each start otherwise). Listening on an address other than this machine's own with no
+accounts and no API tokens is refused, unless STARDB_ALLOW_OPEN=1 (the Docker setup, whose published ports
+are local).
 
 `python -m stardb.serve check` asks both servers whether they answer and exits with 0 if they do (the Docker
 health check). The API process owns the jobs (stored in the database), so run exactly one copy of it.
@@ -44,10 +44,22 @@ def bind_host() -> str:
     return os.environ.get("STARDB_HOST") or "127.0.0.1"
 
 
-def open_to_network(host: str) -> bool:
-    """True if the servers would listen beyond this machine while anyone could start jobs."""
+def accounts_set_up() -> bool:
+    """True if the database already has an account."""
+    from stardb.auth import accounts_exist
+    from stardb.db import database_url, init_db, make_engine, make_session_factory
+
+    engine = make_engine(database_url())
+    init_db(engine)
+    with make_session_factory(engine)() as session:
+        return accounts_exist(session)
+
+
+def open_to_network(host: str, has_accounts: bool = False) -> bool:
+    """True if the servers would listen beyond this machine while anyone could be an administrator."""
     local = host in ("127.0.0.1", "localhost", "::1")
-    return not local and not tokens_from_environment() and os.environ.get("STARDB_ALLOW_OPEN") != "1"
+    closed = has_accounts or bool(tokens_from_environment())
+    return not local and not closed and os.environ.get("STARDB_ALLOW_OPEN") != "1"
 
 
 def check(timeout: float = 5.0) -> int:
@@ -71,11 +83,12 @@ def main(argv: list[str] | None = None) -> int:
     if argv == ["check"]:
         return check()
     host = bind_host()
-    if open_to_network(host):
+    if open_to_network(host, accounts_set_up()):
         print(
-            f"refusing to listen on {host} with no API tokens: anyone could start jobs. "
-            "Set STARDB_API_TOKENS (python -m stardb.auth new <name>), "
-            "or STARDB_ALLOW_OPEN=1 if the port is reachable only by you."
+            f"refusing to listen on {host} with no accounts and no API tokens: "
+            "anyone would be an administrator. "
+            "Make an account (python -m stardb.auth add-user <name> admin), "
+            "or set STARDB_ALLOW_OPEN=1 if the port is reachable only by you."
         )
         return 1
     server = uvicorn.Server(

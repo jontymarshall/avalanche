@@ -25,13 +25,19 @@ API: `uv run uvicorn stardb.api:create_default_app --factory` (docs at /docs). N
 `columns=a,b` (columns: `/stars/columns`, kinds: `/stars/schema`). `/stars/points?columns=...` gives every match as one
 list per column (for plots) and `/stars.csv` every match as a CSV file; both take the same filters, without paging.
 Tests use httpx (dev dependency) with fake resolver/query and an inline job executor.
-**Login**: reads are open; `POST /jobs` and `POST /jobs/batch` need `Authorization: Bearer <token>` once
-`STARDB_API_TOKENS` (`name:sha256` entries, comma-separated; only hashes are kept) is set. `uv run python -m stardb.auth new <name>`
-prints a token (shown once) and its entry (`stardb/auth.py`); names are logged when a job starts. With no tokens the API is open, and
-`stardb.serve` refuses to listen beyond this machine unless `STARDB_ALLOW_OPEN=1`. The dashboard sends `STARDB_API_TOKEN`; without it
-(and with tokens set on the API) it is read-only: no job buttons, no Batch card. It cannot tell its visitors apart, so who may use a
-dashboard that has a token is decided by a login proxy in front of it (run a second, token-less dashboard for the public).
-Names are limited to 100 printable characters.
+**Login and roles** (`stardb/auth.py`): a visitor is a **guest** (no sign-in), a **user** or an **admin**. Guest: `GET /star`, `/sed`,
+`/surveys`, and `/stars` / `/stars/points` with `survey=<key or alias>` and no other filter (a guest sees only predefined samples; the dashboard
+sends a guest the survey and the sort only). User: also every filter, `names=` (a list of stored stars), `/stars.csv`, and the dashboard's
+JSON / CSV downloads. Admin: also `POST /jobs`, `/jobs/batch`, `/ingest`, `GET /jobs*`, `/ingest/sources`, `POST /surveys` and
+`/surveys/{key}/members`, and the Administration page. Accounts are rows of `users` (salted scrypt hash, role, disabled flag;
+`python -m stardb.auth add-user|set-password|set-role|disable-user|list-users`, passwords of 10+ characters). `POST /auth/login` checks a password
+(5 failures per name in 5 minutes: 429) and returns a session token (name + expiry signed with `STARDB_SECRET_KEY`, 12 h); the role is read from
+the account on every request, so a disabled or demoted account loses access at once. API tokens (`STARDB_API_TOKENS`, `name:sha256`; `python -m
+stardb.auth new <name>`) remain for programs and are admins. With no accounts and no API tokens the API is open and everyone is an admin
+(`/health` shows `writes: open`); `stardb.serve` refuses to listen beyond this machine in that state unless `STARDB_ALLOW_OPEN=1`.
+The dashboard keeps each visitor's session token in their own Flask session cookie (signed with `STARDB_SECRET_KEY`; the old shared
+`STARDB_API_TOKEN` is gone) and every API call is made as that visitor (`dashboard/client.py`, `dashboard/account.py`). Hiding a page or button
+is a convenience: the API checks the role again. Names are limited to 100 printable characters.
 **Jobs** are rows of the `jobs` table (`models.JobRecord`: action, star name, status, message, who started it, created / started / finished times),
 kept after they end, so a restart loses no history and the table is the audit trail. `JobManager.recover_interrupted()` (called by
 `create_default_app`, i.e. only by the process that owns the jobs) marks jobs still queued or running as failed. A running job's progress
@@ -63,10 +69,21 @@ Dashboard: `uv run python -m stardb.serve` starts the API (:8000) and the dashbo
 work while both processes run (a page left open after they stop does nothing, and shows an API warning if only the API
 is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
 `STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
-Dashboard pages: `/?star=HD%2010647` (one star) and `/group` (filters, table, scatter and histogram of any columns, CSV
-export; a click on a scatter point opens that star; a "Batch jobs" card queues a fetch, refresh or re-fit for pasted names
-or for the stars the filters match, via `POST /jobs/batch`, and shows a job table that updates until all finish: `dashboard/batch.py`).
-Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
+Dashboard pages: `/?star=HD%2010647` ("Single": one star; fetch / refresh / re-fit buttons for admins, JSON download for users),
+`/sample` (was `/group`; the old address still works: a Surveys box (predefined samples; a guest always has one, REASONS first), a Names box (users:
+paste names to see only those stored stars), Filters (users; they narrow the survey rather than replacing it), table, scatter and histogram of
+any columns, CSV for users; a click on a scatter point opens that star), `/admin` (admins only: the "Batch jobs" card moved here from the
+sample page, an "Ingest a paper or catalogue" card, and a Surveys card to make surveys and add stars) and `/login`
+(`dashboard/batch.py`, `admin_page.py`, `account.py`).
+**Surveys** (`surveys.py`, `config/surveys.yaml`, tables `surveys` and `survey_members`): a sample named by first author and year
+(`Matra+2025`) with an optional alias (`REASONS`), bibcodes, and an optional `parent` (a subset: the stars of a subset are also in the survey above
+it, so DEBRIS in full and its A-star, FGK-star and M-star papers are one survey with three subsets). `sync_surveys` copies the YAML into the
+database and `seed_members` adds the stars of REASONS and SONS from the files the project holds; Cao+2023 gets its stars from the table import
+(its bibcode is not recorded). The sample table has the columns `surveys`, `survey_aliases` and `survey_bibcodes` (the survey, its subsets'
+parents and the papers). An **ingest** (`POST /ingest`, job action `ingest`, `jobs.source` / `jobs.survey`, `work.py`) takes one verified
+catalog (`catalog:<key>`) or one paper with a curated CSV (`paper:<bibcode>`) for each named star: the star is fetched and fitted first if new,
+the source is applied, the SED is re-fitted and the star is added to the survey if one is named. A paper with no curated CSV fails the job with a
+message (its text is saved for curation). Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
 `group.build_view`) so tests need no browser. Star-page tables fade rows that did not take part (photometry not used in the fit, catalogs with no match) and show failed
 catalog queries in red; a VizieR query's notes give its catalog id, and stored VizieR errors are short ("vizier.nao.ac.jp:
 VizierError: database unavailable or catalog not hosted"). Fluxes are written in fixed notation (`view.flux_text`) and no number uses exponents. The fractional luminosity is

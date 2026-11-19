@@ -1,6 +1,6 @@
-"""Batch jobs on the group page: queue a fetch, refresh or fit for many stars and watch them run.
+"""Batch jobs, ingests and surveys on the administration page: queue work for many stars and watch it run.
 
-Plain functions (no Dash), so tests need no browser; the layout and callbacks are in `group_page.py`.
+Plain functions (no Dash), so tests need no browser; the layout and callbacks are in `admin_page.py`.
 """
 
 import re
@@ -129,17 +129,91 @@ def job_table(jobs: list[dict]) -> html.Div:
     return html.Div([html.Div(html.Table([head, body]), className="scroll"), note])
 
 
-def names_from_filters(api: ApiClient, params: dict[str, str]) -> tuple[str, str]:
-    """The names of the stars matching the group page's filters, one per line, with a message.
+def names_from_survey(api: ApiClient, survey: str | None) -> tuple[str, str]:
+    """The names of the stars of a survey (subsets included), one per line, with a message.
 
     Only the first MAX_NAMES go in, because a batch takes no more."""
+    if not survey:
+        return "", "Choose a survey."
     try:
-        names = [n for n in api.points({**params, "columns": "main_id"})["main_id"] if n]
+        names = [n for n in api.points({"survey": survey, "columns": "main_id"})["main_id"] if n]
     except ApiError as error:
         return "", str(error)
     if not names:
-        return "", "No stars match the filters."
-    message = f"{len(names)} stars match the filters."
+        return "", f"{survey} has no stars in the database."
+    message = f"{len(names)} stars in {survey}."
     if len(names) > MAX_NAMES:
         message += f" Only the first {MAX_NAMES} are used."
     return "\n".join(names[:MAX_NAMES]), message
+
+
+def start_ingest(
+    api: ApiClient,
+    kind: str | None,
+    source: str | None,
+    bibcode: str | None,
+    text: str | None,
+    survey: str | None,
+) -> tuple[str, str, list[str]]:
+    """Queue an ingest of a catalog or paper for the names in the box. A paper may be typed as a bibcode
+    instead of chosen. Returns (message class, message, ids of the queued jobs)."""
+    names = parse_names(text)
+    chosen = (bibcode or "").strip() if kind == "paper" and (bibcode or "").strip() else source
+    if kind not in ("paper", "catalog"):
+        return "error", "Choose paper or catalogue.", []
+    if not chosen:
+        return "error", "Choose a source" + (" or type a bibcode." if kind == "paper" else "."), []
+    if not names:
+        return "error", "Enter at least one star name.", []
+    if len(names) > MAX_NAMES:
+        return "error", f"{len(names)} names is too many; an ingest takes at most {MAX_NAMES}.", []
+    try:
+        answer = api.start_ingest(kind, chosen, names, survey)
+    except ApiError as error:
+        return "error", str(error), []
+    ids = [job["id"] for job in answer["jobs"]]
+    return "ok", f"Queued {len(ids)} ingest job{'s' if len(ids) != 1 else ''} for {chosen}.", ids
+
+
+def save_survey(
+    api: ApiClient,
+    key: str | None,
+    alias: str | None,
+    name: str | None,
+    bibcodes: str | None,
+    parent: str | None,
+) -> tuple[str, str]:
+    """Make or change a survey from the form: (message class, message)."""
+    if not (key or "").strip():
+        return "error", "A survey needs a key, such as Marshall+2026."
+    codes = [c.strip() for c in re.split(r"[,;]+", bibcodes or "") if c.strip()]
+    body = {
+        "key": key.strip(), "alias": (alias or "").strip() or None, "name": (name or "").strip() or None,
+        "bibcodes": codes or None, "parent": parent or None,
+    }  # fmt: skip
+    try:
+        saved = api.save_survey(body)
+    except ApiError as error:
+        return "error", str(error)
+    return "ok", f"Saved the survey {saved['key']}."
+
+
+def add_survey_stars(
+    api: ApiClient, survey: str | None, text: str | None, bibcode: str | None
+) -> tuple[str, str]:
+    """Put the stored stars named in the box into a survey: (message class, message)."""
+    names = parse_names(text)
+    if not survey:
+        return "error", "Choose a survey."
+    if not names:
+        return "error", "Enter at least one star name."
+    try:
+        answer = api.add_survey_members(survey, names, (bibcode or "").strip() or None)
+    except ApiError as error:
+        return "error", str(error)
+    text = f"Added {answer['added']} star{'s' if answer['added'] != 1 else ''} to {survey}."
+    missing = answer["missing"]
+    if missing:
+        shown = ", ".join(missing[:5]) + (f" and {len(missing) - 5} more" if len(missing) > 5 else "")
+        text += f" Not in the database yet: {shown}. Ingest them first."
+    return "ok", text

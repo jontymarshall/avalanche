@@ -78,7 +78,14 @@ from stardb.services import (
     stars_csv,
     table_schema,
 )
-from stardb.surveys import add_members, find_survey, list_surveys, upsert_survey
+from stardb.surveys import (
+    add_members,
+    find_survey,
+    list_surveys,
+    seed_members,
+    sync_surveys,
+    upsert_survey,
+)
 from stardb.work import make_work
 
 logger = logging.getLogger(__name__)
@@ -576,6 +583,14 @@ def create_default_app() -> FastAPI:
     engine = make_engine(database_url())
     init_db(engine)
     factory = make_session_factory(engine)
+    with factory() as session:  # the predefined surveys, and the stars of those the project holds
+        try:
+            sync_surveys(session)
+            seed_members(session)
+            session.commit()
+        except Exception:  # noqa: BLE001 - a bad surveys file must not stop the API
+            session.rollback()
+            logger.exception("could not set up the predefined surveys")
     read_url = database_url("DATABASE_URL_READONLY")
     read_factory = make_session_factory(make_engine(read_url)) if read_url else factory
     external = os.environ.get("STARDB_JOBS", "inline") == "external"  # a worker process runs the jobs

@@ -4,6 +4,7 @@ Everything here is plain data in and out (no Dash callbacks), so it is tested di
 one dict (`state`), with the keys listed in `STATE_KEYS`.
 """
 
+import re
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -33,10 +34,12 @@ DEFAULT_COLUMNS = [
     "disk_fractional_luminosity",
     "disk_dust_temperature_k",
     "disk_dust_mass_mearth",
+    "survey_aliases",
+    "survey_bibcodes",
 ]
 NO_COLOUR = "(none)"
 STATE_KEYS = [
-    "q", "group", "only_disk", "filters", "sort", "desc", "size", "columns",
+    "survey", "names", "guest", "q", "group", "only_disk", "filters", "sort", "desc", "size", "columns",
     "x", "y", "colour", "log_x", "log_y", "hist_column", "bins", "log_hist",
 ]  # fmt: skip
 PALETTE = ["#e8590c", "#1c7ed6", "#2f9e44", "#9775fa", "#f08c00", "#0c8599", "#d6336c", "#868e96"]
@@ -107,9 +110,22 @@ def api_params(state: dict) -> dict[str, str]:
 
     `state["filters"]` is a list of (column, minimum, maximum) rows; rows without a column are skipped and a
     blank bound is left off. `group` is a moving group (or empty for all) and `only_disk` keeps stars
-    with a disk.
+    with a disk. `survey` (a key or alias) keeps the stars of that predefined sample; the other filters then
+    narrow it; `names` (text, one name per line) keeps the stored stars with those names. A guest
+    (`state["guest"]`) sends only the survey and the sort, which is all the API lets a guest use.
     """
     params: dict[str, str] = {}
+    if state.get("survey"):
+        params["survey"] = state["survey"]
+    if state.get("guest"):
+        if state.get("sort"):
+            params["sort"] = state["sort"]
+            if state.get("desc"):
+                params["desc"] = "true"
+        return params
+    if state.get("names") and str(state["names"]).strip():
+        wanted = [n.strip() for n in re.split(r"[\n;,]+", str(state["names"])) if n.strip()]
+        params["names"] = "\n".join(wanted)
     if state.get("q"):
         params["q"] = state["q"].strip()
     if state.get("group"):

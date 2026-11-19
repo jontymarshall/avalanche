@@ -19,7 +19,9 @@ def api(tmp_path) -> LocalClient:  # noqa: ANN001
     app = create_app(
         factory, resolver=resolver, query=nothing_found, jobs=JobManager(factory, InlineExecutor())
     )
-    return LocalClient(TestClient(app))
+    client = LocalClient(TestClient(app))
+    client.factory = factory  # for tests that add surveys
+    return client
 
 
 def job(status: str, name: str = "HD 1", **extra: str) -> dict:
@@ -113,9 +115,16 @@ def test_the_table_shows_a_limited_number_of_rows_and_says_how_many_more() -> No
     assert "No batch started yet." in str(batch.job_table([]))
 
 
-def test_the_filtered_stars_fill_the_names_box(api) -> None:  # noqa: ANN001
-    names, message = batch.names_from_filters(api, {"min_distance_pc": "20"})
-    assert names == "HD 2" and message == "1 stars match the filters."
-    names, message = batch.names_from_filters(api, {"min_distance_pc": "500"})
-    assert names == "" and message == "No stars match the filters."
-    assert batch.names_from_filters(UnreachableClient(), {})[0] == ""
+def test_a_surveys_stars_fill_the_names_box(api) -> None:  # noqa: ANN001
+    from stardb.surveys import add_members, upsert_survey
+
+    with api.factory() as session:
+        add_members(session, upsert_survey(session, "Test+2026", alias="TEST"), ["HD 2"])
+        upsert_survey(session, "Empty+2026")
+        session.commit()
+    names, message = batch.names_from_survey(api, "TEST")
+    assert names == "HD 2" and message == "1 stars in TEST."
+    assert batch.names_from_survey(api, "Empty+2026") == ("", "Empty+2026 has no stars in the database.")
+    assert batch.names_from_survey(api, None) == ("", "Choose a survey.")
+    assert batch.names_from_survey(api, "Nobody+1")[0] == ""
+    assert batch.names_from_survey(UnreachableClient(), "TEST")[0] == ""

@@ -1,6 +1,7 @@
 # The API (8000) and the dashboard (8050) in one container; optionally a job worker and PostgreSQL. The ports are
-# published on this machine only. To expose them, put a TLS proxy in front, set STARDB_API_TOKENS
-# (python -m stardb.auth new <name>) and STARDB_API_TOKEN for the dashboard, and set STARDB_ALLOW_OPEN to 0.
+# published on this machine only. To expose them, put a TLS proxy in front, make accounts
+# (docker compose exec stardb python -m stardb.auth add-user <name> admin), set STARDB_SECRET_KEY, and set
+# STARDB_ALLOW_OPEN to 0.
 #
 # A separate worker (long fits no longer share a process with requests; the API can restart without touching
 # running jobs):
@@ -57,8 +58,8 @@ services:
       - "127.0.0.1:8050:8050"
     environment:
       <<: *stardb-environment
-      STARDB_API_TOKENS: ${STARDB_API_TOKENS:-}   # name:sha256 entries; who may start jobs through the API
-      STARDB_API_TOKEN: ${STARDB_API_TOKEN:-}     # the token the dashboard sends; without it the dashboard is read-only
+      STARDB_API_TOKENS: ${STARDB_API_TOKENS:-}   # name:sha256 entries: API tokens (admins) for programs
+      STARDB_SECRET_KEY: ${STARDB_SECRET_KEY:-}   # signs the sign-in cookies and sessions (a long random string)
       STARDB_ALLOW_OPEN: ${STARDB_ALLOW_OPEN:-1}  # 1: start without tokens (safe only while the ports are local)
       STARDB_JOBS: ${STARDB_JOBS:-inline}         # external: only queue jobs, the worker service runs them
 

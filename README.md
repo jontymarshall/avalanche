@@ -180,23 +180,29 @@ reports the pages that mention each object, so the CSV can be written.
 | `uv run python scripts/fetch_filters.py` | download the filters named in `config/filters.yaml` from SVO |
 | `uv run python scripts/verify_catalogs.py` | check `config/catalogs.yaml` against live VizieR |
 | `uv run python scripts/export_irs_spectrum.py "HD 10647"` | bin a star's Spitzer IRS spectrum into a paper CSV |
-| `uv run python -m stardb.auth new <name>` | make an API token |
+| `uv run python -m stardb.auth add-user <name> <user\|admin>` | make an account (also `new <name>`: an API token) |
 | `uv run python -m stardb.migrate upgrade` | migrate a PostgreSQL database |
 | `uv run python -m stardb.worker` | run queued jobs in a separate process |
 
-### Protect the job endpoints
+### Accounts and roles
 
-Reads are open. To require a login for starting jobs, make a token and give the server its hash:
+Visitors are **guests** (no sign-in: look up single stars, and open the predefined surveys on the sample page),
+**users** (also free filters, a list of names, batch queries of stored stars and downloads) or **administrators**
+(also fetch, refresh, re-fit and ingest, and the Administration page). With no accounts the dashboard is open and
+everyone is an administrator, which suits a laptop. To set up sign-in, make accounts and a key for the cookies:
 
 ```bash
-uv run python -m stardb.auth new ana          # prints the token once, and an entry such as ana:<sha256>
-export STARDB_API_TOKENS="ana:<sha256>"       # the API
-export STARDB_API_TOKEN="<token>"             # the dashboard sends this; without it the dashboard is read-only
+export STARDB_SECRET_KEY="<a long random string>"             # signs sessions; keep it the same across restarts
+uv run python -m stardb.auth add-user ana user                # asks for the password (10 characters or more)
+uv run python -m stardb.auth add-user root admin
+uv run python -m stardb.auth list-users                       # also: set-password, set-role, disable-user
 ```
 
-Clients send `Authorization: Bearer <token>`. The dashboard cannot tell its visitors apart, so put a login proxy
-in front of any dashboard that holds a token. `stardb.serve` refuses to listen beyond this machine without tokens
-unless `STARDB_ALLOW_OPEN=1`.
+Passwords are kept as salted scrypt hashes. The dashboard's `/login` page signs a visitor in (12-hour session in
+their own cookie); programs use `POST /auth/login` or an API token (`python -m stardb.auth new <name>`, set as a
+`name:sha256` entry in `STARDB_API_TOKENS`; every API token is an administrator) and send
+`Authorization: Bearer <token>`. `stardb.serve` refuses to listen beyond this machine with no accounts and no
+tokens unless `STARDB_ALLOW_OPEN=1`. Put TLS in front of any dashboard that others can reach.
 
 ## Configuration
 
@@ -209,7 +215,7 @@ Set through environment variables.
 | `DATABASE_URL_READONLY` | unset | PostgreSQL role that cannot write, used for requests |
 | `STARDB_API_URL` | `http://127.0.0.1:8000` | where the dashboard finds the API |
 | `STARDB_HOST`, `STARDB_API_PORT`, `STARDB_DASH_PORT` | `127.0.0.1`, 8000, 8050 | listen address and ports |
-| `STARDB_API_TOKENS`, `STARDB_API_TOKEN`, `STARDB_ALLOW_OPEN` | unset | login (see above) |
+| `STARDB_SECRET_KEY`, `STARDB_API_TOKENS`, `STARDB_ALLOW_OPEN` | unset | sign-in (see above) |
 | `STARDB_JOBS` | `inline` | `external`: the API only queues jobs and `stardb.worker` runs them |
 | `STARDB_JOB_WORKERS` | 2 | jobs run at once |
 | `STARDB_FETCH_WORKERS` | 6 | catalogs queried at once for one star |
