@@ -290,8 +290,8 @@ def filtered_stars(
     `equals` matches a column exactly (text, flag or number), `present` keeps only stars that have a value in
     each listed column, and `name_contains` matches part of the main id or any alias, case-insensitively.
     `survey` keeps the stars of that survey (its key or alias, subsets included) and `name_list` the stored
-    stars with those names. Rows are sorted by `sort` with empty values last. Raises UnknownColumnError for a column
-    that is not in the table and UnknownSurveyError for a survey that is not defined.
+    stars with those names. Rows are sorted by `sort` with empty values last. Raises UnknownColumnError for a
+    column that is not in the table and UnknownSurveyError for a survey that is not defined.
     """
     table = wide_table(session).reset_index()
     for names in (minimum or {}, maximum or {}, equals or {}, present, [sort] if sort else []):
