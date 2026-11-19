@@ -402,18 +402,20 @@ def test_starting_jobs_needs_a_valid_token(locked) -> None:  # noqa: ANN001
     assert locked.post("/jobs", json=body, headers={"Authorization": f"Basic {TOKEN}"}).status_code == 401
     refused = locked.post("/jobs/batch", json={"action": "fetch", "names": ["HD 7"]})
     assert refused.status_code == 401 and refused.headers["WWW-Authenticate"] == "Bearer"
-    assert locked.get("/jobs").json() == []  # nothing ran
-
     headers = {"Authorization": f"Bearer {TOKEN}"}
     assert locked.post("/jobs", json=body, headers=headers).status_code == 202
     batch = locked.post("/jobs/batch", json={"action": "fetch", "names": ["HD 7"]}, headers=headers)
     assert batch.status_code == 202
+    assert locked.get("/jobs", headers=headers).status_code == 200
 
 
-def test_reads_stay_open_when_tokens_are_set(locked) -> None:  # noqa: ANN001
-    assert locked.get("/health").json()["writes"] == "token"
-    for path in ("/stars", "/stars/columns", "/stars.csv", "/jobs"):
+def test_a_guest_may_look_up_stars_but_not_list_or_download_them(locked) -> None:  # noqa: ANN001
+    assert locked.get("/health").json()["writes"] == "login"
+    for path in ("/stars/columns", "/stars/schema", "/surveys", "/auth/me"):
         assert locked.get(path).status_code == 200
+    assert locked.get("/stars").status_code == 401  # no survey: a guest cannot list the table
+    assert locked.get("/stars.csv").status_code == 401
+    assert locked.get("/jobs").status_code == 401
 
 
 def test_names_are_checked_before_anything_is_queued(client) -> None:  # noqa: ANN001

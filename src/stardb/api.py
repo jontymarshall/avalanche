@@ -1,6 +1,8 @@
 """FastAPI backend: look stars up, filter the group table, and run slow work as background jobs.
 
     GET  /health                service status and number of stored stars
+    POST /auth/login            {"username", "password"} -> a session token; GET /auth/me: who the caller is
+    GET  /surveys               the predefined samples; POST /surveys and POST /surveys/{key}/members (admin)
     GET  /star/{name}           everything stored for one star (any known name); 404 if it is not stored
     GET  /sed/{name}            photometry points and fitted SED curves of a stored star, for plotting
     GET  /stars                 the group table: filter, sort and page (see `stars` below)
@@ -10,16 +12,20 @@
     GET  /stars/schema          the same columns with their kind and origin
     POST /jobs/batch            {"action": ..., "names": [...]} -> one job per star, run a few at a time
     POST /jobs                  {"action": "fetch" | "refresh" | "fit", "name": "HD 10647"} -> 202 + job
-                                (both POSTs need `Authorization: Bearer <token>` once tokens are set)
     GET  /jobs/{id}, GET /jobs  job state: queued, running, done or failed
+Who may do what (`stardb.auth`; send `Authorization: Bearer <token>`): a guest looks up single stars and
+reads the predefined surveys (`/stars?survey=REASONS`, no other filters); a user may also filter freely, give
+name lists and download CSV; an admin may also start, list and read jobs and edit surveys. With no accounts
+and no API tokens everyone is an admin.
 
 Run locally with `uv run uvicorn stardb.api:create_default_app --factory`. Network access and the SED model
-grid are injected into `create_app`, so the tests run offline. Reads are open; only starting jobs needs a
-token, and no GET ever starts one.
+grid are injected into `create_app`, so the tests run offline. No GET ever starts a job.
 """
 
 import logging
 import os
+import re
+import time
 from collections.abc import Callable
 from typing import Annotated, Literal
 
@@ -29,7 +35,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from stardb.auth import tokens_from_environment, who_is
+from stardb.auth import (
+    GUEST,
+    Principal,
+    accounts_exist,
+    authenticate,
+    make_secret,
+    make_session_token,
+    principal_for_user,
+    tokens_from_environment,
+    username_from_session_token,
+    who_is,
+)
 from stardb.db import (
     database_url,
     find_star_by_name,
@@ -49,6 +66,7 @@ from stardb.services import (
     MAX_PAGE_SIZE,
     Resolver,
     UnknownColumnError,
+    UnknownSurveyError,
     cache_days,
     query_stars,
     star_detail,
@@ -56,14 +74,18 @@ from stardb.services import (
     stars_csv,
     table_schema,
 )
+from stardb.surveys import add_members, find_survey, list_surveys, upsert_survey
 from stardb.work import make_work
 
 logger = logging.getLogger(__name__)
 
-RESERVED_QUERY_KEYS = {"sort", "desc", "limit", "offset", "q", "columns"}
+RESERVED_QUERY_KEYS = {"sort", "desc", "limit", "offset", "q", "columns", "survey", "names"}
+GUEST_QUERY_KEYS = {"survey", "columns", "sort", "desc", "limit", "offset"}  # all a guest may send to /stars
+LOGIN_FAILURES, LOGIN_WINDOW_SECONDS = 5, 300  # more failures than this for a name in the window: wait
 
 
 MAX_BATCH = 500
+MAX_NAMES_IN_QUERY = 2000
 MAX_NAME_LENGTH = 100  # SIMBAD identifiers are much shorter
 
 
@@ -72,6 +94,25 @@ class JobRequest(BaseModel):
     name: str
     # refresh only: keep catalogs fetched within this many days that did not fail (default: query them all)
     max_age_days: float | None = Field(default=None, ge=0)
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(max_length=100)
+    password: str = Field(max_length=200)
+
+
+class SurveyRequest(BaseModel):
+    key: str = Field(max_length=100)
+    alias: str | None = Field(default=None, max_length=100)
+    name: str | None = None
+    bibcodes: list[str] | str | None = None
+    description: str | None = None
+    parent: str | None = None
+
+
+class MembersRequest(BaseModel):
+    names: list[str]
+    bibcode: str | None = Field(default=None, max_length=30)
 
 
 class BatchRequest(BaseModel):
@@ -126,10 +167,19 @@ def _filters(request: Request, q: str | None, sort: str | None, desc: bool) -> d
                 present.append(key.removeprefix("has_"))
         else:
             equals[key] = _value(text)
+    survey = request.query_params.get("survey") or None
+    names = _name_list(request.query_params.get("names"))
     return {
         "minimum": minimum, "maximum": maximum, "equals": equals, "present": present,
-        "name_contains": q, "sort": sort, "descending": desc,
+        "name_contains": q, "survey": survey, "name_list": names, "sort": sort, "descending": desc,
     }  # fmt: skip
+
+
+def _name_list(text: str | None) -> list[str] | None:
+    """The star names in a `names` parameter (separated by newlines, semicolons or "|"), None if absent."""
+    if text is None:
+        return None
+    return [part.strip() for part in re.split(r"[\n;|]+", text) if part.strip()][:MAX_NAMES_IN_QUERY]
 
 
 def _column_list(columns: str | None) -> list[str] | None:
@@ -144,26 +194,75 @@ def create_app(
     grid: PhoenixGrid | Callable[[], PhoenixGrid] | None = None,
     jobs: JobManager | None = None,
     tokens: dict[str, str] | None = None,
+    secret: str | None = None,
+    write_factory: sessionmaker[Session] | None = None,
 ) -> FastAPI:
     """Build the API around a session factory. `resolver`, `query` and `grid` replace the network and the
     PHOENIX grid in tests; `jobs` lets a test run jobs on its own executor. `tokens` ({SHA-256 of a token:
-    its owner's name}, see `stardb.auth`) says who may start jobs; None leaves the job endpoints open."""
+    its owner's name}, see `stardb.auth`) are admin API tokens. Accounts in the `users` table sign in with
+    `POST /auth/login`; their session tokens are signed with `secret`. With no tokens and no accounts the API
+    is open: every caller is an admin. `write_factory` (default `session_factory`) is for the few writes the
+    API makes itself (surveys); `session_factory` may be a read-only connection."""
     app = FastAPI(title="stardb", description="Stars and their circumstellar disks.")
     manager = jobs or JobManager(session_factory)
 
-    def require_writer(request: Request) -> str:
-        """The name of whoever sent a valid bearer token ('anonymous' when no tokens are set up)."""
-        if tokens is None:
-            return "anonymous"
-        scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        name = who_is(token.strip() if scheme.lower() == "bearer" else None, tokens)
-        if name is None:
-            raise HTTPException(
-                401, "a valid API token is required to start jobs", headers={"WWW-Authenticate": "Bearer"}
-            )
-        return name
+    signing_key = secret or make_secret()
+    auth_factory = write_factory or session_factory
+    failures: dict[str, list[float]] = {}  # failed sign-ins by user name, for the wait after too many
 
-    Writer = Annotated[str, Depends(require_writer)]  # noqa: N806
+    def is_open() -> bool:
+        """No tokens and no accounts: nobody has been set up to sign in, so everyone is an admin."""
+        if tokens:
+            return False
+        with session_factory() as session:
+            return not accounts_exist(session)
+
+    def principal(request: Request) -> Principal:
+        """Who is asking: a valid bearer token gives its owner; none gives a guest; a bad one is refused."""
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        token = token.strip() if scheme.lower() == "bearer" else ""
+        if is_open():
+            return Principal("anonymous", "admin")
+        if not token:
+            return GUEST
+        if tokens and (owner := who_is(token, tokens)) is not None:
+            return Principal(owner, "admin")
+        with session_factory() as session:
+            found = principal_for_user(session, username_from_session_token(token, signing_key))
+        if found is None:
+            raise HTTPException(
+                401, "the session is not valid (sign in again)", headers={"WWW-Authenticate": "Bearer"}
+            )
+        return found
+
+    def require(role: str) -> Callable[[Request], Principal]:
+        def check(request: Request) -> Principal:
+            who = principal(request)
+            if not who.allows(role):
+                if who.role == "guest":
+                    raise HTTPException(
+                        401, f"sign in as {role} to do this", headers={"WWW-Authenticate": "Bearer"}
+                    )
+                raise HTTPException(403, f"this needs the {role} role; you are a {who.role}")
+            return who
+
+        return check
+
+    Anyone = Annotated[Principal, Depends(principal)]  # noqa: N806
+    User = Annotated[Principal, Depends(require("user"))]  # noqa: N806
+    Admin = Annotated[Principal, Depends(require("admin"))]  # noqa: N806
+
+    def guard_sample(request: Request, who: Principal) -> None:
+        """A guest may read only a predefined survey: `survey` is required and the filters are not allowed."""
+        if who.allows("user"):
+            return
+        extra = sorted(set(request.query_params) - GUEST_QUERY_KEYS)
+        if extra or not request.query_params.get("survey"):
+            raise HTTPException(
+                401,
+                "a guest can only open a predefined survey (?survey=...); sign in to filter freely",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
     def stored_star(session: Session, name: str) -> Star:
         star = find_star_by_name(session, name)
@@ -184,12 +283,65 @@ def create_app(
         return {
             "status": "ok",
             "stars": stars,
-            "writes": "open" if tokens is None else "token",  # who may start jobs
+            "writes": "open" if is_open() else "login",  # open: everyone is an admin
             "queued_jobs": waiting,
             "oldest_queued_seconds": None
             if oldest is None
             else round(oldest),  # growing: no worker is running
         }
+
+    @app.post("/auth/login")
+    def login(request: LoginRequest) -> dict[str, object]:
+        """Check a user name and password; answer with a session token (sent as a bearer token)."""
+        now = time.time()
+        recent = [t for t in failures.get(request.username, []) if now - t < LOGIN_WINDOW_SECONDS]
+        if len(recent) >= LOGIN_FAILURES:
+            raise HTTPException(429, "too many failed sign-ins for this name; wait a few minutes")
+        with session_factory() as session:
+            user = authenticate(session, request.username, request.password)
+            account = (user.username, user.role) if user is not None else None
+        if account is None:
+            failures[request.username] = [*recent, now]
+            raise HTTPException(401, "the user name or password is wrong")
+        failures.pop(request.username, None)
+        return {"token": make_session_token(account[0], signing_key), "name": account[0], "role": account[1]}
+
+    @app.get("/auth/me")
+    def me(who: Anyone) -> dict[str, object]:
+        return {"name": who.name, "role": who.role, "open": is_open()}
+
+    @app.get("/surveys")
+    def surveys() -> list[dict[str, object]]:
+        """The predefined samples with their bibcodes, aliases, parents and star counts."""
+        with session_factory() as session:
+            return list_surveys(session)
+
+    @app.post("/surveys")
+    def save_survey(request: SurveyRequest, who: Admin) -> dict[str, object]:
+        """Make a survey or change its details (admin). `parent` is the key of the survey it is part of."""
+        with auth_factory() as session:
+            try:
+                survey = upsert_survey(
+                    session, request.key, alias=request.alias, name=request.name, bibcodes=request.bibcodes,
+                    description=request.description, parent=request.parent,
+                )  # fmt: skip
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from error
+            session.commit()
+            logger.info("%s saved the survey %s", who.name, survey.key)
+            return {"key": survey.key}
+
+    @app.post("/surveys/{key}/members")
+    def add_survey_members(key: str, request: MembersRequest, who: Admin) -> dict[str, object]:
+        """Put stored stars in a survey (admin): the answer counts those added and lists names not stored."""
+        with auth_factory() as session:
+            survey = find_survey(session, key)
+            if survey is None:
+                raise HTTPException(404, f"no survey {key!r}")
+            added, missing = add_members(session, survey, request.names, request.bibcode)
+            session.commit()
+            logger.info("%s added %d stars to the survey %s", who.name, added, survey.key)
+            return {"added": added, "missing": missing}
 
     @app.get("/star/{name:path}")
     def star(name: str) -> JSONResponse:
@@ -220,12 +372,15 @@ def create_app(
         with session_factory() as session:
             return table_schema(session)
 
-    def bad_column(error: UnknownColumnError) -> HTTPException:
+    def bad_column(error: UnknownColumnError | UnknownSurveyError) -> HTTPException:
+        if isinstance(error, UnknownSurveyError):
+            return HTTPException(422, f"unknown survey {error}; see GET /surveys")
         return HTTPException(422, f"unknown column {error}; see GET /stars/columns")
 
     @app.get("/stars")
     def stars(
         request: Request,
+        who: Anyone,
         q: Annotated[str | None, Query(description="part of a name, matched against every alias")] = None,
         sort: str | None = None,
         desc: bool = False,
@@ -235,36 +390,42 @@ def create_app(
     ) -> JSONResponse:
         """Filter the group table. Besides the parameters above, any column name filters it: `min_<column>=5`
         and `max_<column>=9` bound a number, `has_<column>=true` needs a value, `<column>=value` matches
-        exactly (`moving_group=field`). A star with no value in a bounded column is left out."""
+        exactly (`moving_group=field`), `survey=REASONS` keeps one survey (key or alias, subsets included) and
+        `names=HD 1;HD 2` the stored stars with those names (users). A star with no value in a bounded column
+        is left out. A guest may send only `survey`, `columns`, `sort`, `desc`, `limit` and `offset`."""
+        guard_sample(request, who)
         with session_factory() as session:
             try:
                 total, rows = query_stars(
                     session, columns=_column_list(columns), limit=limit, offset=offset,
                     **_filters(request, q, sort, desc),
                 )  # fmt: skip
-            except UnknownColumnError as error:
+            except (UnknownColumnError, UnknownSurveyError) as error:
                 raise bad_column(error) from error
         return JSONResponse(_json({"total": total, "offset": offset, "limit": limit, "stars": rows}))
 
     @app.get("/stars/points")
     def points(
         request: Request,
+        who: Anyone,
         columns: Annotated[str, Query(description="comma-separated columns to return")],
         q: str | None = None,
         sort: str | None = None,
         desc: bool = False,
     ) -> JSONResponse:
         """Every matching star as one list of values per column (same filters as /stars, no paging)."""
+        guard_sample(request, who)
         with session_factory() as session:
             try:
                 data = star_points(session, _column_list(columns) or [], **_filters(request, q, sort, desc))
-            except UnknownColumnError as error:
+            except (UnknownColumnError, UnknownSurveyError) as error:
                 raise bad_column(error) from error
         return JSONResponse(_json(data))
 
     @app.get("/stars.csv")
     def stars_as_csv(
         request: Request,
+        _who: User,
         q: str | None = None,
         sort: str | None = None,
         desc: bool = False,
@@ -274,14 +435,15 @@ def create_app(
         with session_factory() as session:
             try:
                 text = stars_csv(session, _column_list(columns), **_filters(request, q, sort, desc))
-            except UnknownColumnError as error:
+            except (UnknownColumnError, UnknownSurveyError) as error:
                 raise bad_column(error) from error
         return Response(
             text, media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="stars.csv"'}
         )
 
     @app.post("/jobs", status_code=202)
-    def start_job(request: JobRequest, writer: Writer) -> dict[str, str | None]:
+    def start_job(request: JobRequest, who: Admin) -> dict[str, str | None]:
+        writer = who.name
         name = clean_name(request.name)
         if request.action in ("refresh", "fit"):
             with session_factory() as session:
@@ -291,7 +453,8 @@ def create_app(
         return manager.submit(request.action, name, work, writer, request.max_age_days).as_dict()
 
     @app.post("/jobs/batch", status_code=202)
-    def start_batch(request: BatchRequest, writer: Writer) -> dict[str, object]:
+    def start_batch(request: BatchRequest, who: Admin) -> dict[str, object]:
+        writer = who.name
         """Queue one job per name; they run a few at a time and the services' rate limits apply.
 
         `fetch` queues every name. `refresh` and `fit` queue the stored stars and list the others under
@@ -320,14 +483,16 @@ def create_app(
         return {"jobs": queued, "skipped": skipped}
 
     @app.get("/jobs/{job_id}")
-    def job(job_id: str) -> dict[str, str | None]:
+    def job(job_id: str, _who: Admin) -> dict[str, str | None]:
         found = manager.get(job_id)
         if found is None:
             raise HTTPException(404, f"no job {job_id!r}")
         return found.as_dict()
 
     @app.get("/jobs")
-    def recent_jobs(limit: Annotated[int, Query(ge=1, le=200)] = 50) -> list[dict[str, str | None]]:
+    def recent_jobs(
+        _who: Admin, limit: Annotated[int, Query(ge=1, le=200)] = 50
+    ) -> list[dict[str, str | None]]:
         return [j.as_dict() for j in manager.recent(limit)]
 
     app.state.jobs = manager
@@ -364,4 +529,6 @@ def create_default_app() -> FastAPI:
         interrupted = manager.recover_interrupted()  # this process owns the jobs: none can still be running
         if interrupted:
             logger.warning("marked %d job(s) left over from the last run as failed", interrupted)
-    return create_app(read_factory, jobs=manager, tokens=tokens_from_environment() or None)
+    return create_app(
+        read_factory, jobs=manager, tokens=tokens_from_environment() or None, write_factory=factory
+    )
