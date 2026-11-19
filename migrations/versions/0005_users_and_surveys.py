@@ -55,9 +55,11 @@ def upgrade() -> None:
     op.create_index(op.f("ix_survey_members_star_id"), "survey_members", ["star_id"], unique=False)
     op.create_index(op.f("ix_survey_members_survey_id"), "survey_members", ["survey_id"], unique=False)
     op.add_column("jobs", sa.Column("source", sa.Text(), nullable=True))
+    op.add_column("jobs", sa.Column("survey", sa.Text(), nullable=True))
 
 
 def downgrade() -> None:
+    op.drop_column("jobs", "survey")
     op.drop_column("jobs", "source")
     op.drop_table("survey_members")
     op.drop_table("surveys")

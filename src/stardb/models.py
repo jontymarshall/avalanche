@@ -468,6 +468,7 @@ class JobRecord(Base):
         Float
     )  # refresh only: keep catalogs fetched this recently
     source: Mapped[str | None] = mapped_column(Text)  # ingest only: "catalog:<key>" or "paper:<bibcode>"
+    survey: Mapped[str | None] = mapped_column(Text)  # ingest only: the survey the star is added to
     claimed_by: Mapped[str | None] = mapped_column(String(100))  # the worker that runs or ran it
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -30,7 +30,7 @@ def test_an_external_manager_only_queues(factory) -> None:  # noqa: ANN001
     manager = JobManager(factory, external=True)
     job = manager.submit("refresh", "HD 1", ok, "ana", 7.0)
     assert (job.status, job.submitted_by, job.claimed_by) == ("queued", "ana", None)
-    assert manager.spec(job.id) == ("refresh", "HD 1", 7.0)
+    assert manager.spec(job.id) == ("refresh", "HD 1", 7.0, None, None)
     assert manager.queue_state()[0] == 1
     assert manager.submit("refresh", "hd 1", ok).id == job.id  # a repeat is the same job
     assert manager.spec("missing") is None
@@ -81,7 +81,7 @@ def test_run_one_runs_the_job_the_api_queued(factory) -> None:  # noqa: ANN001
     worker = Worker(
         JobManager(factory, external=True),
         name="w1",
-        work_for=lambda action, name, age: make_work(
+        work_for=lambda action, name, age, *_: make_work(
             action, name, age, resolver=resolver, query=nothing_found, grid=GRID
         ),
     )
@@ -97,7 +97,7 @@ def test_a_job_that_cannot_be_built_fails_alone(factory) -> None:  # noqa: ANN00
     bad = manager.submit("explode", "HD 1", None)
     good = manager.submit("fetch", "HD 2", None)
 
-    def work_for(action: str, name: str, age: float | None):  # noqa: ANN202
+    def work_for(action: str, name: str, age: float | None, *_: object):  # noqa: ANN202
         return ok if action == "fetch" else {}[action]  # an unknown action raises KeyError
 
     worker = Worker(manager, name="w", work_for=work_for)

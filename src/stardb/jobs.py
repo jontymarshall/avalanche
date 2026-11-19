@@ -49,13 +49,15 @@ INTERRUPTED = "interrupted by a restart of the server"
 @dataclass
 class Job:
     id: str
-    action: str  # "fetch", "refresh" or "fit"
+    action: str  # "fetch", "refresh", "fit" or "ingest"
     name: str  # the star name as requested
     status: str = "queued"  # queued, running, done or failed
     message: str = ""  # the error for a failed job, or a short result line
     progress: str = ""  # what a running job is doing now, e.g. "7 of 22 catalogs (allwise)"
     star: str | None = None  # the star's main_id once known
-    submitted_by: str = "anonymous"  # the API token's name
+    submitted_by: str = "anonymous"  # the account or API token's name
+    source: str | None = None  # ingest only: "catalog:<key>" or "paper:<bibcode>"
+    survey: str | None = None  # ingest only: the survey the star is added to
     claimed_by: str | None = None  # the worker running it
     created_at: str = ""
     started_at: str | None = None
@@ -88,7 +90,7 @@ def _job(record: JobRecord) -> Job:
     return Job(
         id=record.id, action=record.action, name=record.name, status=record.status, message=record.message,
         progress=record.progress or "", star=record.star, submitted_by=record.submitted_by,
-        claimed_by=record.claimed_by,
+        claimed_by=record.claimed_by, source=record.source, survey=record.survey,
         created_at=_iso(record.created_at) or "", started_at=_iso(record.started_at),
         finished_at=_iso(record.finished_at),
     )  # fmt: skip
@@ -164,22 +166,24 @@ class JobManager:
         work: Work | None,
         submitted_by: str = "anonymous",
         max_age_days: float | None = None,
+        source: str | None = None,
+        survey: str | None = None,
     ) -> Job:
-        """Queue a job and return it, or the queued or running job for the same action and star.
+        """Queue a job and return it, or the queued or running job for the same action, source and star.
 
         Inline, `work` runs on a thread now. External, `work` is not used: the worker builds its own from the
-        action, name and `max_age_days`."""
+        action, name, `max_age_days`, `source` and `survey`."""
         wanted = name_key(name)
         with self._lock, self._jobs_factory() as session:
             active = session.scalars(
                 select(JobRecord).where(JobRecord.status.in_(ACTIVE), JobRecord.action == action)
             ).all()
             for record in active:
-                if name_key(record.name) == wanted:
+                if name_key(record.name) == wanted and record.source == source:
                     return self._with_progress(_job(record))
             record = JobRecord(
                 id=uuid.uuid4().hex[:12], action=action, name=name, status="queued",
-                submitted_by=submitted_by, max_age_days=max_age_days,
+                submitted_by=submitted_by, max_age_days=max_age_days, source=source, survey=survey,
             )  # fmt: skip
             session.add(record)
             session.commit()
@@ -219,11 +223,13 @@ class JobManager:
         oldest = times[0] if times[0].tzinfo else times[0].replace(tzinfo=UTC)
         return len(times), (datetime.now(UTC) - oldest).total_seconds()
 
-    def spec(self, job_id: str) -> tuple[str, str, float | None] | None:
-        """(action, name, max_age_days) of a job: what a worker needs to build its work."""
+    def spec(self, job_id: str) -> tuple[str, str, float | None, str | None, str | None] | None:
+        """(action, name, max_age_days, source, survey) of a job: what a worker needs to build its work."""
         with self._jobs_factory() as session:
             record = session.get(JobRecord, job_id)
-            return (record.action, record.name, record.max_age_days) if record else None
+            if record is None:
+                return None
+            return record.action, record.name, record.max_age_days, record.source, record.survey
 
     def get(self, job_id: str) -> Job | None:
         with self._jobs_factory() as session:

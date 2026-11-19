@@ -11,6 +11,7 @@
     GET  /stars/columns         the column names that filters and sorting accept
     GET  /stars/schema          the same columns with their kind and origin
     POST /jobs/batch            {"action": ..., "names": [...]} -> one job per star, run a few at a time
+    POST /ingest                {"kind": "catalog" | "paper", "source": ..., "names": [...], "survey": ...}
     POST /jobs                  {"action": "fetch" | "refresh" | "fit", "name": "HD 10647"} -> 202 + job
     GET  /jobs/{id}, GET /jobs  job state: queued, running, done or failed
 Who may do what (`stardb.auth`; send `Authorization: Bearer <token>`): a guest looks up single stars and
@@ -55,7 +56,9 @@ from stardb.db import (
     make_session_factory,
     wide_table,
 )
+from stardb.ingest.papers import CURATED_DIR
 from stardb.ingest.simbad import resolve_name
+from stardb.ingest.stored_sources import bibcode_from_stem
 from stardb.ingest.vizier import QueryFunction
 from stardb.jobs import JobManager, Work, jobs_session_factory
 from stardb.models import Star
@@ -68,6 +71,7 @@ from stardb.services import (
     UnknownColumnError,
     UnknownSurveyError,
     cache_days,
+    default_catalogs,
     query_stars,
     star_detail,
     star_points,
@@ -113,6 +117,13 @@ class SurveyRequest(BaseModel):
 class MembersRequest(BaseModel):
     names: list[str]
     bibcode: str | None = Field(default=None, max_length=30)
+
+
+class IngestRequest(BaseModel):
+    kind: Literal["catalog", "paper"]
+    source: str = Field(min_length=1, max_length=60)  # a catalog key, or a paper's bibcode
+    names: list[str]
+    survey: str | None = None  # a survey (key or alias) to add the stars to
 
 
 class BatchRequest(BaseModel):
@@ -272,8 +283,16 @@ def create_app(
             )
         return star
 
-    def work_for(action: str, name: str, max_age_days: float | None = None) -> Work:
-        return make_work(action, name, max_age_days, resolver=resolver, query=query, grid=grid)
+    def work_for(
+        action: str,
+        name: str,
+        max_age_days: float | None = None,
+        source: str | None = None,
+        survey: str | None = None,
+    ) -> Work:
+        return make_work(
+            action, name, max_age_days, source, survey, resolver=resolver, query=query, grid=grid
+        )
 
     @app.get("/health")
     def health() -> dict[str, object]:
@@ -481,6 +500,42 @@ def create_app(
                 ).as_dict()
             )
         return {"jobs": queued, "skipped": skipped}
+
+    @app.get("/ingest/sources")
+    def ingest_sources(_who: Admin) -> dict[str, list[dict[str, str | None]]]:
+        """What can be ingested: the verified catalogs, and the papers that have a curated table."""
+        catalogs = [{"key": c.key, "name": c.name, "bibcode": c.bibcode} for c in default_catalogs()]
+        papers = [
+            {"key": bibcode_from_stem(path.stem), "name": path.stem}
+            for path in sorted(CURATED_DIR.glob("*.csv"))
+        ]
+        return {"catalogs": catalogs, "papers": papers}
+
+    @app.post("/ingest", status_code=202)
+    def start_ingest(request: IngestRequest, who: Admin) -> dict[str, object]:
+        """Queue one ingest job per star: take what a catalog or a paper says about each star (fetching it
+        first if it is new), re-fit it, and add it to a survey if one is named (admin)."""
+        distinct = {name_key(n): clean_name(n) for n in reversed(request.names) if n.strip()}
+        names = list(reversed(distinct.values()))
+        if not names:
+            raise HTTPException(422, "no names given")
+        if len(names) > MAX_BATCH:
+            raise HTTPException(422, f"at most {MAX_BATCH} names in one ingest")
+        if request.kind == "catalog" and request.source not in {c.key for c in default_catalogs()}:
+            raise HTTPException(422, f"{request.source!r} is not a verified catalog; see GET /ingest/sources")
+        with session_factory() as session:
+            if request.survey and find_survey(session, request.survey) is None:
+                raise HTTPException(422, f"no survey {request.survey!r}; see GET /surveys")
+        source = f"{request.kind}:{request.source.strip()}"
+        logger.info("%s started an ingest of %s for %d stars", who.name, source, len(names))
+        jobs = [
+            manager.submit(
+                "ingest", name, work_for("ingest", name, None, source, request.survey), who.name,
+                source=source, survey=request.survey,
+            ).as_dict()
+            for name in names
+        ]  # fmt: skip
+        return {"jobs": jobs}
 
     @app.get("/jobs/{job_id}")
     def job(job_id: str, _who: Admin) -> dict[str, str | None]:
