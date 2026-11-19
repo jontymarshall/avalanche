@@ -23,6 +23,8 @@ def store_star(session: Session, simbad_star: SimbadStar, queried_name: str | No
     star.dec_deg = simbad_star.dec_deg
     star.object_type = simbad_star.object_type
     star.spectral_type = simbad_star.spectral_type
+    star.simbad_pm_ra_masyr = simbad_star.pm_ra_masyr
+    star.simbad_pm_dec_masyr = simbad_star.pm_dec_masyr
 
     wanted = [*simbad_star.identifiers, *([queried_name] if queried_name else [])]
     wanted_by_key = {normalize_name(name): " ".join(name.split()) for name in wanted}

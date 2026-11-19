@@ -381,13 +381,18 @@ def store_catalog_result(session: Session, star: Star, catalog: Catalog, table: 
 def position_at_epoch(star: Star, epoch: float | None) -> tuple[float, float]:
     """The star's (ra, dec) in degrees moved from J2000 to `epoch` with its adopted proper motion.
 
-    Without a proper motion or an epoch the J2000 position is returned. `pm_ra_masyr` includes cos(dec).
+    The proper motion is the adopted (Gaia) one, else SIMBAD's, which only serves for this search. Without a
+    proper motion or an epoch the J2000 position is returned. `pm_ra_masyr` includes cos(dec).
     """
-    if epoch is None or star.pm_ra_masyr is None or star.pm_dec_masyr is None:
+    if star.pm_ra_masyr is not None and star.pm_dec_masyr is not None:
+        pm_ra, pm_dec = star.pm_ra_masyr, star.pm_dec_masyr
+    else:
+        pm_ra, pm_dec = star.simbad_pm_ra_masyr, star.simbad_pm_dec_masyr
+    if epoch is None or pm_ra is None or pm_dec is None:
         return star.ra_deg, star.dec_deg
     years = epoch - J2000
-    ra = star.ra_deg + star.pm_ra_masyr * years / 3.6e6 / math.cos(math.radians(star.dec_deg))
-    dec = star.dec_deg + star.pm_dec_masyr * years / 3.6e6
+    ra = star.ra_deg + pm_ra * years / 3.6e6 / math.cos(math.radians(star.dec_deg))
+    dec = star.dec_deg + pm_dec * years / 3.6e6
     return ra, dec
 
 

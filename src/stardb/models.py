@@ -77,6 +77,9 @@ class Star(Base):
     pm_dec_masyr: Mapped[float | None] = mapped_column(Float)
     pm_dec_err_lo_masyr: Mapped[float | None] = mapped_column(Float)
     pm_dec_err_hi_masyr: Mapped[float | None] = mapped_column(Float)
+    # SIMBAD's proper motion, used only to move catalog search positions when Gaia gave none (not adopted)
+    simbad_pm_ra_masyr: Mapped[float | None] = mapped_column(Float)
+    simbad_pm_dec_masyr: Mapped[float | None] = mapped_column(Float)
 
     # Stellar parameters calculated internally (least-squares fit of photometry to stellar models)
     lstar: Mapped[float | None] = mapped_column(Float)  # L_sun

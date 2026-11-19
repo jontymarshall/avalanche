@@ -16,7 +16,8 @@ logger = logging.getLogger(__name__)
 # One row per matched object. `ident` maps the typed name to an object, `ids` holds every known name
 # joined by "|". SIMBAD compares identifiers case-insensitively and ignores extra whitespace.
 ADQL_TEMPLATE = (
-    "SELECT basic.oid, basic.main_id, basic.ra, basic.dec, basic.otype, basic.sp_type, ids.ids "
+    "SELECT basic.oid, basic.main_id, basic.ra, basic.dec, basic.otype, basic.sp_type, "
+    "basic.pmra, basic.pmdec, ids.ids "
     "FROM ident AS query_ident "
     "JOIN basic ON basic.oid = query_ident.oidref "
     "JOIN ids ON ids.oidref = basic.oid "
@@ -47,6 +48,10 @@ class SimbadStar:
     object_type: str | None
     spectral_type: str | None
     identifiers: tuple[str, ...]  # every known name, including main_id
+    # SIMBAD's proper motion (mas/yr, pm_ra includes cos(dec)): used only to move the search position of a
+    # catalog, for stars that have no Gaia proper motion. Never adopted as the star's proper motion.
+    pm_ra_masyr: float | None = None
+    pm_dec_masyr: float | None = None
 
 
 def _run_tap_query(adql: str) -> Table:
@@ -78,6 +83,16 @@ def _text_or_none(value: object) -> str | None:
     return text or None
 
 
+def _number_or_none(row: object, column: str) -> float | None:
+    """The number in `column` of a result row, None if the column is missing, masked or not finite."""
+    if column not in row.colnames:  # type: ignore[attr-defined]
+        return None
+    value = row[column]  # type: ignore[index]
+    if value is None or np.ma.is_masked(value) or not np.isfinite(float(value)):
+        return None
+    return float(value)
+
+
 def parse_simbad_row(table: Table) -> SimbadStar:
     """Convert the first row of a SIMBAD result table into a `SimbadStar`."""
     if len(table) == 0:
@@ -103,6 +118,8 @@ def parse_simbad_row(table: Table) -> SimbadStar:
         object_type=_text_or_none(row["otype"]),
         spectral_type=_text_or_none(row["sp_type"]),
         identifiers=identifiers,
+        pm_ra_masyr=_number_or_none(row, "pmra"),
+        pm_dec_masyr=_number_or_none(row, "pmdec"),
     )
 
 

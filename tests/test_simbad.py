@@ -167,3 +167,19 @@ def test_store_star_skips_alias_owned_by_another_star(session) -> None:
 def test_masked_array_helper_handles_plain_values() -> None:
     assert simbad._text_or_none(np.str_(" F9V ")) == "F9V"
     assert simbad._text_or_none("") is None
+
+
+def test_simbad_proper_motion_is_read_and_stored_for_searches_only(session) -> None:
+    star = resolve_name("hd 10647", query=lambda _adql: simbad_table(pmra=-1000.0, pmdec=500.0))
+    assert (star.pm_ra_masyr, star.pm_dec_masyr) == (-1000.0, 500.0)
+    stored = store_star(session, star)
+    assert (stored.simbad_pm_ra_masyr, stored.simbad_pm_dec_masyr) == (-1000.0, 500.0)
+    assert stored.pm_ra_masyr is None  # the adopted proper motion stays Gaia's
+
+
+def test_a_missing_or_masked_proper_motion_is_none() -> None:
+    assert hd_10647().pm_ra_masyr is None  # the column is absent
+    table = simbad_table(pmra=1.0, pmdec=2.0)
+    table["pmra"].mask = True
+    star = simbad.parse_simbad_row(table)
+    assert star.pm_ra_masyr is None and star.pm_dec_masyr == 2.0

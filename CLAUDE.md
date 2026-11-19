@@ -166,6 +166,8 @@ given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown st
 - `stars` holds **adopted** values. Raw per-catalog values stay in `measurements`.
   - Parallax: Gaia DR3, else Hipparcos, else Gaia DR2 (`parallax_source`). `distance_pc` is implied by the adopted parallax.
   - Proper motions come from Gaia DR3.
+    SIMBAD's proper motion is stored apart (`stars.simbad_pm_*`, migration 0004) and only moves a catalog's search position
+    (`vizier.position_at_epoch`) for a star with no Gaia proper motion; it is never adopted.
   - `lstar`, `rstar`, `tstar`, `mstar` (L_sun, R_sun, K, M_sun) are calculated internally by a least-squares fit
     of the photometry to stellar models.
 - Uncertainties on stars and disks are asymmetric: `_err_lo` and `_err_hi` columns hold positive 1-sigma values in

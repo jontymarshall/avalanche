@@ -302,6 +302,21 @@ def test_position_at_epoch_follows_proper_motion() -> None:
     assert position_at_epoch(Star(simbad_oid=2, main_id="Y", ra_deg=1.0, dec_deg=2.0), 1990.0) == (1.0, 2.0)
 
 
+def test_simbad_proper_motion_moves_the_search_when_gaia_has_none() -> None:
+    star = Star(
+        simbad_oid=1,
+        main_id="X",
+        ra_deg=10.0,
+        dec_deg=0.0,
+        simbad_pm_ra_masyr=1000.0,
+        simbad_pm_dec_masyr=-500.0,
+    )
+    ra, dec = position_at_epoch(star, 1990.0)
+    assert ra == pytest.approx(10.0 - 10 / 3600) and dec == pytest.approx(5 / 3600)
+    star.pm_ra_masyr, star.pm_dec_masyr = 0.0, 0.0  # Gaia's proper motion wins when there is one
+    assert position_at_epoch(star, 1990.0) == (10.0, 0.0)
+
+
 def test_vizier_search_is_centred_at_the_catalog_epoch(session) -> None:
     star = Star(simbad_oid=1, main_id="HD 1", ra_deg=10.0, dec_deg=0.0, pm_ra_masyr=0.0, pm_dec_masyr=2000.0)
     session.add(star)
