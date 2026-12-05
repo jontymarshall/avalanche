@@ -330,6 +330,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
 - Gaia DR2 (`gaia_dr2`, VizieR I/345/gaia2, parallax only) is in `config/catalogs.yaml` with `verified: false` (not fetched): no mirror could
   serve it on 2026-11-19. Verify with `scripts/verify_catalogs.py` and set `verified: true` when one can.
 - Not done: catalogues for a core database of debris discs.
+- To do (PROJECT_CONTEXT.md, "Future action items"): extend the PHOENIX grid in Teff and log g (now 3000-12000 K, log g
+  3.5-4.5). Stars at a grid limit, 96 of them at 12000 K, have unreliable fits that still read "ok".
 
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.

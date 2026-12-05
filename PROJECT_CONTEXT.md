@@ -105,6 +105,13 @@ default servers (unset the mirror overrides first):
 - [x] TD-1 flux unit checked 2026-11-18 on Vega, Sirius, Fomalhaut (VizieR unit cW/(nm m2); Vega 2740 A 3.123e-9 -> 782 Jy). Its positions are epoch 1950 (set `epoch: 1950.0`; before, 3 arcsec matching never found a star).
 
 ## Future action items
+- [ ] **Extend the stellar model grid in temperature and log g** (added 2026-12-05). `config/phoenix_grid.npz` covers Teff
+  3000-12000 K, log g 3.5-4.5 and [M/H] -0.5 to +0.5. In the main database (1,092 fitted stars) 96 sit at the 12000 K ceiling
+  (their Teff, L, R and disk fits are unreliable, yet their status is "ok"; e.g. Vega), 11 at the 3000 K floor, 80 at
+  log g 3.5 and 130 at log g 4.5. Cooler stars and a wider log g range should be available from PHOENIX-ACES itself;
+  above 12000 K another model library is needed (candidates: ATLAS9 / Castelli-Kurucz, TLUSTY), joined consistently with
+  PHOENIX. Then rebuild the grid, update its SHA-256, review the log g prior and extinction for hot stars, and refit
+  (`scripts/fit_stars.py --all`).
 - [x] **artefact dust model for the `assumed_radius` and `resolved_radius` fits** (done 2026-11-03; `stardb/sed/dust.py`).
   Dust mass, size exponent q and smallest grain size are fitted for a belt at the assumed or resolved radius (see
   CLAUDE.md, "Dust model"). Found in artefact 0.0.6 and fixed upstream in 0.0.7 (2026-11-03): q was the exponent of dn/dlna, and its emission scale
