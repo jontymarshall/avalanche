@@ -79,7 +79,8 @@ sample page, an "Ingest a paper or catalogue" card, and a Surveys card to make s
 (`Matra+2025`) with an optional alias (`REASONS`), bibcodes, and an optional `parent` (a subset: the stars of a subset are also in the survey above
 it, so DEBRIS in full and its A-star, FGK-star and M-star papers are one survey with three subsets). `sync_surveys` copies the YAML into the
 database and `seed_members` adds the stars of REASONS and SONS from the files the project holds; Cao+2023 gets its stars from the table import
-(its bibcode is not recorded). The sample table has the columns `surveys`, `survey_aliases` and `survey_bibcodes` (the survey, its subsets'
+(2023RAA....23h5002C). DUNES (Eiroa+2013) and DEBRIS (Matthews+2010, with subsets
+Thureau+2014 A, Sibthorpe+2018 FGK, Lestrade+2025 M) are defined but have no stars until ingested. The sample table has the columns `surveys`, `survey_aliases` and `survey_bibcodes` (the survey, its subsets'
 parents and the papers). An **ingest** (`POST /ingest`, job action `ingest`, `jobs.source` / `jobs.survey`, `work.py`) takes one verified
 catalog (`catalog:<key>`) or one paper with a curated CSV (`paper:<bibcode>`) for each named star: the star is fetched and fitted first if new,
 the source is applied, the SED is re-fitted and the star is added to the survey if one is named. A paper with no curated CSV fails the job with a

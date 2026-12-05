@@ -1,13 +1,12 @@
 # Predefined samples ("surveys") offered on the sample page. A survey is named by its first author and year
 # ("Matra+2025") unless it has a name of its own (`alias`, "REASONS"). `parent` makes it a subset of another survey:
 # the stars of a subset also belong to the survey above it (DEBRIS and its A-star, FGK-star and M-star papers).
-# `bibcodes` lists the papers the sample comes from. `members_from` says where the stars of a survey the project
-# already holds come from; any other survey gets its stars when they are ingested (Administration page, or
-# `scripts/import_star_list.py --survey <key>`).
+# `bibcodes` lists the papers the sample comes from (the survey's own paper first: it is the one filed with each
+# star). `members_from` says where the stars of a survey the project already holds come from; any other survey
+# gets its stars when they are ingested (Administration page, or `scripts/import_star_list.py --survey <key>`).
+# The sample page lists only surveys that have stars.
 #
-# Example of a survey in parts (not yet ingested, so not listed):
-#   - {key: DEBRIS, alias: DEBRIS, name: "Herschel DEBRIS survey"}
-#   - {key: <A-star paper key>, parent: DEBRIS, name: "DEBRIS A stars", bibcodes: [<bibcode>]}
+# 2010MNRAS.403.1089P (Phillips et al. 2010) is the target selection shared by DEBRIS and SONS.
 
 surveys:
   - key: Matra+2025
@@ -18,8 +17,28 @@ surveys:
   - key: Holland+2017
     alias: SONS
     name: SCUBA-2 Observations of Nearby Stars
-    bibcodes: [2017MNRAS.470.3606H]
+    bibcodes: [2017MNRAS.470.3606H, 2010MNRAS.403.1089P]
     members_from: sons
+  - key: Eiroa+2013
+    alias: DUNES
+    name: Herschel DUNES survey
+    bibcodes: [2013A&A...555A..11E]
+  - key: Matthews+2010
+    alias: DEBRIS
+    name: Herschel DEBRIS survey
+    bibcodes: [2010A&A...518L.135M, 2010MNRAS.403.1089P]
+  - key: Thureau+2014
+    parent: Matthews+2010
+    name: DEBRIS A stars
+    bibcodes: [2014MNRAS.445.2558T]
+  - key: Sibthorpe+2018
+    parent: Matthews+2010
+    name: DEBRIS FGK stars
+    bibcodes: [2018MNRAS.475.3046S]
+  - key: Lestrade+2025
+    parent: Matthews+2010
+    name: DEBRIS M stars
+    bibcodes: [2025A&A...694A.123L]
   - key: Cao+2023
     name: Table 1 of Cao et al. (2023)
-    description: Stars of Table 1 of Cao et al. (2023); the bibcode is not yet recorded.
+    bibcodes: [2023RAA....23h5002C]

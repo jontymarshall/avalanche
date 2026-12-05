@@ -91,4 +91,7 @@ def test_the_surveys_the_project_holds_get_their_stars(session) -> None:  # noqa
     assert seeded["Matra+2025"][0] >= 1
     rows = {row["key"]: row for row in list_surveys(session)}
     assert rows["Matra+2025"]["alias"] == "REASONS" and rows["Matra+2025"]["stars"] >= 1
-    assert rows["Cao+2023"]["stars"] == 0 and rows["Cao+2023"]["bibcodes"] is None
+    assert rows["Cao+2023"]["stars"] == 0 and rows["Cao+2023"]["bibcodes"] == "2023RAA....23h5002C"
+    assert rows["Eiroa+2013"]["alias"] == "DUNES"
+    subsets = {key for key, row in rows.items() if row["parent"] == "Matthews+2010"}  # DEBRIS in parts
+    assert subsets == {"Thureau+2014", "Sibthorpe+2018", "Lestrade+2025"}
