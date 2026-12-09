@@ -108,10 +108,10 @@ def test_an_empty_folder_and_a_damaged_copy_are_refused(tmp_path) -> None:  # no
 
 def test_the_grid_in_use_follows_the_setting(monkeypatch) -> None:  # noqa: ANN001
     monkeypatch.delenv("STARDB_MODEL_GRID", raising=False)
+    assert grids.grid_name() == "btnextgen"  # the default
+    monkeypatch.setenv("STARDB_MODEL_GRID", "PHOENIX")
     assert grids.grid_name() == "phoenix"
-    monkeypatch.setenv("STARDB_MODEL_GRID", "BT-NextGen")
-    assert grids.grid_name() == "btnextgen"
-    assert grids.grid_name("phoenix") == "phoenix"  # an explicit name wins
+    assert grids.grid_name("BT-NextGen") == "btnextgen"  # an explicit name wins
     with pytest.raises(ValueError, match="unknown stellar model grid"):
         grids.grid_name("kurucz")
 
