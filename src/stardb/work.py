@@ -11,14 +11,14 @@ from sqlalchemy.orm import Session
 
 from stardb.db import find_star_by_name
 from stardb.ingest.papers import get_data_from_pdf
-from stardb.ingest.simbad import resolve_name
+from stardb.ingest.simbad import StarNotFoundError, resolve_name
 from stardb.ingest.vizier import QueryFunction
 from stardb.jobs import ProgressFn, Work
 from stardb.models import Star
 from stardb.sed.fit import fit_star_sed
 from stardb.sed.phoenix import PhoenixGrid, load_grid
 from stardb.services import Resolver, default_catalogs, fetch_summary, get_or_fetch_star, refresh_star
-from stardb.surveys import add_members, find_survey
+from stardb.surveys import CROSS_MATCH_HINT, add_members, find_survey, record_unresolved
 
 GridSource = PhoenixGrid | Callable[[], PhoenixGrid] | None
 
@@ -67,50 +67,74 @@ def make_work(
 
     def ingest(session: Session, progress: ProgressFn) -> tuple[str, str | None]:
         """Fetch the star if it is new, take what one catalog or one paper says about it, re-fit, and add it
-        to the survey if one is named."""
+        to the survey if one is named.
+
+        A survey is always completed: every star named in an ingest joins it, even when the source gives
+        nothing but the name (not in SIMBAD, no catalog match, or no table or row in the paper). The job then
+        ends with a WARNING to cross-match the star by coordinates or an alternative name; a name SIMBAD does
+        not know is kept in `survey_unresolved`."""
         kind, _, reference = (source or "").partition(":")
-        star = get_or_fetch_star(
-            session, name, resolver=resolver, query=query, progress=progress, fit=fit_new_star
-        )
-        bibcode = None
+        chosen = find_survey(session, survey) if survey else None
+        if survey and chosen is None:
+            raise ValueError(f"no survey {survey!r}")
+        catalog = None
         if kind == "catalog":
             catalog = next((c for c in default_catalogs() if c.key == reference), None)
             if catalog is None:
                 raise ValueError(f"{reference!r} is not a verified catalog in config/catalogs.yaml")
+        elif kind != "paper":
+            raise ValueError("an ingest needs a source: catalog:<key> or paper:<bibcode>")
+        bibcode = catalog.bibcode if catalog else reference
+        try:
+            star = get_or_fetch_star(
+                session, name, resolver=resolver, query=query, progress=progress, fit=fit_new_star
+            )
+        except StarNotFoundError:
+            if chosen is None:
+                raise
+            record_unresolved(session, chosen, name, bibcode)
+            session.commit()
+            return (
+                f"WARNING: {name} is not in SIMBAD, so only its name is kept in {chosen.key}. "
+                + CROSS_MATCH_HINT,
+                None,
+            )
+        warnings: list[str] = []
+        if catalog is not None:
             progress(f"querying {catalog.name}")
             refresh_star(session, name, query=query, catalogs=[catalog])
-            result = f"{catalog.name}: " + (
-                next((f.status for f in star.fetches if f.catalog == catalog.key), "no query")
-            ).replace("_", " ")
-            bibcode = catalog.bibcode
-        elif kind == "paper":
+            status = next((f.status for f in star.fetches if f.catalog == catalog.key), "no query")
+            result = f"{catalog.name}: {status.replace('_', ' ')}"
+            if status != "matched" and chosen is not None:  # a survey is completed whatever the catalog holds
+                warnings.append(f"{catalog.name} has no match for {star.main_id}")
+        else:
             progress(f"reading {reference}")
             report = get_data_from_pdf(session, [star.main_id], reference, resolver=resolver)
+            problem = None
             if report.status != "loaded":
-                raise ValueError(
+                pages = report.pages.get(star.main_id)
+                problem = (
                     f"{reference} has no curated table yet (config/papers/); its text was saved"
-                    + (
-                        f" and mentions {star.main_id} on pages {report.pages[star.main_id]}"
-                        if report.pages.get(star.main_id)
-                        else ""
-                    )
-                    + ". Write the CSV from those pages, then ingest again."
+                    + (f" and mentions {star.main_id} on pages {pages}" if pages else "")
+                    + ". Write the CSV from those pages, then ingest again"
                 )
-            if star.main_id in report.missing_objects or not report.stored.get(star.main_id):
-                raise ValueError(f"{reference}'s table has no values for {star.main_id}")
-            session.commit()
-            result = f"{reference}: {report.stored[star.main_id]} values stored"
-            bibcode = reference
-        else:
-            raise ValueError("an ingest needs a source: catalog:<key> or paper:<bibcode>")
+            elif star.main_id in report.missing_objects or not report.stored.get(star.main_id):
+                problem = f"{reference}'s table has no values for {star.main_id}"
+            if problem is not None:
+                if chosen is None:
+                    raise ValueError(problem)
+                warnings.append(problem)
+                result = f"{reference}: nothing stored"
+            else:
+                session.commit()
+                result = f"{reference}: {report.stored[star.main_id]} values stored"
         progress("fitting the photosphere and the disk")
         fit_new_star(session, star)
-        if survey:
-            chosen = find_survey(session, survey)
-            if chosen is None:
-                raise ValueError(f"no survey {survey!r}")
+        if chosen is not None:
             add_members(session, chosen, [star.main_id], bibcode)
             result += f"; added to {chosen.key}"
+        if warnings:
+            result = f"WARNING: {'; '.join(warnings)}. {CROSS_MATCH_HINT} ({result})"
         session.commit()
         return result, star.main_id
 

@@ -2,7 +2,8 @@
 
     GET  /health                service status and number of stored stars
     POST /auth/login            {"username", "password"} -> a session token; GET /auth/me: who the caller is
-    GET  /surveys               the predefined samples; POST /surveys and POST /surveys/{key}/members (admin)
+    GET  /surveys               the predefined samples; POST /surveys, POST /surveys/{key}/members and
+                                GET /surveys/{key}/unresolved (admin)
     GET  /star/{name}           everything stored for one star (any known name); 404 if it is not stored
     GET  /sed/{name}            photometry points and fitted SED curves of a stored star, for plotting
     GET  /stars                 the group table: filter, sort and page (see `stars` below)
@@ -84,6 +85,7 @@ from stardb.surveys import (
     list_surveys,
     seed_members,
     sync_surveys,
+    unresolved_names,
     upsert_survey,
 )
 from stardb.work import make_work
@@ -368,6 +370,15 @@ def create_app(
             session.commit()
             logger.info("%s added %d stars to the survey %s", who.name, added, survey.key)
             return {"added": added, "missing": missing}
+
+    @app.get("/surveys/{key}/unresolved")
+    def survey_unresolved(key: str, _who: Admin) -> list[dict[str, str | None]]:
+        """Names the survey lists that have no star yet, to fetch or to cross-match (admin)."""
+        with session_factory() as session:
+            survey = find_survey(session, key)
+            if survey is None:
+                raise HTTPException(404, f"no survey {key!r}")
+            return unresolved_names(session, survey)
 
     @app.get("/star/{name:path}")
     def star(name: str) -> JSONResponse:

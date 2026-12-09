@@ -47,6 +47,10 @@ def test_the_server_refuses_to_listen_openly_without_tokens(monkeypatch) -> None
     assert not serve.open_to_network("0.0.0.0")
     monkeypatch.setenv("STARDB_HOST", "0.0.0.0")
     monkeypatch.setenv("STARDB_API_TOKENS", "")
+    assert serve.open_to_network("0.0.0.0", has_accounts=False) and not serve.open_to_network(
+        "0.0.0.0", has_accounts=True
+    )
+    monkeypatch.setattr(serve, "accounts_set_up", lambda: False)  # not the real database
     assert serve.main([]) == 1
 
 

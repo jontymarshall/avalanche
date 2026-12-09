@@ -15,11 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from stardb.db import find_star_by_name
-from stardb.models import Star, Survey, SurveyMember
+from stardb.models import Star, Survey, SurveyMember, SurveyUnresolved
 from stardb.names import name_key
 
 DEFINITIONS_PATH = Path(__file__).resolve().parents[2] / "config" / "surveys.yaml"
 MEMBER_COLUMNS = ("surveys", "survey_aliases", "survey_bibcodes")
+CROSS_MATCH_HINT = "Cross-match it by coordinates or an alternative name."
 
 
 def load_definitions(path: Path = DEFINITIONS_PATH) -> list[dict]:
@@ -119,12 +120,62 @@ def add_members(
         star = find_star_by_name(session, name)
         if star is None:
             missing.append(name)
-        elif star.id not in have:
+            continue
+        if star.id not in have:
             session.add(SurveyMember(survey_id=survey.id, star_id=star.id, bibcode=bibcode))
             have.add(star.id)
             added += 1
+        keys = {name_key(name), name_key(star.main_id), *(a.name_key for a in star.aliases if a.name_key)}
+        for entry in session.scalars(
+            select(SurveyUnresolved).where(
+                SurveyUnresolved.survey_id == survey.id, SurveyUnresolved.name_key.in_(keys)
+            )
+        ):
+            session.delete(entry)  # the name now has a star
     session.flush()
     return added, missing
+
+
+def record_unresolved(
+    session: Session, survey: Survey, label: str, bibcode: str | None = None, note: str | None = None
+) -> bool:
+    """Keep a name the survey lists but that has no star yet, so the survey stays complete. True if new.
+    A name already in the survey as a star is not recorded. Caller commits."""
+    label = " ".join(label.split())
+    key = name_key(label)
+    if not key:
+        return False
+    star = find_star_by_name(session, label)
+    if (
+        star is not None
+        and session.scalars(
+            select(SurveyMember.id).where(
+                SurveyMember.survey_id == survey.id, SurveyMember.star_id == star.id
+            )
+        ).first()
+    ):
+        return False
+    if session.scalars(
+        select(SurveyUnresolved.id).where(
+            SurveyUnresolved.survey_id == survey.id, SurveyUnresolved.name_key == key
+        )
+    ).first():
+        return False
+    session.add(
+        SurveyUnresolved(survey_id=survey.id, label=label[:200], name_key=key[:200], bibcode=bibcode,
+                         note=note or f"No star in the database. {CROSS_MATCH_HINT}")
+    )  # fmt: skip
+    session.flush()
+    return True
+
+
+def unresolved_names(session: Session, survey: Survey) -> list[dict[str, str | None]]:
+    """The names listed by the survey and its subsets that have no star yet, with their notes."""
+    ids = survey_ids_with_subsets(session, survey)
+    rows = session.scalars(
+        select(SurveyUnresolved).where(SurveyUnresolved.survey_id.in_(ids)).order_by(SurveyUnresolved.label)
+    )
+    return [{"label": r.label, "bibcode": r.bibcode, "note": r.note} for r in rows]
 
 
 def _first_bibcode(survey: Survey) -> str | None:
@@ -154,6 +205,8 @@ def seed_members(session: Session, definitions: list[dict] | None = None) -> dic
         if not source or survey is None:
             continue
         added, missing = add_members(session, survey, _member_names(source), _first_bibcode(survey))
+        for label in missing:  # the survey lists them: keep them, to be fetched or cross-matched
+            record_unresolved(session, survey, label, _first_bibcode(survey))
         result[survey.key] = (added, len(missing))
     return result
 
@@ -228,6 +281,7 @@ def list_surveys(session: Session) -> list[dict[str, object]]:
                 "description": survey.description,
                 "parent": by_id[survey.parent_id].key if survey.parent_id in by_id else None,
                 "stars": len(survey_star_ids(session, survey)),
+                "unresolved": len(unresolved_names(session, survey)),
             }
         )
     return rows

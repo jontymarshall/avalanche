@@ -10,7 +10,7 @@ Tables:
     disk_observations resolved sizes and orientation: one row per instrument/source and regime
     users           accounts of the dashboard and API (role: user or admin); guests have no account
     surveys         named samples (a survey, or a subset of one through `parent_id`)
-    survey_members  the stars of a survey
+    survey_members  the stars of a survey; survey_unresolved: names a survey lists that have no star yet
 
 Convention (stars, disks): a value with an uncertainty has separate lower and upper 1-sigma errors,
 stored as positive numbers in the same unit, so the interval is [value - err_lo, value + err_hi], e.g.
@@ -510,6 +510,23 @@ class Survey(Base):
     members: Mapped[list["SurveyMember"]] = relationship(
         back_populates="survey", cascade="all, delete-orphan", passive_deletes=True
     )
+
+
+class SurveyUnresolved(Base):
+    """A name a survey lists that has no star in the database yet (SIMBAD does not know it, or it was never
+    fetched): kept so that the survey is complete, to be cross-matched by coordinates or an alternative name.
+    It goes when a star with that name is added to the survey."""
+
+    __tablename__ = "survey_unresolved"
+    __table_args__ = (UniqueConstraint("survey_id", "name_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    survey_id: Mapped[int] = mapped_column(ForeignKey("surveys.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(200))  # the name as the source gives it
+    name_key: Mapped[str] = mapped_column(String(200))  # `stardb.names.name_key` of the label
+    bibcode: Mapped[str | None] = mapped_column(String(30))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class SurveyMember(Base):

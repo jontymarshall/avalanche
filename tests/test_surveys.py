@@ -91,6 +91,12 @@ def test_the_surveys_the_project_holds_get_their_stars(session) -> None:  # noqa
     assert seeded["Matra+2025"][0] >= 1
     rows = {row["key"]: row for row in list_surveys(session)}
     assert rows["Matra+2025"]["alias"] == "REASONS" and rows["Matra+2025"]["stars"] >= 1
+    assert (
+        rows["Matra+2025"]["unresolved"] == 73
+    )  # the other 73 names of the table are kept, to fetch or match
+    add_star(session, 2, "HD 142315")  # a REASONS label, spelled HD142315 in the table
+    add_members(session, find_survey(session, "REASONS"), ["HD 142315"])
+    assert {r["key"]: r for r in list_surveys(session)}["Matra+2025"]["unresolved"] == 72  # it now has a star
     assert rows["Cao+2023"]["stars"] == 0 and rows["Cao+2023"]["bibcodes"] == "2023RAA....23h5002C"
     assert rows["Eiroa+2013"]["alias"] == "DUNES"
     subsets = {key for key, row in rows.items() if row["parent"] == "Matthews+2010"}  # DEBRIS in parts

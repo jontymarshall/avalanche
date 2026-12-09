@@ -84,7 +84,14 @@ Thureau+2014 A, Sibthorpe+2018 FGK, Lestrade+2025 M) are defined but have no sta
 parents and the papers). An **ingest** (`POST /ingest`, job action `ingest`, `jobs.source` / `jobs.survey`, `work.py`) takes one verified
 catalog (`catalog:<key>`) or one paper with a curated CSV (`paper:<bibcode>`) for each named star: the star is fetched and fitted first if new,
 the source is applied, the SED is re-fitted and the star is added to the survey if one is named. A paper with no curated CSV fails the job with a
-message (its text is saved for curation). Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
+message (its text is saved for curation).
+**Rule: a survey is always complete.** When a catalog or paper is ingested for a survey, every star it names joins the survey even if the
+source gives nothing but the name: a catalog with no match, a paper with no table or no row for the star, or a name SIMBAD does not know. The
+job then ends "done" with a WARNING to cross-match the star by coordinates or an alternative name (`surveys.CROSS_MATCH_HINT`); a name SIMBAD
+does not know is kept in `survey_unresolved` (migration 0006; `record_unresolved`, listed by `GET /surveys/{key}/unresolved`, counted as
+`unresolved` in `/surveys` and shown on the sample page) and leaves the list when a star with that name joins the survey. The same holds for
+`import_star_list.py --survey` and for the seeding of REASONS / SONS (names with no star yet are kept). Without a survey an ingest still fails
+on an unknown name or a missing paper row. Labels that differ from SIMBAD's (REASONS `TYC93404371`, `HD216956C`) are kept as aliases of the star. Logic lives in plain functions (`render_star`, `step_job`, `view.py`,
 `group.build_view`) so tests need no browser. Star-page tables fade rows that did not take part (photometry not used in the fit, catalogs with no match) and show failed
 catalog queries in red; a VizieR query's notes give its catalog id, and stored VizieR errors are short ("vizier.nao.ac.jp:
 VizierError: database unavailable or catalog not hosted"). Fluxes are written in fixed notation (`view.flux_text`) and no number uses exponents. The fractional luminosity is

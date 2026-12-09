@@ -39,4 +39,7 @@ def description(surveys: list[dict], key: str | None) -> str:
     parts = [survey.get("name"), f"papers: {survey['bibcodes']}" if survey.get("bibcodes") else None]
     if survey.get("parent"):
         parts.append(f"part of {survey['parent']}")
+    if survey.get("unresolved"):
+        count = survey["unresolved"]
+        parts.append(f"{count} listed name{'s' if count != 1 else ''} with no star yet (to cross-match)")
     return " | ".join(p for p in parts if p)

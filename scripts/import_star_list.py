@@ -26,7 +26,7 @@ from stardb.ingest.starlist import import_star_names, read_star_names
 from stardb.models import Star
 from stardb.sed.fit import fit_star_sed
 from stardb.services import get_or_fetch_star
-from stardb.surveys import add_members, find_survey, sync_surveys
+from stardb.surveys import CROSS_MATCH_HINT, add_members, find_survey, record_unresolved, sync_surveys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -98,8 +98,14 @@ def main() -> None:
                 print(f"no survey {arguments.survey!r}: nothing added to it", flush=True)
             else:
                 added, missing = add_members(session, survey, names, arguments.bibcode)
+                for label in missing:  # a survey is complete: the names with no star are kept, to cross-match
+                    record_unresolved(session, survey, label, arguments.bibcode)
                 session.commit()
-                print(f"{survey.key}: {added} stars added, {len(missing)} not in the database", flush=True)
+                print(
+                    f"{survey.key}: {added} stars added, {len(missing)} names kept with no star", flush=True
+                )
+                if missing:
+                    print(f"WARNING: {', '.join(missing[:10])}. {CROSS_MATCH_HINT}", flush=True)
     print("done:", dict(counts), flush=True)
     sys.exit(1 if counts["failed"] else 0)
 
