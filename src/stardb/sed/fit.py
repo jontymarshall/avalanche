@@ -485,6 +485,18 @@ def _model_flux_at(star_fit: StellarFit, disk_fit: DiskFit | None) -> Callable[[
     return flux_at
 
 
+def clear_fitted_star_values(star: Star) -> None:
+    """Forget the stellar values a fit set (Teff, radius, luminosity, log g, [Fe/H]), and the mass and age
+    that came from them (MIST or the main-sequence relation); Gaia FLAME's mass and age stay."""
+    for name in ("tstar", "rstar", "lstar", "logg", "feh"):
+        for suffix in ("", "_err_lo", "_err_hi"):
+            setattr(star, name + suffix, None)
+    if star.mstar_source in ("mist", "main_sequence"):
+        star.mstar = star.mstar_err_lo = star.mstar_err_hi = star.mstar_source = None
+    if star.age_source == "mist":
+        star.age_myr = star.age_err_lo_myr = star.age_err_hi_myr = star.age_source = None
+
+
 def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = None) -> SedReport:
     """Fit the star and its disk, store everything, and report the outcome of each step. Caller commits."""
     report = SedReport(star=star.main_id)
@@ -516,6 +528,9 @@ def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = Non
     if stellar is None:
         for disk in [d for d in star.disks if d.method == "sed_fit"]:
             star.disks.remove(disk)
+        clear_fitted_star_values(
+            star
+        )  # an earlier fit's values must not stay beside a status that says no fit
         return report
     report.disk_status = {kind: fit.status for kind, fit in fit_disks(session, star, stellar, phot).items()}
     return report

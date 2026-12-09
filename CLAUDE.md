@@ -264,7 +264,9 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   from log g 4.0 and 4.5 (`grid.filled`). Tested 2026-12-10 on a copy of the database (not applied to it): HD 10647 changes by 0.1 sigma or less
   (Teff 6216 -> 6276 K, L 1.553 -> 1.547); stars pinned at PHOENIX's 12000 K ceiling move off it (* 1 Per: Teff 29400 K, L ten times higher,
   chi2/dof 604 -> 2.9) but those at the 3000 K floor stay there (BT-NextGen starts at 3000 K too). BT-NextGen is now the default and the
-  database is refitted with it (`uv run python scripts/fit_stars.py --all`; the PHOENIX fits are kept in `data/stardb.before-btnextgen.sqlite`).
+  database is refitted with it (2026-12-10: 1,080 stars fitted, 15 with too few points, 4 with no distance; 91 of the 96 stars that sat at PHOENIX's 12000 K
+  ceiling moved above it, 6 stars now sit at 30000 K and 9 at the 3000 K floor). A fit that fails (`too_few_points`, `no_distance`) now clears the star's
+  Teff, radius, L, log g, [Fe/H] and the MIST / main-sequence mass and age (`fit.clear_fitted_star_values`), so no earlier fit's values stay beside the status (`uv run python scripts/fit_stars.py --all`; the PHOENIX fits are kept in `data/stardb.before-btnextgen.sqlite`).
   The SED curves on the star page are rebuilt with the default grid, so a star fitted with the other grid shows slightly different curves.
 - **Mass and age**: mass from Gaia FLAME (`gaia_dr3_apsis` catalog), else MIST isochrones (`sed/mist.py`), else
   the main-sequence mass-luminosity relation (`mstar_source` says which). Age from FLAME, else MIST (`age_source`), never

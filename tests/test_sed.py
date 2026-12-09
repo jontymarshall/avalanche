@@ -691,3 +691,21 @@ def test_stellar_fit_row_says_which_priors_were_used(session) -> None:
     fit_star_sed(session, star, grid=surface_grid())
     session.commit()
     assert "log g 4.20 +- 0.30 (Gaia GSP-Phot)" in session.scalars(select(StellarFitRow)).one().message
+
+
+def test_a_failed_fit_clears_the_values_an_earlier_fit_left(session) -> None:  # noqa: ANN001
+    """A star that no longer has enough photometry keeps no stellar values from an older fit."""
+    star = make_star(session)
+    assert fit_star_sed(session, star, grid=GRID).stellar_status == "ok"
+    star.age_myr, star.age_source = 100.0, "mist"
+    session.commit()
+    assert star.tstar is not None and star.mstar is not None
+    for point in list(star.photometry):
+        if point.wavelength_um < 4.0:
+            point.wavelength_um = 20.0  # nothing left between 0.3 and 4 micron
+    session.commit()
+    report = fit_star_sed(session, star, grid=GRID)
+    assert report.stellar_status == "too_few_points"
+    assert all(getattr(star, name) is None for name in ("tstar", "rstar", "lstar", "logg", "feh", "mstar"))
+    assert star.tstar_err_lo is None and star.mstar_source is None and star.age_source is None
+    assert not [d for d in star.disks if d.method == "sed_fit"]
