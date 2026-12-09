@@ -95,13 +95,13 @@ Milestone 1 (schema and DB layer), then milestone 2 (SIMBAD resolver).
 Live-test the three external services on the machine and network the project will actually run on, using the real
 default servers (unset the mirror overrides first):
 
-- [ ] **SIMBAD**: `uv run python -c "from stardb.ingest.simbad import resolve_name; print(resolve_name('HD 10647'))"`
-  with `STARDB_SIMBAD_SERVER` unset (default CDS Strasbourg). Also try `tau Cet` and a name that does not exist.
-- [ ] **VizieR**: `uv run python scripts/verify_catalogs.py` with the mirror variables unset, then
-  `get_or_fetch_star(session, "tau Cet")`. Pan-STARRS1, GLIMPSE and TD-1 were checked on the Harvard mirror on 2026-11-18
-  (`verified: true`; GLIMPSE columns fixed to `F(3.6)`...); still to check with the CDS servers and that no catalog reports status "error".
-- [ ] **ADS**: set `ADS_API_TOKEN`, then run `get_data_from_pdf(session, ["HD 10647"], "2017MNRAS.470.3606H")`
-  without `pdf_path` (the download step has only been tested with stand-ins).
+- [x] **SIMBAD**: live-tested by the user, 2026-12-10 (`resolve_name`; also tau Cet and a name that does not exist).
+- [x] **VizieR**: live-tested by the user, 2026-12-10 (`scripts/verify_catalogs.py`, then `get_or_fetch_star(session, "tau Cet")`).
+  Pan-STARRS1, GLIMPSE and TD-1 were also checked on the Harvard mirror on 2026-11-18 (`verified: true`; GLIMPSE columns fixed to `F(3.6)`...).
+- [x] **ADS**: live-tested by the user, 2026-12-10 (`get_data_from_pdf` without `pdf_path`). `ADS_API_TOKEN` is set in the user's
+  environment with `setx` (a new shell is needed to see it).
+- The results of the three tests were reported by the user; the details were not recorded here. Still unchecked: that Gaia DR2
+  (`gaia_dr2`) can be verified on some mirror (CLAUDE.md), and the CDS servers, which this machine cannot reach.
 - [x] TD-1 flux unit checked 2026-11-18 on Vega, Sirius, Fomalhaut (VizieR unit cW/(nm m2); Vega 2740 A 3.123e-9 -> 782 Jy). Its positions are epoch 1950 (set `epoch: 1950.0`; before, 3 arcsec matching never found a star).
 
 ## Future action items
