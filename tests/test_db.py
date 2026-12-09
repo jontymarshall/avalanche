@@ -172,6 +172,24 @@ def test_wide_table_includes_primary_disk_only(session) -> None:
     assert wide.loc[star.id, "disk_fractional_luminosity"] == 3e-4
 
 
+def test_fitted_disk_values_come_from_the_fit_when_the_primary_disk_is_literature(session) -> None:
+    """REASONS and SONS stars have a literature primary disk with no fitted values; the fit fills them."""
+    star = make_star()
+    star.disks = [
+        Disk(method="literature", component="cold", inclination_deg=49.0, is_primary=True),
+        Disk(method="sed_fit", component="cold", fractional_luminosity=3e-4, dust_temperature_k=55.0),
+    ]
+    session.add(star)
+    session.commit()
+
+    wide = wide_table(session, catalog_priority=[])
+
+    assert wide.loc[star.id, "disk_method"] == "literature"  # the primary disk is still the one described
+    assert wide.loc[star.id, "disk_inclination_deg"] == 49.0
+    assert wide.loc[star.id, "disk_fractional_luminosity"] == 3e-4  # but the fitted values are the fit's
+    assert wide.loc[star.id, "disk_dust_temperature_k"] == 55.0
+
+
 def test_wide_table_empty_database(session) -> None:
     assert wide_table(session).empty
 

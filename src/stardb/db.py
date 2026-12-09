@@ -96,6 +96,30 @@ PRIMARY_DISK_FIELDS = [
     "orientation_angle_err_hi_deg",
 ]
 
+# The disk fields our own SED fit sets (its `method="sed_fit"` disk row). The group table takes them from that
+# row, whichever disk is the primary one: a star whose primary disk is a literature one (REASONS, SONS) has no
+# fitted values there, so the sample plots would be empty.
+FITTED_DISK_FIELDS = [
+    "fractional_luminosity",
+    "fractional_luminosity_err_lo",
+    "fractional_luminosity_err_hi",
+    "dust_temperature_k",
+    "dust_temperature_err_lo_k",
+    "dust_temperature_err_hi_k",
+    "blackbody_radius_au",
+    "blackbody_radius_err_lo_au",
+    "blackbody_radius_err_hi_au",
+    "dust_mass_mearth",
+    "dust_mass_err_lo_mearth",
+    "dust_mass_err_hi_mearth",
+    "lambda0_um",
+    "lambda0_err_lo_um",
+    "lambda0_err_hi_um",
+    "beta",
+    "beta_err_lo",
+    "beta_err_hi",
+]
+
 # Resolved-geometry fields of a disk observation, exposed per regime as disk_<regime>_* columns
 OBSERVATION_FIELDS = [
     "instrument",
@@ -357,6 +381,20 @@ def wide_table(session: Session, catalog_priority: list[str] | None = None) -> p
         session.execute(select(Disk.star_id, *disk_columns).where(Disk.is_primary)).all(),
         columns=["star_id", *(f"disk_{name}" for name in PRIMARY_DISK_FIELDS)],
     ).set_index("star_id")
+    fitted_columns = [getattr(Disk, name) for name in FITTED_DISK_FIELDS]
+    fitted = (
+        pd.DataFrame(
+            session.execute(
+                select(Disk.star_id, *fitted_columns)
+                .where(Disk.method == "sed_fit")
+                .order_by(Disk.is_primary.desc(), Disk.id)
+            ).all(),
+            columns=["star_id", *(f"disk_{name}" for name in FITTED_DISK_FIELDS)],
+        )
+        .drop_duplicates("star_id", keep="first")
+        .set_index("star_id")
+    )
+    disks = fitted.combine_first(disks)[disks.columns]  # our fit's values win over the primary disk's
     from stardb.surveys import membership_columns  # here, because surveys uses this module
 
     return (

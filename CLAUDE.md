@@ -213,7 +213,8 @@ given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown st
   disk's `component`. It shows one row per regime as `disk_<regime>_*`: the `is_adopted` row if flagged (one per disk and
   regime), else the `source` earliest in the catalog priority.
 - `db.wide_table()` builds the group-view table: a pivot of `measurements` plus the primary disk as `disk_*`
-  columns. When catalogs disagree, the one listed first in `catalogs.yaml` wins. No quality flags are stored (decided).
+  columns. The fitted disk values (`db.FITTED_DISK_FIELDS`: f_d, T_dust, R_bb, dust mass, lambda0, beta) come from the
+  star's `sed_fit` disk row whichever disk is primary, because REASONS / SONS stars have a literature primary disk with none. When catalogs disagree, the one listed first in `catalogs.yaml` wins. No quality flags are stored (decided).
 
 ## Paper ingestion
 `get_data_from_pdf(session, ["HD 10647", ...], "<bibcode>")` handles one paper per call and any number of objects.
