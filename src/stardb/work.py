@@ -16,7 +16,8 @@ from stardb.ingest.vizier import QueryFunction
 from stardb.jobs import ProgressFn, Work
 from stardb.models import Star
 from stardb.sed.fit import fit_star_sed
-from stardb.sed.phoenix import PhoenixGrid, load_grid
+from stardb.sed.grids import load_grid
+from stardb.sed.phoenix import PhoenixGrid
 from stardb.services import Resolver, default_catalogs, fetch_summary, get_or_fetch_star, refresh_star
 from stardb.surveys import CROSS_MATCH_HINT, add_members, find_survey, record_unresolved
 

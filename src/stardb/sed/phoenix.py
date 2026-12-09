@@ -43,6 +43,8 @@ class PhoenixGrid:
     mh: np.ndarray
     wave_um: np.ndarray  # bin centres, ascending
     log_flux_nu: np.ndarray
+    name: str = "PHOENIX-ACES"  # the model family (a BT-NextGen grid has the same layout: `btnextgen.py`)
+    filled: np.ndarray | None = None  # [mh, logg, teff]: nodes that are not models but were filled in
 
     @staticmethod
     def _bracket(axis: np.ndarray, value: float) -> tuple[int, int, float]:
@@ -55,7 +57,7 @@ class PhoenixGrid:
         return upper - 1, upper, (value - axis[upper - 1]) / (axis[upper] - axis[upper - 1])
 
     def describe(self, logg: float, mh: float) -> str:
-        return f"PHOENIX-ACES logg={logg:.2f} [M/H]={mh:+.2f} (interpolated between grid nodes)"
+        return f"{self.name} logg={logg:.2f} [M/H]={mh:+.2f} (interpolated between grid nodes)"
 
     def surface_flux_jy(
         self, wave_um: np.ndarray, teff: float, logg: float = 4.5, mh: float = 0.0
@@ -120,14 +122,26 @@ def build_grid(directory: Path = PHOENIX_DIR) -> PhoenixGrid:
 
 
 def save_grid(grid: PhoenixGrid, path: Path = CACHE_PATH) -> None:
+    extra = {"name": np.array(grid.name)}
+    if grid.filled is not None:
+        extra["filled"] = grid.filled
     np.savez_compressed(
-        path, teff=grid.teff, logg=grid.logg, mh=grid.mh, wave_um=grid.wave_um, log_flux_nu=grid.log_flux_nu
-    )
+        path, teff=grid.teff, logg=grid.logg, mh=grid.mh, wave_um=grid.wave_um, log_flux_nu=grid.log_flux_nu,
+        **extra,
+    )  # fmt: skip
 
 
-def _read_cache(path: Path) -> PhoenixGrid:
+def read_cache(path: Path) -> PhoenixGrid:
+    """A grid saved by `save_grid` (a file from before `name` and `filled` existed is a PHOENIX grid)."""
     data = np.load(path)
-    return PhoenixGrid(data["teff"], data["logg"], data["mh"], data["wave_um"], data["log_flux_nu"])
+    return PhoenixGrid(
+        data["teff"], data["logg"], data["mh"], data["wave_um"], data["log_flux_nu"],
+        name=str(data["name"]) if "name" in data.files else "PHOENIX-ACES",
+        filled=data["filled"] if "filled" in data.files else None,
+    )  # fmt: skip
+
+
+_read_cache = read_cache
 
 
 def file_checksum(path: Path) -> str:

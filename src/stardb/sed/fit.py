@@ -22,8 +22,9 @@ from stardb.sed import mist
 from stardb.sed.colour import CORRECTED_BANDS, correction_for_band, load_tables, local_index
 from stardb.sed.disk import KINDS, DiskFit, DiskInputs, fit_disk
 from stardb.sed.dust import fit_disk_dust
+from stardb.sed.grids import load_grid
 from stardb.sed.mist import MistResult
-from stardb.sed.phoenix import PhoenixGrid, load_grid
+from stardb.sed.phoenix import PhoenixGrid
 from stardb.sed.stellar import (
     FEH_PRIOR,
     LOGG_PRIOR,

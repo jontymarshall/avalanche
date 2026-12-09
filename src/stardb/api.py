@@ -65,7 +65,8 @@ from stardb.jobs import JobManager, Work, jobs_session_factory
 from stardb.models import Star
 from stardb.names import name_key
 from stardb.sed.curves import sed_curves
-from stardb.sed.phoenix import PhoenixGrid, load_grid
+from stardb.sed.grids import load_grid
+from stardb.sed.phoenix import PhoenixGrid
 from stardb.services import (
     MAX_PAGE_SIZE,
     Resolver,

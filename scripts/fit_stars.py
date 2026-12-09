@@ -20,7 +20,7 @@ from sqlalchemy import select
 from stardb.db import database_url, init_db, make_engine, make_session_factory
 from stardb.models import Star, StellarFit
 from stardb.sed.fit import fit_star_sed
-from stardb.sed.phoenix import load_grid
+from stardb.sed.grids import load_grid
 
 ROOT = Path(__file__).resolve().parents[1]
 
