@@ -60,6 +60,9 @@ WARM_TEMPERATURE_RANGE_K = (50.0, 500.0)
 WARM_MIN_TEMPERATURE_RATIO = 1.3  # warm over cold temperature, or it is not a distinct second component
 WARM_BIC_IMPROVEMENT = 10.0  # decrease of the BIC needed to keep the second component
 
+TEMPERATURE_RANGE_K = (8.0, 400.0)  # of the modified blackbody, before the Wien limit raises the bottom
+WIEN_UM_K = 2897.8  # Wien's displacement law: peak wavelength (micron) x temperature (K)
+
 KINDS = ("free", "assumed_radius", "resolved_radius")
 
 
@@ -209,6 +212,20 @@ def has_excess(inputs: DiskInputs) -> bool:
     return bool(np.any(((far.flux_jy - star)[mask] / sigma[mask]) >= EXCESS_MIN_SIGMA))
 
 
+def wien_limit(inputs: DiskInputs) -> tuple[float, float]:
+    """(lowest temperature in K, wavelength in micron) allowed for the fitted modified blackbody.
+
+    The wavelength is that of the longest detection at least 3 sigma above the stellar model, and the
+    temperature is the one Wien's law gives it, T = 2898 / wavelength. Data that stop short of a colder
+    disk's peak cannot measure it, and a fit left free there runs off to a very cold, impossibly luminous
+    disk. Needs `has_excess(inputs)`.
+    """
+    far, star, sigma = _excess(inputs)
+    significant = ~far.is_limit & ((far.flux_jy - star) / sigma >= EXCESS_MIN_SIGMA)
+    longest = float(far.wave_um[significant].max())
+    return max(WIEN_UM_K / longest, TEMPERATURE_RANGE_K[0]), longest
+
+
 def fit_disk(
     inputs: DiskInputs,
     kind: str,
@@ -258,9 +275,15 @@ def fit_disk(
         over = np.maximum(model - limit_room, 0.0) / np.maximum(far.flux_jy / limit_sigma, 1e-30)
         return np.where(far.is_limit, over, res)
 
+    # a fixed temperature comes from a radius, so only a fitted one is limited
+    low, high = TEMPERATURE_RANGE_K
+    limit_um = 0.0
+    if fixed_temperature is None:
+        low, limit_um = wien_limit(inputs)
+
     def run(start_temperature: float) -> object:
         params = Parameters()
-        params.add("temperature", value=start_temperature, min=8.0, max=400.0, vary=fixed_temperature is None)
+        params.add("temperature", value=start_temperature, min=low, max=high, vary=fixed_temperature is None)
         params.add("log_omega", value=-12.0, min=-20.0, max=-5.0)
         params.add("lambda0", value=DEFAULT_LAMBDA0_UM, min=10.0, max=1000.0, vary=shape_free)
         params.add("beta", value=DEFAULT_BETA, min=0.0, max=3.0, vary=shape_free)
@@ -272,7 +295,10 @@ def fit_disk(
         params["log_omega"].set(value=float(np.clip(np.log10(max(excess[peak], 1e-9) / unit), -20, -5)))
         return minimize(residual, params)
 
-    starts = [fixed_temperature] if fixed_temperature is not None else [30.0, 60.0, 100.0, 150.0]
+    if fixed_temperature is not None:
+        starts = [fixed_temperature]
+    else:
+        starts = sorted({min(max(t, low * 1.05), high) for t in (30.0, 60.0, 100.0, 150.0, 250.0)})
     fits = [run(t) for t in starts]
     best = min(fits, key=lambda r: float(np.sum(r.residual**2)))  # type: ignore[attr-defined]
 
@@ -436,9 +462,15 @@ def fit_disk(
             bic_improvement=bic_gain,
         )
         warm_model = warm_blackbody_jy(wave, warm_t, warm_lo)
+    message = ""
+    if fixed_temperature is None and temperature <= low * 1.001 and limit_um:
+        message = (
+            f"temperature at its lower limit, {low:.0f} K: longest excess at {limit_um:g} um (Wien's law)"
+        )
     return DiskFit(
         kind=kind,
         status="ok",
+        message=message,
         n_points=len(far.wave_um),
         chi2=chi2,
         dof=dof,

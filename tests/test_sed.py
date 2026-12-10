@@ -17,6 +17,7 @@ from stardb.sed.disk import (
     fit_disk,
     modified_blackbody_jy,
     planck_nu,
+    wien_limit,
 )
 from stardb.sed.fit import fit_all_stars, fit_star_sed, photometer_for
 from stardb.sed.phoenix import PhoenixGrid
@@ -268,6 +269,21 @@ def test_free_fit_recovers_the_disk() -> None:
     assert fit.dust_mass_mearth is not None and fit.dust_mass_mearth.value > 0  # data at 850 micron
     assert fit.shape_free and fit.lambda0_um is not None and fit.beta is not None
     assert fit.temperature_k.err_lo is not None and fit.chi2 is not None
+
+
+def test_the_temperature_cannot_go_below_wiens_law_for_the_longest_excess() -> None:
+    inputs = disk_inputs(50.0)
+    assert wien_limit(inputs) == (8.0, 850.0)  # millimetre data leave the usual lower bound
+    # a clear excess at 24 micron only (the 60 micron point is the bare star): the true disk could be colder
+    # than anything these data can show
+    short = inputs.phot.select(inputs.phot.wave_um <= 60.0)
+    stars = short.evaluate(inputs.star_flux_at)
+    flux = np.where(short.wave_um == 24.0, stars * 1.5, np.where(short.wave_um > 4.0, stars, short.flux_jy))
+    inputs.phot = Photometer(short.wave_um, flux, flux * 0.03, short.is_limit)
+    limit, longest = wien_limit(inputs)
+    assert longest == 24.0 and limit == pytest.approx(2897.8 / 24.0)
+    fit = fit_disk(inputs, "free")
+    assert fit.status == "ok" and fit.temperature_k.value >= limit * 0.999
 
 
 def test_disk_flux_scale() -> None:
