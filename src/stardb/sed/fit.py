@@ -34,6 +34,7 @@ from stardb.sed.stellar import (
     Photometer,
     Quantity,
     StellarFit,
+    bad_w2_position,
     fit_star_without_bad_points,
     main_sequence_mass,
     percentile_errors,
@@ -295,9 +296,10 @@ def fit_stellar(
     logg_prior = LOGG_PRIOR if logg is None else (logg, LOGG_PRIOR_SIGMA_GAIA)
     err = max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None
     rows = fit_photometry_rows(star)  # in the order of the photometer's points
+    phot = photometer_for(star) if phot is None else phot
     try:
         fit = fit_star_without_bad_points(
-            photometer_for(star) if phot is None else phot,
+            phot,
             star.distance_pc,
             grid,
             distance_err_pc=err,
@@ -314,6 +316,10 @@ def fit_stellar(
         logger.exception("stellar fit failed for %s", star.main_id)
         row.status, row.message = "failed", str(error)[:300]
         return None
+
+    w2 = bad_w2_position([p.band for p in rows], phot, fit)
+    if w2 is not None:
+        fit.left_out += (w2,)  # beyond the stellar window: this keeps it out of the disk fits
 
     _set_quantity(star, "tstar", fit.teff)
     _set_quantity(star, "rstar", fit.radius_rsun)
@@ -446,8 +452,11 @@ def _write_sed_fit_disk(session: Session, star: Star, fit: DiskFit | None) -> No
 
 
 def _disk_inputs(star: Star, fit: StellarFit, phot: Photometer | None) -> DiskInputs:
+    phot = photometer_for(star) if phot is None else phot
+    if fit.left_out:
+        phot = phot.select(~np.isin(np.arange(len(phot.wave_um)), fit.left_out))
     return DiskInputs(
-        phot=photometer_for(star) if phot is None else phot,
+        phot=phot,
         star_flux_at=fit.flux_at,
         distance_pc=float(star.distance_pc),  # type: ignore[arg-type]
         distance_err_pc=max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None,

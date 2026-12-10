@@ -268,6 +268,10 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   and no fit models their excess (the disk fits start beyond 4 micron). Applied to the database: 32 stars use a cut, 21 of
   them now have chi2/dof of 10 or less; after the Gaia rule 50 stars are still above 10. HD 113766A (same photometry as HD 113766) was
   removed from the database and its names moved to HD 113766 (copy before both: `data/stardb.before-near-ir.sqlite`).
+- **Bad W2** (`stellar.bad_w2_position`, 2026-12-10): for a poor stellar fit (chi2/dof above 10, or points left out) with W1 at
+  least 20% above the star, W2 is left out of the disk fits (and shown as unused) if it lies at least 20% further above the
+  star than W3 does; a rising excess is dust and stays. It is recorded in `stellar_fits.left_out_bands`. 5 stars: HD 46273,
+  eps02 Lyr B, AT Mic, HD 4378 (now too few points for a disk fit), HD 46375. W1 itself is not removed.
 - **Model grid** (`sed/grids.py`): `STARDB_MODEL_GRID=btnextgen` (the default since 2026-12-10) or `phoenix` picks the stellar model grid; both have the
   `PhoenixGrid` layout and `grid.name` is recorded in `stellar_fits.model_grid`. BT-NextGen (Allard et al., AGSS2009; `sed/btnextgen.py`, built
   from the SVO `.tgz` of models by `scripts/build_btnextgen_grid.py`, about 15 minutes, committed as `config/btnextgen_grid.npz`, 11.7 MB, SHA-256

@@ -376,6 +376,25 @@ def fit_star_without_bad_points(
     return min(accepted, key=lambda pair: pair[0])[1] if accepted else full
 
 
+def bad_w2_position(bands: list[str], phot: Photometer, fit: StellarFit) -> int | None:
+    """Where WISE W2 is in the photometry when it should not be used, else None.
+
+    Only for a poor fit (reduced chi2 above `POOR_FIT_REDUCED_CHI2`, or one that had to leave points out)
+    whose W1 is too bright. Dust excess grows with wavelength, so W2 is taken to be wrong when it lies much
+    further above the star than W3 does. `bands` names the points of `phot`, in order.
+    """
+    poor = fit.max_um < STELLAR_MAX_UM or fit.left_out or fit.chi2 / fit.dof > POOR_FIT_REDUCED_CHI2
+    wise = ("WISE.W1", "WISE.W2", "WISE.W3")
+    if not poor or not all(band in bands for band in wise):
+        return None
+    w1, w2, w3 = (bands.index(band) for band in wise)
+    if phot.is_limit[[w1, w2, w3]].any():
+        return None
+    ratio = phot.flux_jy / phot.evaluate(fit.flux_at)
+    bad = ratio[w1] >= EXCESS_RATIO and ratio[w2] >= EXCESS_RATIO and ratio[w2] >= EXCESS_RATIO * ratio[w3]
+    return w2 if bad else None
+
+
 # --- mass ---
 
 

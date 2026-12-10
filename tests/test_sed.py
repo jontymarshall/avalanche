@@ -23,7 +23,9 @@ from stardb.sed.phoenix import PhoenixGrid
 from stardb.sed.stellar import (
     Photometer,
     Quantity,
+    StellarFit,
     _model_flux,
+    bad_w2_position,
     extinction_av,
     fit_star,
     fit_star_without_bad_points,
@@ -134,6 +136,24 @@ def test_one_discrepant_suspect_point_is_left_out_if_another_optical_point_can_c
 
     every_optical = phot.wave_um < 1.0  # nothing independent: no single band can be singled out
     assert fit_star_without_bad_points(phot, DISTANCE, GRID, suspects=every_optical).left_out == ()
+
+
+def wise_case(w1: float, w2: float, w3: float, chi2: float = 100.0) -> int | None:
+    """`bad_w2_position` for WISE fluxes given as multiples of the star; the fit has this chi2 (dof 5)."""
+    bands = ["WISE.W1", "WISE.W2", "WISE.W3"]
+    wave = np.array([3.35, 4.6, 11.6])
+    flux = star_flux(wave) * np.array([w1, w2, w3])
+    phot = Photometer(wave, flux, 0.03 * flux, np.zeros(3, dtype=bool))
+    quantity = Quantity(1.0)
+    fit = StellarFit(quantity, quantity, quantity, chi2, 5, 7, 0.0, "test", flux_at=star_flux)
+    return bad_w2_position(bands, phot, fit)
+
+
+def test_w2_is_dropped_only_when_it_looks_wrong() -> None:
+    assert wise_case(3.0, 2.0, 1.2) == 1  # falls towards W3: not dust
+    assert wise_case(2.0, 4.3, 20.0) is None  # rising excess: real dust
+    assert wise_case(1.0, 2.0, 1.2) is None  # W1 is not too bright
+    assert wise_case(3.0, 2.0, 1.2, chi2=5.0) is None  # the fit is good
 
 
 def test_a_good_fit_or_a_near_infrared_deficit_keeps_every_band() -> None:
