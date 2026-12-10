@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from lmfit import Parameters, minimize
 
+from stardb.sed.errors import ShapeParameter, error_draws
 from stardb.sed.stellar import (
     L_SUN_W,
     PARSEC_M,
@@ -32,7 +33,6 @@ from stardb.sed.stellar import (
     Quantity,
     effective_errors,
     percentile_errors,
-    sample_covariance,
 )
 
 logger = logging.getLogger(__name__)
@@ -357,15 +357,44 @@ def fit_disk(
 
     mass_value = mass_for(temperature, log_omega, lambda0, beta, distance) if mass_wave else None
 
-    # errors: draw the fitted parameters from their covariance, and the star / radius quantities from theirs
+    # errors: draw the shape parameters and solve the amplitudes for each (`stardb.sed.errors`), and draw
+    # the star / radius quantities from theirs
     rng = np.random.default_rng(1)
-    free_names = [name for name, par in p.items() if par.vary]
-    covar = getattr(best, "covar", None)
+
+    def unit_models(shape: dict[str, float]) -> np.ndarray:
+        value = {name: shape.get(name, p[name].value) for name in p}
+        units = [
+            far.evaluate(
+                lambda wave: modified_blackbody_jy(
+                    wave, value["temperature"], 0.0, value["lambda0"], value["beta"]
+                )
+            )
+        ]
+        if has_warm:
+            units.append(far.evaluate(lambda wave: warm_blackbody_jy(wave, value["warm_temperature"], 0.0)))
+        return np.array(units)
+
+    amplitude_names = ["log_omega"] + (["warm_log_omega"] if has_warm else [])
+    spread = error_draws(
+        {
+            name: ShapeParameter(par.value, par.min, par.max)
+            for name, par in p.items()
+            if par.vary and name not in amplitude_names
+        },
+        np.array([10 ** p[name].value for name in amplitude_names]),
+        unit_models,
+        excess,
+        sigma,
+        ~far.is_limit,
+        float(best.redchi),  # type: ignore[attr-defined]
+        rng,
+        SAMPLES,
+    )
     draws = {name: np.full(SAMPLES, p[name].value) for name in p}
-    sample = sample_covariance([p[n].value for n in free_names], covar, rng) if free_names else None
-    if sample is not None:
-        for column, name in enumerate(free_names):
-            draws[name] = np.clip(sample[:, column], p[name].min, p[name].max)
+    draws.update(spread.shape)
+    for column, name in enumerate(amplitude_names):
+        draws[name] = np.log10(np.maximum(spread.amplitudes[:, column], 1e-30))
+    unknown = set(spread.unconstrained)
     lum_draws = (
         np.resize(inputs.luminosity_samples, SAMPLES)
         if len(inputs.luminosity_samples)
@@ -436,6 +465,16 @@ def fit_disk(
         )
         mass_q = percentile_errors(mass_value, mass_draws)
 
+    notes = []
+    if fixed_temperature is None and temperature <= low * 1.001 and limit_um:
+        notes.append(f"temperature at its lower limit, {low:.0f} K (Wien's law at {limit_um:g} um)")
+    if unknown:
+        notes.append(f"no error for {', '.join(sorted(unknown))}: not constrained by the data")
+
+    def quantity(value: float, samples: np.ndarray, *needs: str) -> Quantity:
+        """`value` with errors, or without when a parameter it depends on is not constrained."""
+        return Quantity(value) if unknown & set(needs) else percentile_errors(value, samples)
+
     warm = None
     wave = np.logspace(np.log10(4.0), 3.5, 200)
     warm_model = np.zeros_like(wave)
@@ -451,38 +490,36 @@ def fit_disk(
             ]
         )
         warm = WarmComponent(
-            temperature_k=percentile_errors(float(warm_t), draws["warm_temperature"]),
-            radius_au=percentile_errors(
+            temperature_k=quantity(float(warm_t), draws["warm_temperature"], "warm_temperature"),
+            radius_au=quantity(
                 float(blackbody_radius_au(warm_t, luminosity)),
                 blackbody_radius_au(draws["warm_temperature"], lum_draws),
+                "warm_temperature",
             ),
-            fractional_luminosity=percentile_errors(
-                float(dust_luminosity_lsun(distance, warm_t, warm_lo, 1e9, 0.0) / luminosity), warm_f
+            fractional_luminosity=quantity(
+                float(dust_luminosity_lsun(distance, warm_t, warm_lo, 1e9, 0.0) / luminosity),
+                warm_f,
+                "warm_temperature",
             ),
             bic_improvement=bic_gain,
         )
         warm_model = warm_blackbody_jy(wave, warm_t, warm_lo)
-    message = ""
-    if fixed_temperature is None and temperature <= low * 1.001 and limit_um:
-        message = (
-            f"temperature at its lower limit, {low:.0f} K: longest excess at {limit_um:g} um (Wien's law)"
-        )
     return DiskFit(
         kind=kind,
         status="ok",
-        message=message,
+        message="; ".join(notes),
         n_points=len(far.wave_um),
         chi2=chi2,
         dof=dof,
         shape_free=shape_free,
-        temperature_k=percentile_errors(float(temperature), draws["temperature"]),
-        radius_au=percentile_errors(r_value, radius_draws),
-        fractional_luminosity=percentile_errors(float(f_d), f_draws),
-        dust_mass_mearth=mass_q,
-        lambda0_um=percentile_errors(float(lambda0), draws["lambda0"])
+        temperature_k=quantity(float(temperature), draws["temperature"], "temperature"),
+        radius_au=quantity(r_value, radius_draws, "temperature"),
+        fractional_luminosity=quantity(float(f_d), f_draws, "temperature"),
+        dust_mass_mearth=Quantity(mass_q.value) if mass_q and "temperature" in unknown else mass_q,
+        lambda0_um=quantity(float(lambda0), draws["lambda0"], "lambda0")
         if shape_free
         else Quantity(float(lambda0)),
-        beta=percentile_errors(float(beta), draws["beta"]) if shape_free else Quantity(float(beta)),
+        beta=quantity(float(beta), draws["beta"], "beta") if shape_free else Quantity(float(beta)),
         warm=warm,
         model_wave_um=wave,
         model_flux_jy=modified_blackbody_jy(wave, temperature, log_omega, lambda0, beta),

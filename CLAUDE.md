@@ -280,7 +280,10 @@ Where binned IRS points exist, the Chen+2014 IRS13/IRS31 band averages (made fro
 ## SED fitting (`stardb/sed/`)
 `fit_star_sed(session, star)` (and `fit_all_stars`) is the only source of lstar/rstar/tstar/mstar, T_dust, R_bb, f_d,
 dust mass, lambda0 and beta. Needs the star's adopted distance and its photometry. Uses lmfit throughout; errors are
-16th/84th percentiles of draws from the fit covariance plus the distance and luminosity errors.
+16th/84th percentiles of draws from the fit covariance plus the distance and luminosity errors. Disk fits draw through
+`sed/errors.py` (2026-12-11): shape parameters from their covariance (one the data cannot constrain is held and gets no
+error, noted in `sed_fits.message`; out-of-range draws are discarded) and amplitudes solved from the data for each draw.
+Never draw all parameters at once and clip them: that gave f_d errors up to 10^15 x 10^-6.
 - **Star**: PHOENIX-ACES grid in `data/phoenix/` (binned and cached to `data/phoenix_grid.npz` on first use), fitted to
   0.3-4 micron photometry; R from the angular size and distance, L = 4 pi R^2 sigma T^4. Extinction: none within
   100 pc, else the pysed rule (Av = distance in kpc, Fitzpatrick 1999). Stored on `stars`, with a `stellar_fits` row.

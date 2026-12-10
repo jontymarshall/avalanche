@@ -45,7 +45,8 @@ from stardb.sed.disk import (
     assumed_radius_au,
     has_excess,
 )
-from stardb.sed.stellar import SAMPLES, Quantity, percentile_errors, reddening_factor, sample_covariance
+from stardb.sed.errors import ShapeParameter, error_draws
+from stardb.sed.stellar import SAMPLES, Quantity, percentile_errors, reddening_factor
 
 logger = logging.getLogger(__name__)
 
@@ -473,12 +474,40 @@ def fit_disk_dust(
     amin = 10**log_amin
 
     rng = np.random.default_rng(2)
-    names = list(best.var_names)  # type: ignore[union-attr]
-    sample = sample_covariance([fitted[n].value for n in names], best.covar, rng)  # type: ignore[union-attr]
+    amplitude_names = ["log_mass"] + (["log_mass_in"] if has_inner else [])
+    shape_names = [n for n in best.var_names if n not in amplitude_names]  # type: ignore[union-attr]
+
+    def unit_models(shape: dict[str, float]) -> np.ndarray:
+        """Each belt's flux in every band for one Earth mass of dust."""
+        amin_i = 10 ** shape["log_amin"]
+        units = [far.evaluate(_model_at(basis, disc_flux_jy(basis, 1.0, shape["q"], amin_i)))]
+        if has_inner:
+            warm = belts[0].flux(1.0, shape["log_r_in"], shape["q"], amin_i)
+            units.append(far.evaluate(_model_at(basis, warm)))
+        return np.array(units)
+
+    spread = error_draws(
+        {n: ShapeParameter(fitted[n].value, fitted[n].min, fitted[n].max) for n in shape_names},
+        np.array([10 ** fitted[n].value for n in amplitude_names]),
+        unit_models,
+        excess,
+        sigma,
+        ~far.is_limit,
+        float(best.redchi),  # type: ignore[union-attr]
+        rng,
+        SAMPLES,
+        priors=lambda shape: np.array(
+            [
+                (shape["q"] - Q_PRIOR[0]) / Q_PRIOR[1],
+                (shape["log_amin"] - log_amin_prior[0]) / log_amin_prior[1],
+            ]
+        ),
+    )
     draws = {n: np.full(SAMPLES, fitted[n].value) for n in fitted}
-    if sample is not None:
-        for column, name in enumerate(names):
-            draws[name] = np.clip(sample[:, column], fitted[name].min, fitted[name].max)
+    draws.update(spread.shape)
+    for column, name in enumerate(amplitude_names):
+        draws[name] = np.log10(np.maximum(spread.amplitudes[:, column], 1e-30))
+    unknown = set(spread.unconstrained)
     distance_draws = np.full(SAMPLES, distance)
     if inputs.distance_err_pc:
         distance_draws = np.abs(rng.normal(distance, inputs.distance_err_pc, SAMPLES))
@@ -523,7 +552,9 @@ def fit_disk_dust(
                     ]
                 ),
             ),
-            radius_au=percentile_errors(10**log_r, 10 ** draws["log_r_in"]),
+            radius_au=Quantity(10**log_r)
+            if "log_r_in" in unknown
+            else percentile_errors(10**log_r, 10 ** draws["log_r_in"]),
             width_au=DEFAULT_WIDTH_OVER_RADIUS * 10**log_r,
             fractional_luminosity=percentile_errors(
                 fractional_luminosity(basis, inner_model, luminosity),
@@ -535,7 +566,7 @@ def fit_disk_dust(
             bic_improvement=inner_gain,
         )
 
-    n_free = len(names)
+    n_free = len(best.var_names)  # type: ignore[union-attr]
     model_at = _model_at(basis, total_flux(fitted))
     chi2 = float(np.sum(((excess - far.evaluate(model_at)) / sigma)[~far.is_limit] ** 2))
     belt_width = basis.belt_width_au
