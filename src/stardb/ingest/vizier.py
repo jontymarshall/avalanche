@@ -133,6 +133,11 @@ def _run_cone_query(catalog: Catalog, ra_deg: float, dec_deg: float) -> Table | 
 # Gaia and similar archives: search this much wider than the match radius, then match after epoch propagation.
 TAP_SEARCH_PADDING_ARCSEC = 30.0
 TAP_MAX_ROWS = 200
+# A fast star can be outside the cone above by the catalog's epoch (HD 16160 moves 2.3 arcsec a year,
+# 37 arcsec by Gaia's 2016): sources this fast are also taken from a much wider cone. They are rare, so
+# the row limit is not at risk. 200 arcsec covers 12 arcsec a year (Barnard's star: 10.4).
+TAP_FAST_MOVER_MASYR = 1500.0
+TAP_FAST_MOVER_RADIUS_ARCSEC = 200.0
 J2000 = 2000.0
 
 
@@ -146,10 +151,13 @@ def build_adql(catalog: Catalog, ra_deg: float, dec_deg: float) -> str:
         names += [c for c in (column.column, column.error_column, column.limit_column) if c]
     selected = [n for n in dict.fromkeys(names) if n not in aliases] + catalog.tap_select
     radius_deg = (catalog.match_radius_arcsec + TAP_SEARCH_PADDING_ARCSEC) / 3600.0
+    wide_deg = TAP_FAST_MOVER_RADIUS_ARCSEC / 3600.0
+    centre = f"{ra_deg:.8f}, {dec_deg:.8f}"
+    inside = "1=CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', " + centre + ", {radius:.8f}))"
+    fast = f"pmra*pmra + pmdec*pmdec > {TAP_FAST_MOVER_MASYR**2:.0f}"
     return (
         f"SELECT TOP {TAP_MAX_ROWS} {', '.join(selected)} FROM {catalog.tap_table} "
-        f"WHERE 1=CONTAINS(POINT('ICRS', ra, dec), "
-        f"CIRCLE('ICRS', {ra_deg:.8f}, {dec_deg:.8f}, {radius_deg:.8f}))"
+        f"WHERE {inside.format(radius=radius_deg)} OR ({inside.format(radius=wide_deg)} AND {fast})"
     )
 
 
@@ -405,6 +413,19 @@ def position_at_epoch(star: Star, epoch: float | None) -> tuple[float, float]:
     return ra, dec
 
 
+def catalog_for_star(star: Star, catalog: Catalog) -> Catalog:
+    """`catalog` with the match radius this star needs: wider by its proper motion over the catalog's epoch
+    uncertainty (`Catalog.epoch_uncertainty_yr`), so that a fast mover observed a year or two from the nominal
+    epoch is still found. The nearest source is used, as always."""
+    pm_ra, pm_dec = star.pm_ra_masyr, star.pm_dec_masyr
+    if pm_ra is None or pm_dec is None:
+        pm_ra, pm_dec = star.simbad_pm_ra_masyr, star.simbad_pm_dec_masyr
+    if not catalog.epoch_uncertainty_yr or pm_ra is None or pm_dec is None:
+        return catalog
+    extra = math.hypot(pm_ra, pm_dec) / 1000.0 * catalog.epoch_uncertainty_yr
+    return catalog.model_copy(update={"match_radius_arcsec": catalog.match_radius_arcsec + extra})
+
+
 def store_catalog_error(session: Session, star: Star, catalog: Catalog, message: str) -> CatalogFetch:
     """Replace this catalog's earlier fetch for `star` with one that records the error. Caller commits."""
     old = session.scalars(
@@ -463,7 +484,12 @@ def fetch_catalog(
     """
     ra, dec = search_position(star, catalog)
     table, error = query_catalog(
-        catalog, ra, dec, query=query, attempts=attempts, backoff_seconds=backoff_seconds
+        catalog_for_star(star, catalog),
+        ra,
+        dec,
+        query=query,
+        attempts=attempts,
+        backoff_seconds=backoff_seconds,
     )
     if error is not None:
         return store_catalog_error(session, star, catalog, error)
@@ -503,12 +529,13 @@ def fetch_all_catalogs(
     """
     chosen = [catalog for catalog in catalogs if catalog.columns]
     positions = {catalog.key: search_position(star, catalog) for catalog in chosen}
+    searches = {catalog.key: catalog_for_star(star, catalog) for catalog in chosen}  # read on this thread
     fetches: dict[str, CatalogFetch] = {}
 
     def run(catalog: Catalog) -> tuple[Table | None, str | None]:
         ra, dec = positions[catalog.key]
         return query_catalog(
-            catalog, ra, dec, query=query, attempts=attempts, backoff_seconds=backoff_seconds
+            searches[catalog.key], ra, dec, query=query, attempts=attempts, backoff_seconds=backoff_seconds
         )
 
     def store(catalog: Catalog, table: Table | None, error: str | None) -> None:

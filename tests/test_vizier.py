@@ -1,5 +1,6 @@
 import math
 
+import numpy as np
 import pytest
 from astropy.table import MaskedColumn, Table
 from sqlalchemy import select
@@ -8,12 +9,14 @@ from stardb.catalogs import Catalog, ColumnMapping, load_catalogs
 from stardb.ingest.vizier import (
     VizierError,
     build_adql,
+    catalog_for_star,
     fetch_all_catalogs,
     fetch_catalog,
     match_at_j2000,
     missing_columns,
     photometry_point,
     position_at_epoch,
+    store_catalog_result,
     tycho2_to_johnson,
 )
 from stardb.models import CatalogFetch, Measurement, Photometry, Star
@@ -393,3 +396,27 @@ def test_a_retry_moves_the_cone_a_hair_so_a_mirror_that_fails_one_exact_cone_can
     fetch = fetch_catalog(session, star, twomass_like(), query=fails_the_first_exact_cone, backoff_seconds=0)
     assert fetch.status == "matched" and len(centres) == 2
     assert centres[1][0] - centres[0][0] == pytest.approx(1e-6) and centres[1][1] == centres[0][1]
+
+
+def test_a_fast_mover_gets_a_wider_search_and_slow_stars_do_not() -> None:
+    catalogs = {c.key: c for c in load_catalogs()}
+    fast = Star(ra_deg=39.0, dec_deg=6.9, simbad_pm_ra_masyr=1779.0, simbad_pm_dec_masyr=1477.0)
+    slow = Star(ra_deg=39.0, dec_deg=6.9, pm_ra_masyr=3.0, pm_dec_masyr=4.0)
+    # HD 16160: 2MASS lies 3.1 arcsec from the nominal-epoch position, Tycho-2 only at its 1991.5 one
+    assert catalog_for_star(fast, catalogs["twomass"]).match_radius_arcsec > 7.0
+    assert catalog_for_star(fast, catalogs["tycho2"]).match_radius_arcsec > 13.0
+    assert catalog_for_star(slow, catalogs["twomass"]).match_radius_arcsec < 3.02
+    assert catalog_for_star(fast, catalogs["hipparcos"]) is catalogs["hipparcos"]  # an exact epoch
+    adql = build_adql(catalogs["gaia_dr3"], 39.0, 6.9)
+    assert "pmra*pmra + pmdec*pmdec > 2250000" in adql and "0.05555556" in adql
+
+
+def test_chen_2014_upper_limits_are_stored_as_limits(session) -> None:
+    catalog = next(c for c in load_catalogs() if c.key == "spitzer_chen2014")
+    star = Star(simbad_oid=1, main_id="CD-49 3390", ra_deg=122.6, dec_deg=-49.4)
+    session.add(star)
+    row = {"F13": 2.63, "e_F13": 0.38, "F24": 0.76, "e_F24": 0.04, "F31": 439.2, "e_F31": np.nan}
+    row |= {"F70": np.nan, "e_F70": np.nan, "l_F13": "", "l_F31": "<", "l_F70": "", "_r": 0.03}
+    store_catalog_result(session, star, catalog, Table(rows=[row]))
+    limits = {p.band: p.is_upper_limit for p in star.photometry}
+    assert limits == {"Spitzer.IRS13": False, "Spitzer.MIPS24": False, "Spitzer.IRS31": True}

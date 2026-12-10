@@ -89,6 +89,9 @@ class Catalog(BaseModel):
     # search position is moved to this epoch with the star's proper motion. TAP catalogs: each candidate is
     # moved back to J2000 with its own proper motion before matching. Either way fast movers still match.
     epoch: float | None = None
+    # How far (years) an observation can be from `epoch` (a survey takes years): the match radius of a VizieR
+    # search grows by the star's proper motion over this time, which only matters for fast movers.
+    epoch_uncertainty_yr: float = 0.0
 
     @model_validator(mode="after")
     def check_tap_fields(self) -> "Catalog":

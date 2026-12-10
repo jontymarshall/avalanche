@@ -104,6 +104,9 @@ catalogs:
     name: Tycho-2
     vizier_id: I/259/tyc2
     bibcode: 2000A&A...355L..27H
+    # most positions are J2000, some (bright, fast stars) only at the 1991.5 observation: search half-way
+    epoch: 1995.7
+    epoch_uncertainty_yr: 4.5
     match_radius_arcsec: 3.0
     verified: true
     # pysed.py converts Tycho BT/VT to Johnson B/V before the flux conversion:
@@ -168,6 +171,7 @@ catalogs:
     vizier_id: II/246/out
     bibcode: 2006AJ....131.1163S
     epoch: 1999.5
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -180,6 +184,7 @@ catalogs:
     vizier_id: II/328/allwise
     bibcode: 2014yCat.2328....0C
     epoch: 2010.5
+    epoch_uncertainty_yr: 1.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -193,6 +198,7 @@ catalogs:
     vizier_id: II/297/irc
     bibcode: 2010A&A...514A...1I
     epoch: 2006.5
+    epoch_uncertainty_yr: 1.0
     match_radius_arcsec: 3.0
     verified: true
     # Fluxes are in Jy. pysed.py keeps a band only if both its flux and error are > 0.
@@ -220,6 +226,7 @@ catalogs:
     vizier_id: VIII/106/hppsc070
     bibcode: 2017arXiv170505693M
     epoch: 2011.0
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -230,6 +237,7 @@ catalogs:
     vizier_id: VIII/106/hppsc100
     bibcode: 2017arXiv170505693M
     epoch: 2011.0
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -240,6 +248,7 @@ catalogs:
     vizier_id: VIII/106/hppsc160
     bibcode: 2017arXiv170505693M
     epoch: 2011.0
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
@@ -253,6 +262,7 @@ catalogs:
     vizier_id: VIII/112/spsc250
     bibcode: 2017yCat.8112....0H
     epoch: 2011.0
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 5.0
     verified: true
     columns:
@@ -263,6 +273,7 @@ catalogs:
     vizier_id: VIII/112/spsc350
     bibcode: 2017yCat.8112....0H
     epoch: 2011.0
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 5.0
     verified: true
     columns:
@@ -273,6 +284,7 @@ catalogs:
     vizier_id: VIII/112/spsc500
     bibcode: 2017yCat.8112....0H
     epoch: 2011.0
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 5.0
     verified: true
     columns:
@@ -281,17 +293,19 @@ catalogs:
   # Spitzer IRS and MIPS photometry of debris disk hosts (Chen et al. 2014). Fluxes in mJy.
   # pysed.py labels the first band "IRS 13" but places it at 10.75 um, and "IRS 31" at 32 um; kept as is.
   - key: spitzer_chen2014
+    # l_F13, l_F31 and l_F70 mark upper limits ('<'): without them a 439 mJy limit was fitted as a detection
     name: Spitzer IRS/MIPS debris disk survey (Chen 2014)
     vizier_id: J/ApJS/211/25/catalog
     bibcode: 2014ApJS..211...25C
     epoch: 2006.0
+    epoch_uncertainty_yr: 3.0
     match_radius_arcsec: 3.0
     verified: true
     columns:
-      - {column: F13, error_column: e_F13, band: Spitzer.IRS13, wavelength_um: 10.75, flux_unit: mJy, kind: photometry}
+      - {column: F13, error_column: e_F13, limit_column: l_F13, band: Spitzer.IRS13, wavelength_um: 10.75, flux_unit: mJy, kind: photometry}
       - {column: F24, error_column: e_F24, band: Spitzer.MIPS24, wavelength_um: 24.0, flux_unit: mJy, kind: photometry}
-      - {column: F31, error_column: e_F31, band: Spitzer.IRS31, wavelength_um: 32.0, flux_unit: mJy, kind: photometry}
-      - {column: F70, error_column: e_F70, band: Spitzer.MIPS70, wavelength_um: 70.0, flux_unit: mJy, kind: photometry}
+      - {column: F31, error_column: e_F31, limit_column: l_F31, band: Spitzer.IRS31, wavelength_um: 32.0, flux_unit: mJy, kind: photometry}
+      - {column: F70, error_column: e_F70, limit_column: l_F70, band: Spitzer.MIPS70, wavelength_um: 70.0, flux_unit: mJy, kind: photometry}
 
   # --- Added from the pysed master list. Columns below are not verified against live VizieR. ---
 
@@ -302,6 +316,7 @@ catalogs:
     vizier_id: II/349/ps1
     bibcode: 2016arXiv161205560C
     epoch: 2012.0  # mean epoch of the PS1 3pi survey (2010-2014)
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 3.0
     verified: true  # id and columns found on vizier.cfa.harvard.edu, 2026-11-18
     columns:
@@ -318,6 +333,7 @@ catalogs:
     vizier_id: II/293/glimpse
     bibcode: 2009PASP..121..213C
     epoch: 2005.0  # GLIMPSE I/II/3D observed 2003-2005
+    epoch_uncertainty_yr: 2.0
     match_radius_arcsec: 3.0
     verified: true  # id and columns found on vizier.cfa.harvard.edu, 2026-11-18
     columns:
