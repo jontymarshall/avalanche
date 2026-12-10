@@ -8,10 +8,9 @@ spectrum is reported and skipped. Review the CSV and commit it; `refresh` a star
 """
 
 import csv
-import os
 import sys
 
-from stardb.db import find_star_by_name, make_engine, make_session_factory
+from stardb.db import database_url, find_star_by_name, make_engine, make_session_factory
 from stardb.ingest import irs
 from stardb.ingest.papers import CURATED_DIR
 
@@ -20,7 +19,6 @@ def main(names: list[str]) -> int:
     if not names:
         print(__doc__)
         return 2
-    url = f"sqlite:///{os.environ['STARDB_DB']}" if os.environ.get("STARDB_DB") else None
     path = CURATED_DIR / f"{irs.BIBCODE}.csv"
     kept: list[dict[str, str]] = []
     if path.exists():
@@ -28,7 +26,7 @@ def main(names: list[str]) -> int:
             kept = [row for row in csv.DictReader(handle) if row["object"] not in names]
     new_rows: list[dict[str, str]] = []
     status = 0
-    with make_session_factory(make_engine(url))() as session:
+    with make_session_factory(make_engine(database_url()))() as session:
         for name in names:
             star = find_star_by_name(session, name)
             if star is None:

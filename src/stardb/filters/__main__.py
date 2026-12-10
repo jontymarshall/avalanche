@@ -5,13 +5,12 @@ Those bands are fitted at one wavelength. To add one, name its SVO filter in con
 scripts/fetch_filters.py.
 """
 
-import os
 import sys
 from collections import Counter
 
 from sqlalchemy import func, select
 
-from stardb.db import make_engine, make_session_factory
+from stardb.db import database_url, make_engine, make_session_factory
 from stardb.filters.bands import missing_bands
 from stardb.models import Photometry
 from stardb.sed.fit import STAR_ONLY_BAND_PREFIXES
@@ -35,8 +34,7 @@ def main(argv: list[str]) -> int:
     if argv[:1] != ["missing"]:
         print(__doc__)
         return 2
-    url = f"sqlite:///{os.environ['STARDB_DB']}" if os.environ.get("STARDB_DB") else None
-    with make_session_factory(make_engine(url))() as session:
+    with make_session_factory(make_engine(database_url()))() as session:
         report = missing_report(session)
     if not report:
         print("Every photometry band in the database has a filter.")

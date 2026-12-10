@@ -12,6 +12,8 @@ from stardb.models import Alias, Base, Disk, DiskObservation, Measurement, Star,
 from stardb.names import name_key
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "stardb.sqlite"
+# this machine's PostgreSQL address, from scripts/switch_to_postgres.py (holds a password; not in git)
+LOCAL_URL_FILE = DEFAULT_DB_PATH.parent / "database.url"
 
 # Star fields shown in the group view (adopted astrometry and fitted stellar parameters)
 STAR_FIELDS = [
@@ -220,13 +222,20 @@ def normalize_url(url: str) -> str:
 
 
 def database_url(variable: str = "DATABASE_URL") -> str | None:
-    """The database to use, from the environment: DATABASE_URL (PostgreSQL), else a SQLite file named by
-    STARDB_DB, else None (the default file in `data/`). `variable` names another URL (the read-only one)."""
+    """The database to use: DATABASE_URL (PostgreSQL), else a SQLite file named by STARDB_DB, else the address
+    in `data/database.url`, else None (the default file in `data/`). `variable` names another URL (the
+    read-only one), which comes from the environment only."""
     url = os.environ.get(variable)
     if url:
         return normalize_url(url)
-    path = os.environ.get("STARDB_DB") if variable == "DATABASE_URL" else None
-    return f"sqlite:///{path}" if path else None
+    if variable != "DATABASE_URL":
+        return None
+    path = os.environ.get("STARDB_DB")
+    if path:
+        return f"sqlite:///{path}"
+    if LOCAL_URL_FILE.exists():
+        return normalize_url(LOCAL_URL_FILE.read_text(encoding="utf-8").strip())
+    return None
 
 
 def pool_size() -> int:

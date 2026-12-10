@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy.orm import Session
 
+from stardb import db
 from stardb.db import init_db, make_engine, make_session_factory
 from stardb.ingest import papers
 from stardb.ingest.extract import ExtractionError
@@ -16,6 +17,14 @@ def no_real_paper_reading(tmp_path_factory: pytest.TempPathFactory, monkeypatch:
     monkeypatch.setattr(papers, "claude_rows", refuse)
     monkeypatch.setattr(papers, "CACHE_DIR", tmp_path_factory.mktemp("papers"))
     monkeypatch.setattr(papers, "_failures", {})
+
+
+@pytest.fixture(autouse=True)
+def never_the_local_database(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tests must not connect to the database this machine has been switched to (data/database.url)."""
+    monkeypatch.setattr(db, "LOCAL_URL_FILE", tmp_path_factory.mktemp("url") / "database.url")
 
 
 @pytest.fixture

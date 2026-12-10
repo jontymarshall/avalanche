@@ -52,6 +52,9 @@ shows it. At start-up a worker fails only the jobs its own previous run left run
 SIGTERM it finishes running jobs (`STARDB_STOP_GRACE`, default 120 s). `/health` reports `queued_jobs` and `oldest_queued_seconds`
 (a growing queue means no worker is running); `python -m stardb.worker check` reads the heartbeat file (the Docker health check).
 Jobs cannot be cancelled, and a job killed mid-run is marked failed, not retried.
+**Switching this machine to PostgreSQL**: `uv run python scripts/switch_to_postgres.py` (app stopped, Docker Desktop running) puts a
+random password in `.env`, starts the `db` container (published on 127.0.0.1:5432), migrates, copies the SQLite data, and writes
+`data/database.url`, which `db.database_url` uses when neither `DATABASE_URL` nor `STARDB_DB` is set. Delete that file to go back.
 **PostgreSQL**: set `DATABASE_URL=postgresql://user:password@host/stardb` (wins over `STARDB_DB`; `db.database_url`, pool size
 `STARDB_DB_POOL`, default 10, connections tested before use). Its schema is changed only by Alembic migrations (`migrations/`,
 baseline `0001`): `uv run python -m stardb.migrate upgrade` on every deploy (`check`, `stamp` also exist, `stardb/migrate.py`).

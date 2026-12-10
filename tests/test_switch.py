@@ -1,0 +1,31 @@
+"""Choosing PostgreSQL for this machine: scripts/switch_to_postgres.py and data/database.url."""
+
+import importlib.util
+from pathlib import Path
+
+from stardb import db
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "switch_to_postgres.py"
+spec = importlib.util.spec_from_file_location("switch_to_postgres", SCRIPT)
+switch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(switch)
+
+
+def test_a_password_is_made_once_and_other_settings_are_kept(tmp_path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("ADS_API_TOKEN=abc", encoding="utf-8")
+    password = switch.password_from_env_file(env_file)
+    assert len(password) == 48 and switch.password_from_env_file(env_file) == password
+    assert env_file.read_text(encoding="utf-8") == f"ADS_API_TOKEN=abc\nPOSTGRES_PASSWORD={password}\n"
+    assert switch.local_url("a@b") == "postgresql://stardb:a%40b@127.0.0.1:5432/stardb"
+
+
+def test_the_local_address_is_used_only_when_the_environment_names_no_database(monkeypatch) -> None:
+    for name in ("DATABASE_URL", "STARDB_DB", "DATABASE_URL_READONLY"):
+        monkeypatch.delenv(name, raising=False)
+    assert db.database_url() is None
+    db.LOCAL_URL_FILE.write_text("postgresql://stardb:x@127.0.0.1:5432/stardb\n", encoding="utf-8")
+    assert db.database_url().endswith("@127.0.0.1:5432/stardb")
+    assert db.database_url("DATABASE_URL_READONLY") is None
+    monkeypatch.setenv("STARDB_DB", "other.sqlite")
+    assert db.database_url() == "sqlite:///other.sqlite"

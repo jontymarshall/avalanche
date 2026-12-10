@@ -7,13 +7,15 @@
 # running jobs):
 #   STARDB_JOBS=external docker compose --profile worker up -d --build
 #
-# PostgreSQL instead of the SQLite file (recommended for a shared deployment):
+# PostgreSQL instead of the SQLite file (recommended for a shared deployment). To run the app outside Docker on it:
+#   uv run python scripts/switch_to_postgres.py
+# To run the app in Docker on it:
 #   1. put POSTGRES_PASSWORD=... in .env, then:  docker compose --profile postgres up -d db
 #   2. DATABASE_URL=postgresql://stardb:<password>@db/stardb in .env, then the schema:
 #        docker compose run --rm stardb python -m stardb.migrate upgrade
 #   3. optional: copy the SQLite data:  docker compose run --rm stardb python scripts/sqlite_to_postgres.py data/stardb.sqlite
 #   4. docker compose --profile postgres up -d     (also starts the daily backup into ./backups)
-# The database is not published; only the stardb and worker containers reach it. See scripts/postgres_roles.sql
+# The database is published to this machine only (127.0.0.1), for the app run outside Docker. See scripts/postgres_roles.sql
 # for the read-only role (DATABASE_URL_READONLY) and scripts/backup_postgres.sh.
 #
 # Hardening shared by the stardb and worker containers: no root, a read-only root filesystem (only /tmp and the
@@ -95,6 +97,8 @@ services:
       POSTGRES_USER: stardb
       POSTGRES_DB: stardb
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}  # required: the image refuses to start without one
+    ports:
+      - "127.0.0.1:${STARDB_DB_PORT:-5432}:5432"  # this machine only, for the app run outside Docker
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
