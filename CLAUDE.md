@@ -329,6 +329,9 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   R = R0 L^gamma from REASONS, Matra et al. 2025: R0 = 92 au, gamma = 0.14, confirmed) and `resolved_radius` (belt at a
   resolved, non-limit radius in `disk_observations`, mm then far-IR). The free fit also fills a `method="sed_fit"` row
   in `disks`. The free blackbody's dust mass needs a measurement at 800 micron or longer (kappa = 1.7 cm^2/g at 850 micron).
+  Its temperature cannot go below Wien's law for the longest detection 3 sigma above the star, T = 2898 um K / wavelength
+  (`disk.wien_limit`, decided 2026-12-11; never below 8 K): without it, data stopping short of the peak gave very cold disks
+  brighter than their stars. A fit resting on the limit says so in `sed_fits.message`.
 - **Dust model** (`sed/dust.py`, the `assumed_radius` and `resolved_radius` fits; `sed_fits.model = "artefact"`):
   artefact (github.com/jontymarshall/artefact, installed from git, pinned in uv.lock) gives Mie absorption of astronomical
   silicate (`config/optical_constants/astrosil.lnk`, from the artefact repo) and the temperature of each grain size at each
