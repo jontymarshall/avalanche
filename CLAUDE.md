@@ -309,7 +309,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   for the whole disk), and a paper's upper limit never replaces a detection. Magnitudes without an error (saturated) are dropped; all IRAS points are dropped (kept in the data and on the plots,
   superseded by WISE, Spitzer, AKARI and Herschel; decided 2026-11-17), and so are all Pan-STARRS1 points (also kept and
   plotted; it saturates on bright stars and then quotes tiny errors on fluxes several times too low, which pinned
-  HD 140775, HD 151613 and HD 281691 at a grid edge; decided 2026-12-10; only those three have been refitted since);
+  HD 140775, HD 151613 and HD 281691 at a grid edge; decided 2026-12-10; all stars refitted the same day: 1,078 ok, 17 too few points, 4 no distance, and stars with
+  Pan-STARRS data fitted with chi2/dof above 10 fell from 320 to 38);
   a flux without an error counts as 20% uncertain.
 - The fit reads only the database. `get_or_fetch_star` / `refresh_star` fill it from the catalogs and then apply
   the curated files (`config/papers/*.csv`, SONS tables) via `ingest/stored_sources.py`, so no separate load is needed.
