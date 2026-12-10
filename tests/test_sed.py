@@ -422,6 +422,16 @@ def test_iras_points_are_never_fitted_but_stay_in_the_database(session) -> None:
     assert sum(p.catalog == "iras_psc" for p in star.photometry) == 2
 
 
+def test_panstarrs_points_are_never_fitted_but_stay_in_the_database(session) -> None:
+    """A saturated Pan-STARRS flux can be far too low with a tiny error, which would pin the stellar fit."""
+    star = make_star(session, with_disk=False)
+    star.photometry.append(
+        Photometry(band="PS1.y", wavelength_um=0.962, flux_jy=1.29, flux_err_jy=0.0015, catalog="panstarrs1")
+    )
+    assert 1.29 not in photometer_for(star).flux_jy
+    assert any(p.catalog == "panstarrs1" for p in star.photometry)
+
+
 def test_fixed_temperature_fits_have_sensible_dust_mass_errors() -> None:
     """The amplitude is refitted for each temperature draw, so the mass error stays comparable to the mass."""
     fit = fit_disk(disk_inputs(50.0), "assumed_radius")

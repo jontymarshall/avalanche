@@ -45,6 +45,11 @@ RESOLVED_RADIUS_REGIMES = ["mm", "far_ir"]
 # Catalogs with arcminute beams, blended with neighbours and cirrus, and superseded by later missions (WISE,
 # Spitzer, AKARI, Herschel): they stay in the data and on the plots; no fit uses them (decided 2026-11-17).
 LOW_RESOLUTION_CATALOGS = {"iras_psc"}
+# Pan-STARRS1 saturates on bright stars: its magnitudes can then be wrong by factors of several with tiny
+# quoted errors, which pins the stellar fit to a single bad point. Kept and plotted, never fitted
+# (decided 2026-12-10).
+SATURATING_CATALOGS = {"panstarrs1"}
+NOT_FITTED_CATALOGS = LOW_RESOLUTION_CATALOGS | SATURATING_CATALOGS
 GAIA_CATALOG = "gaia_dr3"
 # the band averages of Chen et al. (2014) are made from the IRS spectrum; where the binned spectrum itself is
 # stored (`IRS.<wavelength>um` points) they would count the same data twice
@@ -94,7 +99,7 @@ def drop_where_a_paper_measured_the_band(rows: list[Photometry]) -> list[Photome
 
 def fit_photometry_rows(star: Star) -> list[Photometry]:
     """The photometry rows the fit uses: positive fluxes, minus saturated magnitudes (no error), star-only
-    fluxes, and all low-resolution (IRAS) points."""
+    fluxes, and all points of the catalogs that are never fitted (IRAS, Pan-STARRS1)."""
     rows = [
         p
         for p in star.photometry
@@ -106,7 +111,7 @@ def fit_photometry_rows(star: Star) -> list[Photometry]:
     rows = drop_where_a_paper_measured_the_band(rows)
     if any(p.band.startswith(SPECTRUM_BAND_PREFIX) for p in rows):
         rows = [p for p in rows if p.band not in SUPERSEDED_BY_SPECTRUM]
-    return [p for p in rows if p.catalog not in LOW_RESOLUTION_CATALOGS]
+    return [p for p in rows if p.catalog not in NOT_FITTED_CATALOGS]
 
 
 def integration_for(row: Photometry) -> BandResponse | None:
@@ -129,7 +134,7 @@ def photometer_for(star: Star, model_flux_at: Callable[[np.ndarray], np.ndarray]
     fitted star + disk spectrum, wavelength in micron -> Jy) it is colour corrected from the spectrum's slope
     at the band if it has a table (`stardb.sed.colour`). Such bands go in `Photometer.missing_filters`.
 
-    Points of low-resolution catalogs (IRAS) are never used. A magnitude
+    Points of `NOT_FITTED_CATALOGS` (IRAS, Pan-STARRS1) are never used. A magnitude
     with no error is left out: catalogs leave the error empty for saturated sources and
     limits (e.g. AllWISE W1/W2 of a bright star), and such fluxes can be wrong by large factors.
     Star-only fluxes (the ALMA stellar point source of REASONS) are left out: the belt flux is a separate
