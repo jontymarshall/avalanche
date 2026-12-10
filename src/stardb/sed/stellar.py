@@ -29,6 +29,12 @@ RV = 3.1
 STELLAR_MIN_UM = 0.3  # shortward of this, chromospheric / UV excess
 STELLAR_MAX_UM = 4.0  # longward of this, disks start to contribute
 MIN_STELLAR_POINTS = 4
+# Hot dust (young disks, extreme debris disks) adds light in H, Ks and W1, which a fit of the star alone takes
+# for starlight. A poor fit is therefore retried up to shorter wavelengths: drop W1; then Ks too; then H too.
+NEAR_IR_CUTS_UM = (3.0, 1.9, 1.4)
+POOR_FIT_REDUCED_CHI2 = 10.0
+EXCESS_RATIO = 1.2  # a retry needs a left-out point at least this far above its model ...
+DEFICIT_RATIO = 0.9  # ... and none below this one, so that only excess is ever left out
 MISSING_ERROR_FRACTION = 0.20  # assumed uncertainty of a flux whose catalog gives no error (e.g. IRAS)
 ERROR_FLOOR = 0.03  # photometry errors are never smaller than 3% of the flux (calibration, saturation)
 SAMPLES = 2000
@@ -102,6 +108,9 @@ class StellarFit:
     feh: Quantity = field(default_factory=lambda: Quantity(0.0))  # [Fe/H] = the grid's [M/H]
     luminosity_samples: np.ndarray = field(repr=False, default_factory=lambda: np.array([]))
     flux_at: "callable" = field(repr=False, default=None)  # wavelength (micron) -> best-fit stellar flux (Jy)
+    max_um: float = (
+        STELLAR_MAX_UM  # longest wavelength fitted; shorter when near-infrared excess was left out
+    )
 
 
 def extinction_av(distance_pc: float) -> float:
@@ -184,8 +193,9 @@ def fit_star(
     fit_surface: bool = True,
     logg_prior: tuple[float, float] | None = None,
     mh_prior: tuple[float, float] | None = None,
+    max_um: float = STELLAR_MAX_UM,
 ) -> StellarFit:
-    """Fit Teff, radius, log g and [Fe/H] to the photometry between 0.3 and 4 micron (limits excluded).
+    """Fit Teff, radius, log g and [Fe/H] to the photometry from 0.3 micron to `max_um` (limits excluded).
 
     The start temperature is the best node of the grid (each with its best scale) unless `teff_start` is
     given; `logg` and `mh` are the start values of log g and [Fe/H] (the Gaia log g is a good start). Both are
@@ -195,16 +205,12 @@ def fit_star(
     that pull the fitted value towards the mean; with a prior the errors are those of the combined fit. Raises
     ValueError when fewer than four usable points are available.
     """
-    keep = (
-        (phot.wave_um >= STELLAR_MIN_UM)
-        & (phot.wave_um <= STELLAR_MAX_UM)
-        & ~phot.is_limit
-        & (phot.flux_jy > 0)
-    )
+    keep = (phot.wave_um >= STELLAR_MIN_UM) & (phot.wave_um <= max_um) & ~phot.is_limit & (phot.flux_jy > 0)
     data = phot.select(keep)
     if len(data.wave_um) < MIN_STELLAR_POINTS:
         raise ValueError(
-            f"only {len(data.wave_um)} photometry points between 0.3 and 4 micron; need {MIN_STELLAR_POINTS}"
+            f"only {len(data.wave_um)} photometry points between 0.3 and {max_um:g} micron; "
+            f"need {MIN_STELLAR_POINTS}"
         )
     sigma = effective_errors(data.flux_jy, data.err_jy)
     av = extinction_av(distance_pc)
@@ -294,7 +300,43 @@ def fit_star(
         feh=surface_quantity("mh", best_mh),
         luminosity_samples=luminosities,
         flux_at=flux_at,
+        max_um=max_um,
     )
+
+
+def fit_star_allowing_near_ir_excess(
+    phot: Photometer, distance_pc: float, grid: PhoenixGrid, **options: object
+) -> StellarFit:
+    """`fit_star`, retried without the longest near-infrared bands when they carry an excess over the star.
+
+    A retry is considered only when the full fit is poor (reduced chi2 above `POOR_FIT_REDUCED_CHI2`). It is
+    accepted when every point it leaves out lies above its model or close to it, at least one lies well above,
+    and it halves the reduced chi2. The longest cut that gives a good fit wins, else the best accepted one.
+    `options` are those of `fit_star`.
+    """
+    full = fit_star(phot, distance_pc, grid, **options)
+    full_reduced = full.chi2 / full.dof
+    if full_reduced <= POOR_FIT_REDUCED_CHI2:
+        return full
+    accepted: list[tuple[float, StellarFit]] = []
+    for cut in NEAR_IR_CUTS_UM:
+        left_out = (
+            (phot.wave_um > cut) & (phot.wave_um <= STELLAR_MAX_UM) & ~phot.is_limit & (phot.flux_jy > 0)
+        )
+        if not left_out.any():
+            continue
+        try:
+            trial = fit_star(phot, distance_pc, grid, max_um=cut, **options)
+        except ValueError:  # too few points left
+            continue
+        data = phot.select(left_out)
+        ratio = data.flux_jy / data.evaluate(trial.flux_at)
+        reduced = trial.chi2 / trial.dof
+        if ratio.min() >= DEFICIT_RATIO and ratio.max() >= EXCESS_RATIO and reduced < full_reduced / 2:
+            if reduced <= POOR_FIT_REDUCED_CHI2:
+                return trial
+            accepted.append((reduced, trial))
+    return min(accepted, key=lambda pair: pair[0])[1] if accepted else full
 
 
 # --- mass ---

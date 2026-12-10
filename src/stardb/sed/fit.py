@@ -29,11 +29,12 @@ from stardb.sed.stellar import (
     FEH_PRIOR,
     LOGG_PRIOR,
     LOGG_PRIOR_SIGMA_GAIA,
+    STELLAR_MAX_UM,
     STELLAR_MIN_UM,
     Photometer,
     Quantity,
     StellarFit,
-    fit_star,
+    fit_star_allowing_near_ir_excess,
     main_sequence_mass,
     percentile_errors,
 )
@@ -281,6 +282,7 @@ def fit_stellar(
     """Fit the star (to `phot`, default the star's photometry), store Teff / R / L / mass and a `stellar_fits`
     row. None if it cannot be fitted."""
     row = _stellar_row(session, star)
+    row.max_wavelength_um = None
     if star.distance_pc is None:
         row.status, row.message = (
             "no_distance",
@@ -293,7 +295,7 @@ def fit_stellar(
     logg_prior = LOGG_PRIOR if logg is None else (logg, LOGG_PRIOR_SIGMA_GAIA)
     err = max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None
     try:
-        fit = fit_star(
+        fit = fit_star_allowing_near_ir_excess(
             photometer_for(star) if phot is None else phot,
             star.distance_pc,
             grid,
@@ -323,6 +325,9 @@ def fit_stellar(
         f"priors: log g {logg_prior[0]:.2f} +- {logg_prior[1]:.2f} ({where}), "
         f"[Fe/H] {FEH_PRIOR[0]:+.1f} +- {FEH_PRIOR[1]:.1f}"
     )
+    if fit.max_um < STELLAR_MAX_UM:
+        row.max_wavelength_um = fit.max_um
+        row.message += f"; near-infrared excess: points beyond {fit.max_um:g} um left out of the stellar fit"
     row.model_grid, row.n_points, row.chi2, row.dof, row.extinction_av = (
         fit.model_grid, fit.n_points, fit.chi2, fit.dof, fit.av,
     )  # fmt: skip

@@ -14,12 +14,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from stardb.models import SedFit, Star
+from stardb.models import StellarFit as StellarFitRow
 from stardb.sed import dust
 from stardb.sed.colour import correction_for_band, local_index
 from stardb.sed.disk import dust_luminosity_lsun, modified_blackbody_jy, warm_blackbody_jy
 from stardb.sed.fit import GAIA_CATALOG, _measurement, fit_photometry_rows
 from stardb.sed.phoenix import PhoenixGrid
-from stardb.sed.stellar import _model_flux, extinction_av
+from stardb.sed.stellar import STELLAR_MAX_UM, _model_flux, extinction_av
 
 MAX_CACHED_BASES = 8
 DISK_MIN_UM = 4.0  # the disk is fitted beyond the stellar window
@@ -136,6 +137,11 @@ def sed_curves(session: Session, star: Star, grid: PhoenixGrid) -> dict[str, obj
         return np.exp(np.interp(np.log(wave_um), np.log(WAVE_UM), np.log(np.maximum(model, 1e-300))))
 
     used = {id(p) for p in fit_photometry_rows(star)}
+    stellar_row = session.scalars(select(StellarFitRow).where(StellarFitRow.star_id == star.id)).first()
+    if stellar_row is not None and stellar_row.max_wavelength_um is not None:
+        # near-infrared excess: neither the stellar fit nor the disk fits (beyond 4 um) took these points
+        cut = stellar_row.max_wavelength_um
+        used -= {id(p) for p in star.photometry if cut < p.wavelength_um <= STELLAR_MAX_UM}
     points = []
     for p in sorted(star.photometry, key=lambda p: p.wavelength_um):
         if p.flux_jy is None or p.flux_jy <= 0:

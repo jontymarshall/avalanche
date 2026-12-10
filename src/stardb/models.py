@@ -309,6 +309,8 @@ class StellarFit(Base):
     chi2: Mapped[float | None] = mapped_column(Float)
     dof: Mapped[int | None] = mapped_column(Integer)
     extinction_av: Mapped[float | None] = mapped_column(Float)  # 0 within 100 pc
+    # longest wavelength the stellar fit used when near-infrared excess was left out (else NULL: 4 um)
+    max_wavelength_um: Mapped[float | None] = mapped_column(Float)
     fitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     star: Mapped[Star] = relationship()

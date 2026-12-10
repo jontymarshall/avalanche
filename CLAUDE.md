@@ -256,6 +256,13 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   without one; [Fe/H] 0 +- 0.3), because photometry alone barely constrains them and, free, they inflate the Teff and
   radius errors tenfold. The `stellar_fits.message` records the priors. Treat log g and [Fe/H] as prior-dominated unless
   their errors are well inside the prior width. The Gaia `logg_gspphot` only starts the fit and is hidden from the menus.
+- **Near-infrared excess** (`stellar.fit_star_allowing_near_ir_excess`, 2026-12-10): when the 0.3-4 micron fit has
+  chi2/dof above 10, it is retried up to 3.0, 1.9 and 1.4 micron (dropping W1; Ks; H). A retry is taken only if nothing
+  it leaves out lies more than 10% below its model, something lies at least 20% above, and chi2/dof halves. The cut is
+  stored in `stellar_fits.max_wavelength_um` (migration 0007) and in the message; the points left out are shown as unused,
+  and no fit models their excess (the disk fits start beyond 4 micron). Applied to the database: 32 stars use a cut, 21 of
+  them now have chi2/dof of 10 or less; 63 stars are still above 10. HD 113766A (same photometry as HD 113766) was
+  removed from the database and its names moved to HD 113766 (copy before both: `data/stardb.before-near-ir.sqlite`).
 - **Model grid** (`sed/grids.py`): `STARDB_MODEL_GRID=btnextgen` (the default since 2026-12-10) or `phoenix` picks the stellar model grid; both have the
   `PhoenixGrid` layout and `grid.name` is recorded in `stellar_fits.model_grid`. BT-NextGen (Allard et al., AGSS2009; `sed/btnextgen.py`, built
   from the SVO `.tgz` of models by `scripts/build_btnextgen_grid.py`, about 15 minutes, committed as `config/btnextgen_grid.npz`, 11.7 MB, SHA-256

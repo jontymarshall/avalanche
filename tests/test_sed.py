@@ -7,6 +7,7 @@ from stardb.models import Disk, DiskObservation, Measurement, Photometry, SedFit
 from stardb.models import StellarFit as StellarFitRow
 from stardb.sed import disk as disk_module
 from stardb.sed import fit as fit_module
+from stardb.sed.curves import sed_curves
 from stardb.sed.disk import (
     DiskInputs,
     assumed_radius_au,
@@ -25,6 +26,7 @@ from stardb.sed.stellar import (
     _model_flux,
     extinction_av,
     fit_star,
+    fit_star_allowing_near_ir_excess,
     main_sequence_mass,
     reddening_factor,
     stellar_luminosity_lsun,
@@ -107,6 +109,27 @@ def test_main_sequence_mass_relation() -> None:
     assert mass[3] == pytest.approx(3.0) and mass[4] == pytest.approx(60.0)
     luminosities = np.logspace(-3, 5, 200)
     assert np.all(np.diff(main_sequence_mass(luminosities)) > 0)  # monotonic across the segments
+
+
+def scaled_bands(factors: dict[float, float]) -> Photometer:
+    """The test star's photometry with the flux at some wavelengths multiplied."""
+    phot = photometry()
+    flux = phot.flux_jy * np.array([factors.get(float(w), 1.0) for w in phot.wave_um])
+    return Photometer(phot.wave_um, flux, 0.03 * flux, phot.is_limit)
+
+
+def test_near_infrared_excess_is_left_out_of_the_stellar_fit() -> None:
+    phot = scaled_bands({2.159: 1.6, 3.35: 2.5})  # hot dust in Ks and W1
+    fit = fit_star_allowing_near_ir_excess(phot, DISTANCE, GRID, teff_start=5500.0)
+    assert fit.max_um == 1.9 and fit.n_points == 6
+    assert fit.teff.value == pytest.approx(TEFF, rel=0.02)
+
+
+def test_a_good_fit_or_a_near_infrared_deficit_keeps_every_band() -> None:
+    assert fit_star_allowing_near_ir_excess(photometry(), DISTANCE, GRID).max_um == 4.0
+    low = scaled_bands({3.35: 0.4})  # poor, but nothing is above the star: not an excess
+    fit = fit_star_allowing_near_ir_excess(low, DISTANCE, GRID)
+    assert fit.max_um == 4.0 and fit.n_points == len(STAR_BANDS)
 
 
 # --- stellar fit ---
@@ -719,3 +742,18 @@ def test_a_failed_fit_clears_the_values_an_earlier_fit_left(session) -> None:  #
     assert all(getattr(star, name) is None for name in ("tstar", "rstar", "lstar", "logg", "feh", "mstar"))
     assert star.tstar_err_lo is None and star.mstar_source is None and star.age_source is None
     assert not [d for d in star.disks if d.method == "sed_fit"]
+
+
+def test_left_out_near_infrared_points_are_recorded_and_shown_as_unused(session) -> None:
+    star = make_star(session, with_disk=False)
+    for p in star.photometry:
+        if p.wavelength_um in (2.159, 3.35):
+            p.flux_jy *= 2.0
+    session.commit()
+    fit_star_sed(session, star, grid=GRID)
+    session.commit()
+
+    row = session.scalars(select(StellarFitRow)).one()
+    assert row.max_wavelength_um == 1.9 and "near-infrared excess" in row.message
+    used = {p["wavelength_um"]: p["used"] for p in sed_curves(session, star, GRID)["points"]}
+    assert not used[2.159] and not used[3.35] and used[1.662] and used[12.0]
