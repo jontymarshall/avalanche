@@ -274,7 +274,7 @@ def test_a_paper_without_a_csv_is_read_once_and_loaded(session, tmp_path, monkey
         assert report.status == "loaded" and report.machine_read and report.stored == {"HD 10647": 1}
     assert len(calls) == 1  # the second time the stored CSV is used
     written = papers.machine_csv_path("2099TEST").read_text(encoding="utf-8")
-    assert "machine-read (claude-opus-5-5); Table A1" in written
+    assert "machine-read (claude-sonnet-5-5); Table A1" in written
 
 
 def test_claude_rows_runs_claude_code_without_tools_or_api_key(tmp_path, monkeypatch) -> None:
@@ -299,7 +299,7 @@ def test_claude_rows_runs_claude_code_without_tools_or_api_key(tmp_path, monkeyp
     command = seen["command"]
     assert command[:2] == ["claude-for-tests", "-p"]
     assert command[command.index("--tools") + 1] == ""
-    assert command[command.index("--model") + 1] == "claude-opus-5-5"
+    assert command[command.index("--model") + 1] == "claude-sonnet-5-5"
     assert seen["input"] == "=== PAGE 1\nTable 1\n=== PAGE 2\nHD 10647 100"
     assert "ANTHROPIC_API_KEY" not in seen["env"]
 

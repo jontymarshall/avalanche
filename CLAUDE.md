@@ -234,7 +234,7 @@ It loads the requested objects' rows from the reviewed `config/papers/<bibcode>.
 `ADS_API_TOKEN`; certificates are checked with the operating system's store because ADS omits its intermediate
 certificate; or pass `pdf_path`), and passes the PDF's text (pdfplumber) to **Claude Code** (`claude -p`, `ingest/extract.py`;
 decided 2026-12-11: the API cost too much per paper), then writes the machine-read CSV and loads it straight away. Claude Code
-runs with no tools (the paper is untrusted), `--safe-mode`, a JSON schema, model `claude-opus-5-5` (`STARDB_CLAUDE_MODEL`;
+runs with no tools (the paper is untrusted), `--safe-mode`, a JSON schema, model `claude-sonnet-5-5` (chosen 2026-12-11; `STARDB_CLAUDE_MODEL`;
 `STARDB_CLAUDE_BIN`, `STARDB_CLAUDE_TIMEOUT` 900 s). It uses the plan of whoever signed it in (`/login`, or
 `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`); `ANTHROPIC_API_KEY` is hidden from it unless
 `STARDB_CLAUDE_USE_API_KEY=1`. Anthropic's terms do not allow a service to run other people's requests on a Free / Pro / Max
