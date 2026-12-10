@@ -139,6 +139,30 @@ catalogs:
       - {column: c1, parameter: strom_c1, unit: mag, kind: measurement}
       - {column: beta, parameter: strom_beta, unit: mag, kind: measurement}
 
+  # Ducati (2002) compilation of Johnson 11-colour photometry: V and colours X-V, mostly for bright stars, where
+  # 2MASS and WISE saturate. Only J to M have an error (a dispersion in 0.01 mag); every point is given at least
+  # 0.05 mag (our assumption), U 0.15 mag: it runs 12% below the star models. N is not read (no filter curve). Positions are epoch 1950 and coarse (matches found
+  # up to 5" away). Zero points: SVO Vega values, except B and V as for Tycho-2. Checked on the Harvard mirror.
+  - key: ducati2002
+    name: Johnson 11-colour photometry (Ducati 2002)
+    vizier_id: II/237/colors
+    bibcode: 2002yCat.2237....0D
+    epoch: 1950.0
+    match_radius_arcsec: 8.0
+    verified: true
+    id_column: Name
+    columns:
+      - {column: U-V, band: Johnson.U, wavelength_um: 0.355, zero_point_jy: 1438.7, relative_to: Vmag, min_error: 0.15, kind: photometry}
+      - {column: B-V, band: Johnson.B, wavelength_um: 0.44, zero_point_jy: 4130.0, relative_to: Vmag, min_error: 0.05, kind: photometry}
+      - {column: Vmag, band: Johnson.V, wavelength_um: 0.55, zero_point_jy: 3781.0, min_error: 0.05, kind: photometry}
+      - {column: R-V, band: Johnson.R, wavelength_um: 0.68, zero_point_jy: 2908.7, relative_to: Vmag, min_error: 0.05, kind: photometry}
+      - {column: I-V, band: Johnson.I, wavelength_um: 0.866, zero_point_jy: 2309.2, relative_to: Vmag, min_error: 0.05, kind: photometry}
+      - {column: J-V, band: Johnson.J, wavelength_um: 1.232, zero_point_jy: 1603.9, relative_to: Vmag, error_column: Jsig, error_scale: 0.01, min_error: 0.05, kind: photometry}
+      - {column: H-V, band: Johnson.H, wavelength_um: 1.64, zero_point_jy: 1014.8, relative_to: Vmag, error_column: Hsig, error_scale: 0.01, min_error: 0.05, kind: photometry}
+      - {column: K-V, band: Johnson.K, wavelength_um: 2.203, zero_point_jy: 636.5, relative_to: Vmag, error_column: Ksig, error_scale: 0.01, min_error: 0.05, kind: photometry}
+      - {column: L-V, band: Johnson.L, wavelength_um: 3.472, zero_point_jy: 283.9, relative_to: Vmag, error_column: Lsig, error_scale: 0.01, min_error: 0.05, kind: photometry}
+      - {column: M-V, band: Johnson.M, wavelength_um: 4.975, zero_point_jy: 148.2, relative_to: Vmag, error_column: Msig, error_scale: 0.01, min_error: 0.05, kind: photometry}
+
   - key: twomass
     name: 2MASS PSC
     vizier_id: II/246/out

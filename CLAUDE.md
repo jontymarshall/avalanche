@@ -237,6 +237,11 @@ dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them ou
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.
 (Done by `stardb/sed/`; the REASONS ingest leaves these columns out.) Values are filed under `source_key` (default `paper_<bibcode>`).
 
+**Ducati (2002)** (`ducati2002`, II/237, added 2026-12-10): Johnson U to M for bright stars (128 of the stored stars matched). Columns
+are V and colours (`relative_to: Vmag` in catalogs.yaml); errors are the dispersions of J-M (`error_scale: 0.01`) floored at
+`min_error` 0.05 mag (U 0.15), our assumption. N is not read. Data / model medians were within 5% except U (0.88). Database copy
+from before: `data/stardb.before-ducati.sqlite`.
+
 ## Spitzer IRS spectra
 `ingest/irs.py` and `scripts/export_irs_spectrum.py "<star>"` take a star's merged 5-38 micron spectrum from the IRSA IRS
 Enhanced Products (TAP table `irs_enhv211`, then the `.tbl` it links; CASSIS is behind a bot check and is not used), drop

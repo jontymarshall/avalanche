@@ -194,6 +194,20 @@ def test_transform_applied_during_storage_and_skipped_when_input_missing(session
     assert session.scalars(select(Photometry)).all() == []  # B-V needs both bands
 
 
+def test_ducati_colours_become_magnitudes_with_an_assumed_error(session) -> None:
+    ducati = next(c for c in load_catalogs() if c.key == "ducati2002")
+    star = make_star(session)
+    values = {"_r": [1.0], "Name": ["HD 1"], "Vmag": [4.0], "U-V": [0.5], "J-V": [-0.3], "Jsig": [2.0]}
+    values |= {"K-V": [-0.4], "Ksig": [8.0]}
+    fetch_catalog(session, star, ducati, query=lambda *_: Table(values))
+    bands = {p.band: p for p in session.scalars(select(Photometry))}
+    assert set(bands) == {"Johnson.U", "Johnson.V", "Johnson.J", "Johnson.K"}  # absent colours: no point
+    assert bands["Johnson.J"].magnitude == pytest.approx(3.7)
+    assert bands["Johnson.J"].magnitude_err == 0.05  # a dispersion of 0.02 mag is raised to the floor
+    assert bands["Johnson.K"].magnitude_err == pytest.approx(0.08)
+    assert bands["Johnson.U"].magnitude_err == 0.15 and bands["Johnson.V"].magnitude_err == 0.05
+
+
 def test_fetch_all_skips_placeholder_catalogs(session) -> None:
     star = make_star(session)
     catalogs = [twomass_like(), catalog([], key="placeholder")]

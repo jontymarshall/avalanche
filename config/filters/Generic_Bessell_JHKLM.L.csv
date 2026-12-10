@@ -1,0 +1,26 @@
+# name: Generic/Bessell_JHKLM.L
+# detector: energy
+# reference_um: 3.47167
+# source: SVO filter profile service http://svo2.cab.inta-csic.es/theory/fps/fps.php?ID=Generic/Bessell_JHKLM.L, downloaded 2026-12-10
+wavelength_um,transmission
+3.04,0
+3.08,0.02
+3.12,0.09
+3.16,0.38
+3.2,0.3
+3.24,0.5
+3.28,0.61
+3.32,0.41
+3.36,0.5
+3.4,0.61
+3.44,0.7
+3.48,0.85
+3.52,0.88
+3.56,0.84
+3.6,0.84
+3.64,0.84
+3.68,0.86
+3.72,0.65
+3.76,0.19
+3.8,0.04
+3.84,0

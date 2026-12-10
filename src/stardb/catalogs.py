@@ -44,6 +44,10 @@ class ColumnMapping(BaseModel):
     # Named conversion applied to the raw values before the flux conversion (implemented in ingest),
     # e.g. "tycho2_to_johnson".
     transform: str | None = None
+    # The column is a colour X - Y and this names the column holding magnitude Y: the magnitude is their sum
+    relative_to: str | None = None
+    error_scale: float = 1.0  # multiplies the error column, e.g. 0.01 for an error given in 0.01 mag
+    min_error: float | None = None  # magnitude error used when the catalog has none, and its floor
     # Drop the point when flux or error is <= 0 (some catalogs store non-detections that way)
     require_positive: bool = False
 

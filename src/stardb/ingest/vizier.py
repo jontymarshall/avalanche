@@ -223,7 +223,8 @@ def missing_columns(catalog: Catalog, available: list[str]) -> list[str]:
     """Configured columns (values, errors, limit flags) that the catalog does not have."""
     wanted: list[str] = []
     for column in catalog.columns:
-        wanted += [c for c in (column.column, column.error_column, column.limit_column) if c]
+        names = (column.column, column.error_column, column.limit_column, column.relative_to)
+        wanted += [c for c in names if c]
     return [name for name in dict.fromkeys(wanted) if name not in available]
 
 
@@ -273,6 +274,10 @@ def _transformed(row: Row, catalog: Catalog) -> dict[str, float | None]:
             values.update(TRANSFORMS[name]({column: float(values[column]) for column in inputs}))  # type: ignore[arg-type]
         else:
             values.update({column: None for column in inputs})
+    for column in catalog.columns:
+        if column.relative_to and values.get(column.column) is not None:
+            base = _number(row[column.relative_to]) if column.relative_to in row.colnames else None
+            values[column.column] = None if base is None else values[column.column] + base  # type: ignore[operator]
     return values
 
 
@@ -344,6 +349,10 @@ def store_catalog_result(session: Session, star: Star, catalog: Catalog, table: 
         if value is None:
             continue
         error = _number(row[column.error_column]) if column.error_column in row.colnames else None
+        if error is not None:
+            error *= column.error_scale
+        if column.min_error is not None:
+            error = max(error or 0.0, column.min_error)
         if column.kind == "measurement":
             star.measurements.append(
                 Measurement(

@@ -18,6 +18,14 @@ bands:
   Gaia.RP: {filter: GAIA/GAIA3.Grp}
   Johnson.B: {filter: Generic/Johnson.B}
   Johnson.V: {filter: Generic/Johnson.V}
+  Johnson.U: {filter: Generic/Johnson.U}
+  Johnson.R: {filter: Generic/Johnson.R}
+  Johnson.I: {filter: Generic/Johnson.I}
+  Johnson.J: {filter: Generic/Johnson.J}
+  Johnson.H: {filter: Generic/Bessell_JHKLM.H}
+  Johnson.K: {filter: Generic/Bessell_JHKLM.K}
+  Johnson.L: {filter: Generic/Bessell_JHKLM.L}
+  Johnson.M: {filter: Generic/Johnson.M}
   Stromgren.u: {filter: Generic/Stromgren.u}
   Stromgren.b: {filter: Generic/Stromgren.b}
   Stromgren.v: {filter: Generic/Stromgren.v}
