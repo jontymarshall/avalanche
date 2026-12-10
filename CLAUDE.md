@@ -237,7 +237,8 @@ dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them ou
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.
 (Done by `stardb/sed/`; the REASONS ingest leaves these columns out.) Values are filed under `source_key` (default `paper_<bibcode>`).
 
-**Ducati (2002)** (`ducati2002`, II/237, added 2026-12-10): Johnson U to M for bright stars (128 of the stored stars matched). Columns
+**Ducati (2002)** (`ducati2002`, II/237, added 2026-12-10): Johnson U to M for bright stars; all its points are left out of a star's fit when the fit is poor with them and good
+without (`left_out_bands` = `ducati2002:*`: combined binary light for gam Vir, wrong values for Ross 128) (128 of the stored stars matched). Columns
 are V and colours (`relative_to: Vmag` in catalogs.yaml); errors are the dispersions of J-M (`error_scale: 0.01`) floored at
 `min_error` 0.05 mag (U 0.15), our assumption. N is not read. Data / model medians were within 5% except U (0.88). Database copy
 from before: `data/stardb.before-ducati.sqlite`.

@@ -156,6 +156,15 @@ def test_w2_is_dropped_only_when_it_looks_wrong() -> None:
     assert wise_case(3.0, 2.0, 1.2, chi2=5.0) is None  # the fit is good
 
 
+def test_a_compilation_is_left_out_only_if_the_fit_is_good_without_it() -> None:
+    phot = scaled_bands({0.55: 2.0, 0.76: 2.0})  # two wrong points from one compilation
+    compilation = np.isin(phot.wave_um, [0.55, 0.76])
+    fit = fit_star_without_bad_points(phot, DISTANCE, GRID, compilation=compilation, teff_start=5500.0)
+    assert fit.left_out == tuple(np.flatnonzero(compilation)) and fit.n_points == len(STAR_BANDS) - 2
+    good = fit_star_without_bad_points(photometry(), DISTANCE, GRID, compilation=compilation[:11])
+    assert good.left_out == ()
+
+
 def test_a_good_fit_or_a_near_infrared_deficit_keeps_every_band() -> None:
     assert fit_star_without_bad_points(photometry(), DISTANCE, GRID).max_um == 4.0
     low = scaled_bands({3.35: 0.4})  # poor, but nothing is above the star: not an excess

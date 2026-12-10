@@ -144,7 +144,7 @@ def sed_curves(session: Session, star: Star, grid: PhoenixGrid) -> dict[str, obj
         used -= {id(p) for p in star.photometry if cut < p.wavelength_um <= STELLAR_MAX_UM}
     if stellar_row is not None and stellar_row.left_out_bands:
         left_out = set(stellar_row.left_out_bands.split(","))
-        used -= {id(p) for p in star.photometry if p.band in left_out}
+        used -= {id(p) for p in star.photometry if p.band in left_out or f"{p.catalog}:*" in left_out}
     points = []
     for p in sorted(star.photometry, key=lambda p: p.wavelength_um):
         if p.flux_jy is None or p.flux_jy <= 0:

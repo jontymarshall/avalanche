@@ -52,6 +52,7 @@ LOW_RESOLUTION_CATALOGS = {"iras_psc"}
 # (decided 2026-12-10).
 SATURATING_CATALOGS = {"panstarrs1"}
 NOT_FITTED_CATALOGS = LOW_RESOLUTION_CATALOGS | SATURATING_CATALOGS
+COMPILATION_CATALOG = "ducati2002"  # left out of a fit that is only good without it
 GAIA_CATALOG = "gaia_dr3"
 # the band averages of Chen et al. (2014) are made from the IRS spectrum; where the binned spectrum itself is
 # stored (`IRS.<wavelength>um` points) they would count the same data twice
@@ -308,6 +309,7 @@ def fit_stellar(
             logg_prior=logg_prior,
             mh_prior=FEH_PRIOR,
             suspects=np.array([p.catalog == GAIA_CATALOG for p in rows], dtype=bool),
+            compilation=np.array([p.catalog == COMPILATION_CATALOG for p in rows], dtype=bool),
         )
     except ValueError as error:
         row.status, row.message = "too_few_points", str(error)
@@ -337,7 +339,12 @@ def fit_stellar(
         row.max_wavelength_um = fit.max_um
         row.message += f"; near-infrared excess: points beyond {fit.max_um:g} um left out of the stellar fit"
     if fit.left_out:
-        row.left_out_bands = ",".join(rows[index].band for index in fit.left_out)
+        # a whole catalog left out is written "<catalog>:*": its band names are shared with other catalogs
+        names = [
+            f"{COMPILATION_CATALOG}:*" if rows[i].catalog == COMPILATION_CATALOG else rows[i].band
+            for i in fit.left_out
+        ]
+        row.left_out_bands = ",".join(dict.fromkeys(names))
         row.message += f"; {row.left_out_bands} disagrees with the other photometry and was left out"
     row.model_grid, row.n_points, row.chi2, row.dof, row.extinction_av = (
         fit.model_grid, fit.n_points, fit.chi2, fit.dof, fit.av,

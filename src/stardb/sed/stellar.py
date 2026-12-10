@@ -336,11 +336,14 @@ def fit_star_without_bad_points(
     grid: PhoenixGrid,
     *,
     suspects: np.ndarray | None = None,
+    compilation: np.ndarray | None = None,
     **options: object,
 ) -> StellarFit:
     """`fit_star`, retried without points that do not belong to the star when the full fit is poor.
 
-    Only a fit with a reduced chi2 above `POOR_FIT_REDUCED_CHI2` is retried. First, one `suspects` point (a
+    Only a fit with a reduced chi2 above `POOR_FIT_REDUCED_CHI2` is retried. First, all `compilation` points
+    (a mask: Ducati's photometry, which can be of a whole binary or simply wrong) are left out together, if
+    the fit is good without them. Then one `suspects` point (a
     mask over `phot`: the Gaia bands, which can be wrong for close pairs and bright stars) is left out, if
     that alone gives a good fit. Otherwise the longest near-infrared bands are left out when they carry excess
     over the star: every point left out must lie above its model or close to it, at least one well above, and
@@ -351,6 +354,15 @@ def fit_star_without_bad_points(
     full_reduced = full.chi2 / full.dof
     if full_reduced <= POOR_FIT_REDUCED_CHI2:
         return full
+    if compilation is not None and compilation.any():
+        try:
+            trial = fit_star(phot.select(~compilation), distance_pc, grid, **options)
+        except ValueError:  # nothing else to fit
+            pass
+        else:
+            if trial.chi2 / trial.dof <= min(POOR_FIT_REDUCED_CHI2, full_reduced / 2):
+                trial.left_out = tuple(int(i) for i in np.flatnonzero(compilation))
+                return trial
     if suspects is not None:
         single = _without_one_suspect(phot, distance_pc, grid, suspects, full_reduced, **options)
         if single is not None:
