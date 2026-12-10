@@ -1,14 +1,15 @@
 """Ingest values published in one paper, for one or more targets.
 
-Workflow (the extraction step is done by a person or a Claude session, not by this module):
+`get_data_from_pdf(session, ["HD 10647", "HD 10700"], "2017MNRAS.470.3606H")`:
 
-1. `get_data_from_pdf(session, ["HD 10647", "HD 10700"], "2017MNRAS.470.3606H")` looks for the paper's curated
-   CSV in `config/papers/`. If it is missing, the paper is fetched (ADS -> arXiv, or `pdf_path`), its text is
-   extracted to `data/papers/<bibcode>.txt` and the pages that mention each object are reported
-   (status "needs_extraction").
-2. Someone reads those pages and writes the standard CSV (below) to `config/papers/<bibcode>.csv`. The file is
-   the reviewed record of what the paper says: commit it.
-3. The same call again loads the rows of the requested objects into the database.
+1. looks for the paper's reviewed CSV in `config/papers/`, then for one read earlier in `data/papers/`;
+2. with neither, downloads the PDF from arXiv (found through ADS), has Claude read it
+   (`stardb.ingest.extract`) and writes the CSV to `data/papers/<bibcode>.csv`;
+3. loads the rows of the requested objects into the database.
+
+A machine-read CSV is not reviewed: correct it and ingest again, and move it to `config/papers/` (and commit
+it) once checked. If the paper cannot be read automatically (no API credentials, for instance), its text is
+saved and the pages mentioning each object are reported (status "needs_extraction").
 
 Only extracted numbers and citations are stored, never the paper's text.
 
@@ -34,6 +35,8 @@ import logging
 import os
 import re
 import ssl
+import threading
+import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -44,6 +47,7 @@ from sqlalchemy.orm import Session
 
 from stardb.catalogs import DEFAULT_CATALOGS_PATH, FLUX_UNIT_TO_JY
 from stardb.db import refresh_star_orientation
+from stardb.ingest.extract import MODEL, ExtractionError, claude_rows
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, StarNotFoundError, resolve_name
 from stardb.models import CatalogFetch, Disk, DiskObservation, Measurement, Photometry, Star
@@ -53,7 +57,10 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = DEFAULT_CATALOGS_PATH.parent.parent
 CURATED_DIR = DEFAULT_CATALOGS_PATH.parent / "papers"  # reviewed CSVs, committed
-CACHE_DIR = PROJECT_ROOT / "data" / "papers"  # downloaded PDFs and extracted text, not committed
+CACHE_DIR = PROJECT_ROOT / "data" / "papers"  # PDFs, extracted text and machine-read CSVs, not committed
+RETRY_AFTER_SECONDS = 600  # a paper that could not be read is not sent again for this long
+_reading = threading.Lock()  # one reading at a time, so jobs for one paper pay for it once
+_failures: dict[str, tuple[float, str]] = {}  # paper stem -> (when, why)
 
 CSV_COLUMNS = [
     "object",
@@ -169,6 +176,8 @@ class PaperReport:
     csv_path: Path | None = None
     text_path: Path | None = None
     pages: dict[str, list[int]] = field(default_factory=dict)  # object -> pages that mention it
+    machine_read: bool = False  # the values come from an unreviewed, machine-read CSV
+    problem: str = ""  # why the paper could not be read automatically
 
 
 # --- file names ---
@@ -517,6 +526,56 @@ def prepare_paper(
     return report
 
 
+# --- reading the paper automatically ---
+
+
+def machine_csv_path(bibcode: str) -> Path:
+    """Where the CSV that Claude read from a paper is kept."""
+    return CACHE_DIR / f"{paper_stem(bibcode)}.csv"
+
+
+def write_paper_csv(path: Path, rows: list[dict[str, object]]) -> None:
+    """Write rows as a standard CSV, marked as machine-read in the note column; all or nothing."""
+
+    def cell(value: object) -> object:
+        if value is None or value is False:
+            return ""
+        return 1 if value is True else value
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".partial")
+    with partial.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            note = f"machine-read ({MODEL}); {row.get('note') or ''}".rstrip("; ")
+            writer.writerow({key: cell(value) for key, value in {**row, "note": note}.items()})
+    partial.replace(path)
+
+
+def read_paper_automatically(
+    article: str, *, pdf_path: Path | None = None, http_get: HttpGet = _default_http_get
+) -> Path:
+    """The machine-read CSV of a paper, made now if there is none: download the PDF and have Claude read it.
+
+    Raises `ExtractionError` when it cannot be read and `PaperNotAvailableError` when there is no PDF.
+    """
+    path = machine_csv_path(article)
+    with _reading:
+        if path.exists():
+            return path
+        stem = paper_stem(article)
+        if stem in _failures and time.monotonic() - _failures[stem][0] < RETRY_AFTER_SECONDS:
+            raise ExtractionError(_failures[stem][1])
+        pdf = pdf_path or fetch_pdf(article, http_get=http_get)
+        try:
+            write_paper_csv(path, claude_rows(pdf))
+        except ExtractionError as error:
+            _failures[stem] = (time.monotonic(), str(error))
+            raise
+    return path
+
+
 # --- the entry point ---
 
 
@@ -536,13 +595,28 @@ def get_data_from_pdf(
         get_data_from_pdf(session, ["HD 10647", "HD 10700"], "2017MNRAS.470.3606H")
 
     `article` is the paper's bibcode and `objects` one name or a list (SIMBAD resolves each; the paper may use
-    any of the star's names). If the paper's curated CSV exists the requested objects' rows are stored (the
-    report says what was stored, missing or rejected). If not, the PDF is fetched and its text extracted
-    (status "needs_extraction"): write the CSV from the pages in `report.pages`, then call this again.
+    any of the star's names). The paper's reviewed CSV is used if there is one, else its machine-read CSV,
+    which is made first by downloading the PDF and having Claude read it. The report says what was stored,
+    missing or rejected. If the paper cannot be read automatically the status is "needs_extraction",
+    `report.problem` says why and `report.pages` where each object is mentioned.
     `source_key` is the name the values are filed under for source priority (default `paper_<bibcode>`).
     """
     names = [objects] if isinstance(objects, str) else list(objects)
     path = csv_path or curated_csv_path(article)
-    if path.exists():
-        return load_paper_csv(session, names, article, path, resolver=resolver, source_key=source_key)
-    return prepare_paper(names, article, pdf_path=pdf_path, resolver=resolver, http_get=http_get)
+    machine_read = False
+    if not path.exists():
+        try:
+            path = read_paper_automatically(article, pdf_path=pdf_path, http_get=http_get)
+            machine_read = True
+        except ExtractionError as error:
+            try:
+                report = prepare_paper(
+                    names, article, pdf_path=pdf_path, resolver=resolver, http_get=http_get
+                )
+            except ImportError:  # pdfplumber is an optional extra
+                report = PaperReport(status="needs_extraction", article=article)
+            report.problem = str(error)
+            return report
+    report = load_paper_csv(session, names, article, path, resolver=resolver, source_key=source_key)
+    report.machine_read = machine_read
+    return report

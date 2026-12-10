@@ -110,16 +110,15 @@ def make_work(
                 warnings.append(f"{catalog.name} has no match for {star.main_id}")
         else:
             progress(f"reading {reference}")
-            report = get_data_from_pdf(session, [star.main_id], reference, resolver=resolver)
+            # by the name as given: the paper may spell it as the list does, not as SIMBAD's main name
+            report = get_data_from_pdf(session, [name], reference, resolver=resolver)
             problem = None
             if report.status != "loaded":
-                pages = report.pages.get(star.main_id)
-                problem = (
-                    f"{reference} has no curated table yet (config/papers/); its text was saved"
-                    + (f" and mentions {star.main_id} on pages {pages}" if pages else "")
-                    + ". Write the CSV from those pages, then ingest again"
+                pages = report.pages.get(name)
+                problem = f"{reference} could not be read automatically: {report.problem}" + (
+                    f" (its text was saved; {star.main_id} is on pages {pages})" if pages else ""
                 )
-            elif star.main_id in report.missing_objects or not report.stored.get(star.main_id):
+            elif name in report.missing_objects or not report.stored.get(name):
                 problem = f"{reference}'s table has no values for {star.main_id}"
             if problem is not None:
                 if chosen is None:
@@ -128,7 +127,9 @@ def make_work(
                 result = f"{reference}: nothing stored"
             else:
                 session.commit()
-                result = f"{reference}: {report.stored[star.main_id]} values stored"
+                result = f"{reference}: {report.stored[name]} values stored"
+                if report.machine_read:
+                    result += " (machine-read, not reviewed: data/papers/)"
         progress("fitting the photosphere and the disk")
         fit_new_star(session, star)
         if chosen is not None:

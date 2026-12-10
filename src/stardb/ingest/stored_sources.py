@@ -3,7 +3,8 @@
 Fetching a star queries the live catalogs; this module adds what the project has curated from papers, so that
 everything the SED fit needs is in the database after one call and the fit never reads files:
 
-    config/papers/<bibcode>.csv     standard paper CSVs (see `stardb.ingest.papers`)
+    config/papers/<bibcode>.csv     reviewed paper CSVs (see `stardb.ingest.papers`)
+    data/papers/<bibcode>.csv       machine-read paper CSVs
     config/sons_*.csv               SONS survey tables 2-4 (see `stardb.ingest.sons`)
     config/reasons_table.csv        REASONS (ALMA) survey table (see `stardb.ingest.reasons`)
 
@@ -33,10 +34,18 @@ def star_names(star: Star) -> set[str]:
 
 
 def apply_paper_csvs(session: Session, star: Star, directory: Path | None = None) -> list[str]:
-    """Store the rows of every paper CSV that mentions `star`; return their bibcodes. Caller commits."""
+    """Store the rows of every paper CSV that mentions `star`; return their bibcodes. Caller commits.
+
+    Without `directory`: the reviewed CSVs, and the machine-read ones of papers that have no reviewed CSV."""
     names = star_names(star)
     applied = []
-    for path in sorted((directory or papers.CURATED_DIR).glob("*.csv")):
+    if directory is not None:
+        paths = sorted(directory.glob("*.csv"))
+    else:
+        reviewed = sorted(papers.CURATED_DIR.glob("*.csv"))
+        known = {path.name for path in reviewed}
+        paths = reviewed + [p for p in sorted(papers.CACHE_DIR.glob("*.csv")) if p.name not in known]
+    for path in paths:
         rows, problems = papers.read_paper_csv(path)
         for problem in problems:
             logger.warning("%s: %s", path.name, problem)

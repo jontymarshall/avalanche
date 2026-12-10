@@ -226,12 +226,16 @@ given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown st
 
 ## Paper ingestion
 `get_data_from_pdf(session, ["HD 10647", ...], "<bibcode>")` handles one paper per call and any number of objects.
-With `config/papers/<bibcode>.csv` present it loads the requested objects' rows. Without it, it fetches the PDF
-(ADS token in the `ADS_API_TOKEN` environment variable, then arXiv; or pass `pdf_path`;
-certificates are checked with the operating system's store because ADS omits its intermediate certificate), writes the text to
-`data/papers/`, and reports the pages mentioning each object. A Claude session then reads those pages and writes the
-standard CSV (schema in `ingest/papers.py`); the CSV is reviewed and committed, and the call is repeated. Only
-numbers and citations are stored, never paper text.
+It loads the requested objects' rows from the reviewed `config/papers/<bibcode>.csv`, else from the machine-read
+`data/papers/<bibcode>.csv`. With neither (decided 2026-12-10), it downloads the PDF from arXiv (found through ADS,
+`ADS_API_TOKEN`; certificates are checked with the operating system's store because ADS omits its intermediate
+certificate; or pass `pdf_path`), sends it to the Claude API (`ingest/extract.py`: `claude-opus-5-5`, structured JSON,
+`ANTHROPIC_API_KEY`), writes the machine-read CSV and loads it straight away. One reading per paper (a lock; a failure is not
+retried for 10 minutes). Only measured values are asked for (fluxes, resolved geometry, eccentricity, age). Without
+credentials, or if Claude does not finish, the text is saved and the status is "needs_extraction" with the reason.
+Machine-read CSVs are unreviewed (note column "machine-read"): correct and re-ingest, and move to `config/papers/` and
+commit once checked; refreshes apply both folders (reviewed wins). Only numbers and citations are stored, never paper
+text. Tests never call the API (`tests/conftest.py`). Live reading not yet run (no key on this machine).
 Values the code derives itself after ingestion are not taken from papers: dust temperature T_dust, λ0, β, R_bb, f_d,
 dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them out of the CSVs. Goal: the code fits the
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.

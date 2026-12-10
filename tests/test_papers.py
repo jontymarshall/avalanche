@@ -1,9 +1,10 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
-from stardb.ingest import papers
+from stardb.ingest import extract, papers
 from stardb.ingest.papers import (
     PaperNotAvailableError,
     get_data_from_pdf,
@@ -254,3 +255,60 @@ def test_lawler_2014_gives_tau_ceti_a_resolved_herschel_belt(session) -> None:  
         35.0,
         105.0,
     )
+
+
+def test_a_paper_without_a_csv_is_read_once_and_loaded(session, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(papers, "CURATED_DIR", tmp_path / "curated")
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    calls = []
+
+    def read(path):
+        calls.append(path)
+        row = {"object": "HD 10647", "parameter": "radius_au", "value": 100.0, "err_lo": 2.0, "err_hi": 2.0}
+        return [row | {"unit": "au", "regime": "far_ir", "is_upper_limit": False, "note": "Table A1"}]
+
+    monkeypatch.setattr(papers, "claude_rows", read)
+    for _ in range(2):
+        report = papers.get_data_from_pdf(session, ["HD 10647"], "2099TEST", pdf_path=pdf, resolver=resolver)
+        assert report.status == "loaded" and report.machine_read and report.stored == {"HD 10647": 1}
+    assert len(calls) == 1  # the second time the stored CSV is used
+    written = papers.machine_csv_path("2099TEST").read_text(encoding="utf-8")
+    assert "machine-read (claude-opus-5-5); Table A1" in written
+
+
+def test_claude_rows_sends_the_pdf_and_keeps_only_measured_values(tmp_path) -> None:
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    sent = {}
+    answer = {"rows": [{"parameter": "radius_au", "value": 1}, {"parameter": "dust_mass_mearth", "value": 2}]}
+
+    class Stream:
+        def __init__(self, stop_reason: str) -> None:
+            self.stop_reason = stop_reason
+
+        def __enter__(self) -> "Stream":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def get_final_message(self) -> SimpleNamespace:
+            return SimpleNamespace(
+                stop_reason=self.stop_reason,
+                content=[SimpleNamespace(type="text", text=json.dumps(answer))],
+                usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+            )
+
+    def client(stop_reason: str) -> SimpleNamespace:
+        def stream(**request: object) -> Stream:
+            sent.update(request)
+            return Stream(stop_reason)
+
+        return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
+
+    assert extract.claude_rows(pdf, client("end_turn")) == [{"parameter": "radius_au", "value": 1}]
+    assert sent["model"] == "claude-opus-5-5"
+    assert sent["messages"][0]["content"][0]["source"]["media_type"] == "application/pdf"
+    with pytest.raises(extract.ExtractionError, match="max_tokens"):
+        extract.claude_rows(pdf, client("max_tokens"))
