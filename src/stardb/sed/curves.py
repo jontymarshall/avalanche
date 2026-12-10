@@ -153,6 +153,7 @@ def sed_curves(session: Session, star: Star, grid: PhoenixGrid) -> dict[str, obj
     return {
         "wave_um": _short(WAVE_UM),
         "star_jy": _short(star_jy),
+        "model_grid": grid.name,  # the grid the star curve was drawn from
         "fits": {
             kind: {
                 "cold": None if entry["cold"] is None else _short(entry["cold"]),

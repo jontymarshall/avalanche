@@ -57,7 +57,8 @@ def sed_figure(curves: dict | None, shown: tuple[str, ...] = tuple(FIT_COLOURS))
         return figure
 
     wave = curves["wave_um"]
-    figure.add_scatter(x=wave, y=curves["star_jy"], mode="lines", name="Star (PHOENIX)",
+    star_label = f"Star ({curves['model_grid'].upper()})"
+    figure.add_scatter(x=wave, y=curves["star_jy"], mode="lines", name=star_label,
                        line={"color": STAR_COLOUR, "width": 1.5}, hoverinfo="skip")  # fmt: skip
     for kind in (k for k in FIT_COLOURS if k in shown and k in curves["fits"]):
         fit, colour, label = curves["fits"][kind], FIT_COLOURS[kind], FIT_LABELS[kind]

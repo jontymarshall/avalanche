@@ -169,7 +169,10 @@ def test_rows_of_a_fitted_star(api, fitted) -> None:  # noqa: ANN001
 def test_figure_draws_the_chosen_fits(api, fitted) -> None:  # noqa: ANN001
     curves = api.sed("HD 1")
     names = {trace.name for trace in sed_figure(curves).data}
-    assert {"Star (PHOENIX)", "Modified blackbody", "Modified blackbody total", "Catalog photometry"} <= names
+    assert "Star (PHOENIX-ACES)" in names  # the test grid
+    assert {"Modified blackbody", "Modified blackbody total", "Catalog photometry"} <= names
+    renamed = sed_figure({**curves, "model_grid": "BT-NextGen"})
+    assert "Star (BT-NEXTGEN)" in {trace.name for trace in renamed.data}
     only_free = {trace.name for trace in sed_figure(curves, ("free",)).data}
     assert "Assumed radius (dust model)" not in only_free and "Modified blackbody" in only_free
     assert len(sed_figure(None).data) == 0  # nothing to draw yet
