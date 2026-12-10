@@ -134,8 +134,9 @@ it owns the jobs and fails any left over from the last run at start-up); with `S
 a `worker` container (same image, `python -m stardb.worker`) runs them instead. `STARDB_DATA_DIR` moves the data folder.
 `stardb.serve` listens on `STARDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress.
 The image is built in two stages from `python:3.12-slim` pinned by digest (update steps in the Dockerfile; git and the build tools stay in
-the first stage; `pyphot` is the extra `filters`, left out of the image, ~1.4 GB, mostly numba/llvmlite,
-scipy, pandas, plotly). `stardb` and `worker` run as uid 10001 (`STARDB_UID`; on Linux `./data` must be writable by it) with a read-only root
+the first stage; `pyphot` is the extra `filters`, left out of the image, 1.21 GB since 2026-12-11, mostly numba/llvmlite, scipy, pandas, plotly; the build leaves out matplotlib (listed by
+miepython, unused) and deletes the libraries' test suites (not `astropy/tests`, which astropy imports), source maps, type stubs and C
+sources: 1.55 GB without that. Checked in the trimmed image: fit and fetch jobs, API, star and sample pages, PDF text). `stardb` and `worker` run as uid 10001 (`STARDB_UID`; on Linux `./data` must be writable by it) with a read-only root
 filesystem (only `/tmp` and `/app/data` are written; HOME and the numba / astropy caches are in `/tmp`), no capabilities, no new
 privileges, a process and memory limit (`STARDB_MEM_LIMIT`, default 6g), an init process and size-capped logs. **Built and run 2026-11-04**
 (Docker Desktop, Windows): both containers healthy, a fit queued through the API ran in the worker, writes outside `/tmp` and `/app/data`

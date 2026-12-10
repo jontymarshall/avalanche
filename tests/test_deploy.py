@@ -129,3 +129,10 @@ def test_secrets_and_backups_stay_out_of_the_image_and_the_runtime_reads_papers_
     runtime = " ".join(project["project"]["dependencies"])
     assert "pdfplumber" in runtime and "pyphot" not in runtime
     assert "filters" in set(project["project"]["optional-dependencies"])
+
+
+def test_the_image_drops_unused_files_but_keeps_the_package_astropy_imports() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "--no-install-package matplotlib" in dockerfile
+    assert dockerfile.count("uv sync --frozen --no-dev") == dockerfile.count("$SKIP")
+    assert "! -path '*/site-packages/astropy/tests'" in dockerfile

@@ -19,18 +19,28 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 
+# a dependency (miepython) lists matplotlib for its plotting helpers, which nothing here uses: leave it and the
+# libraries only it needs out of the image
+ENV SKIP="--no-install-package matplotlib --no-install-package contourpy --no-install-package kiwisolver --no-install-package fonttools"
+
 WORKDIR /app
 
 # dependencies first, so a code change does not reinstall them
 COPY pyproject.toml uv.lock CLAUDE.md ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project $SKIP
 
 # the project itself, installed in place: the code finds config/ and migrations/ next to src/
 COPY src ./src
 COPY config ./config
 COPY migrations ./migrations
 COPY scripts ./scripts
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev $SKIP
+
+# files that are never read when the app runs: the libraries' own test suites (astropy imports its `tests` package,
+# so that one stays), browser source maps, type stubs and C / C++ sources
+RUN find .venv -type d -name tests ! -path '*/site-packages/astropy/tests' -prune -exec rm -rf {} + \
+    && find .venv -type f \( -name '*.map' -o -name '*.pyi' -o -name '*.pyx' -o -name '*.pxd' \
+        -o -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' \) -delete
 
 # --- run: Python and the finished environment only ----------------------------------------------------------------
 FROM python:3.12-slim@sha256:b18b261e1b4974b4f321451ad5251ded85abb22c2b8b262da527dda1d031ab30
