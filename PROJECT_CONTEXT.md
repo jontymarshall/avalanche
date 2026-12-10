@@ -105,6 +105,11 @@ default servers (unset the mirror overrides first):
 - [x] TD-1 flux unit checked 2026-11-18 on Vega, Sirius, Fomalhaut (VizieR unit cW/(nm m2); Vega 2740 A 3.123e-9 -> 782 Jy). Its positions are epoch 1950 (set `epoch: 1950.0`; before, 3 arcsec matching never found a star).
 
 ## Future action items
+- [ ] **Predicted millimetre fluxes and JWST filters** (added 2026-12-11). (a) Generate predicted flux densities from each star's
+  fitted dust model, as in Table A1 of 2026MNRAS.545f2221M (ALMA Band 6, 1.3 mm, and Band 1, 7 mm), with errors; they are model
+  values, so we derive them ourselves and do not take them from papers (total disk mass likewise comes from our modelling).
+  (b) Download the JWST NIRCam and MIRI filter curves from SVO into `config/filters/` and map their bands in
+  `config/filters.yaml`, so JWST photometry can be integrated and predicted.
 - [ ] **Extend the stellar model grid in temperature and log g** (added 2026-12-05; partly done 2026-12-10: a BT-NextGen grid, Teff 3000-30000 K
   and log g 3.0-5.0, is built and selectable with `STARDB_MODEL_GRID=btnextgen`, see CLAUDE.md "Model grid"; still open: the 3000 K floor (BT-NextGen
   starts at 3000 K too: BT-Settl or PHOENIX-ACES to 2300 K for M dwarfs), refitting the database, and choosing the default). `config/phoenix_grid.npz` covers Teff
