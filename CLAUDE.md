@@ -69,6 +69,7 @@ Dashboard: `uv run python -m stardb.serve` starts the API (:8000) and the dashbo
 work while both processes run (a page left open after they stop does nothing, and shows an API warning if only the API
 is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
 `STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
+The dashboard is titled **Avalanche** (`app.SITE_NAME`, `SITE_TAGLINE`; the package stays `stardb`).
 Dashboard pages: `/?star=HD%2010647` ("Single": one star; fetch / refresh / re-fit buttons for admins, JSON download for users),
 `/sample` (was `/group`; the old address still works: a Surveys box (predefined samples; a guest always has one, REASONS first), a Names box (users:
 paste names to see only those stored stars), Filters (users; they narrow the survey rather than replacing it), table, scatter and histogram of
@@ -174,8 +175,8 @@ A star's catalogs are queried at the same time (`vizier.fetch_all_catalogs`: up 
 that only do network work; results are stored one by one on the calling thread, which owns the session). Every request goes
 through the limiter of its service (`ingest/limits.py`): `simbad`, `vizier:<mirror host>`, `tap:<host>`; defaults 0.3 s
 apart / 2 at once (SIMBAD), 0.2 s / 3 (each VizieR mirror), 0.5 s / 2 (each TAP archive); override with
-`STARDB_RATE_SIMBAD|VIZIER|TAP="<min interval s>,<max concurrent>"`. Background jobs run `STARDB_JOB_WORKERS` (default 2)
-at a time and report progress ("7 of 22 catalogs (allwise)"). `refresh_star(max_age_days=N)` keeps catalogs fetched within
+`STARDB_RATE_SIMBAD|VIZIER|TAP="<min interval s>,<max concurrent>"`. Background jobs run `STARDB_JOB_WORKERS` (default 1 on
+SQLite, which has one writer; 2 on PostgreSQL) at a time and report progress ("7 of 22 catalogs (allwise)"). `refresh_star(max_age_days=N)` keeps catalogs fetched within
 N days that did not fail (errors are always retried); the API's single refresh queries everything unless `max_age_days` is
 given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown stars) uses `STARDB_CACHE_DAYS` (default 30).
 
@@ -226,7 +227,8 @@ given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown st
 ## Paper ingestion
 `get_data_from_pdf(session, ["HD 10647", ...], "<bibcode>")` handles one paper per call and any number of objects.
 With `config/papers/<bibcode>.csv` present it loads the requested objects' rows. Without it, it fetches the PDF
-(ADS token in the `ADS_API_TOKEN` environment variable, then arXiv; or pass `pdf_path`), writes the text to
+(ADS token in the `ADS_API_TOKEN` environment variable, then arXiv; or pass `pdf_path`;
+certificates are checked with the operating system's store because ADS omits its intermediate certificate), writes the text to
 `data/papers/`, and reports the pages mentioning each object. A Claude session then reads those pages and writes the
 standard CSV (schema in `ingest/papers.py`); the CSV is reviewed and committed, and the call is repeated. Only
 numbers and citations are stored, never paper text.
@@ -256,12 +258,15 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
   without one; [Fe/H] 0 +- 0.3), because photometry alone barely constrains them and, free, they inflate the Teff and
   radius errors tenfold. The `stellar_fits.message` records the priors. Treat log g and [Fe/H] as prior-dominated unless
   their errors are well inside the prior width. The Gaia `logg_gspphot` only starts the fit and is hidden from the menus.
-- **Near-infrared excess** (`stellar.fit_star_allowing_near_ir_excess`, 2026-12-10): when the 0.3-4 micron fit has
-  chi2/dof above 10, it is retried up to 3.0, 1.9 and 1.4 micron (dropping W1; Ks; H). A retry is taken only if nothing
+- **Bad points** (`stellar.fit_star_without_bad_points`, 2026-12-10): when the 0.3-4 micron fit has chi2/dof above 10,
+  **Gaia first**: one Gaia band is left out if that alone gives chi2/dof of 10 or less and halves it, and only while a
+  non-Gaia optical point (below 1 micron) is there to check against (`stellar_fits.left_out_bands`, migration 0008; 13
+  stars; 6 bright stars with only Gaia in the optical stay poor, e.g. alf CrB). **Then near-infrared excess**: retried
+  up to 3.0, 1.9 and 1.4 micron (dropping W1; Ks; H). A retry is taken only if nothing
   it leaves out lies more than 10% below its model, something lies at least 20% above, and chi2/dof halves. The cut is
   stored in `stellar_fits.max_wavelength_um` (migration 0007) and in the message; the points left out are shown as unused,
   and no fit models their excess (the disk fits start beyond 4 micron). Applied to the database: 32 stars use a cut, 21 of
-  them now have chi2/dof of 10 or less; 63 stars are still above 10. HD 113766A (same photometry as HD 113766) was
+  them now have chi2/dof of 10 or less; after the Gaia rule 50 stars are still above 10. HD 113766A (same photometry as HD 113766) was
   removed from the database and its names moved to HD 113766 (copy before both: `data/stardb.before-near-ir.sqlite`).
 - **Model grid** (`sed/grids.py`): `STARDB_MODEL_GRID=btnextgen` (the default since 2026-12-10) or `phoenix` picks the stellar model grid; both have the
   `PhoenixGrid` layout and `grid.name` is recorded in `stellar_fits.model_grid`. BT-NextGen (Allard et al., AGSS2009; `sed/btnextgen.py`, built

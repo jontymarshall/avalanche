@@ -22,7 +22,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 from stardb.db import database_url, init_db, make_engine, make_session_factory
-from stardb.jobs import JobManager, Work, job_workers, jobs_session_factory
+from stardb.jobs import (
+    DEFAULT_WORKERS,
+    SQLITE_WORKERS,
+    JobManager,
+    Work,
+    job_workers,
+    jobs_session_factory,
+)
 from stardb.work import make_work
 
 logger = logging.getLogger(__name__)
@@ -155,7 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     init_db(engine)
     factory = make_session_factory(engine)
     manager = JobManager(factory, jobs_factory=jobs_session_factory(engine, factory), external=True)
-    worker = Worker(manager, name=worker_id(), threads=job_workers(), heartbeat=heartbeat_path())
+    threads = job_workers(SQLITE_WORKERS if engine.dialect.name == "sqlite" else DEFAULT_WORKERS)
+    worker = Worker(manager, name=worker_id(), threads=threads, heartbeat=heartbeat_path())
     worker._beat()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_: worker.stop.set())

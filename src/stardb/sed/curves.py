@@ -142,6 +142,9 @@ def sed_curves(session: Session, star: Star, grid: PhoenixGrid) -> dict[str, obj
         # near-infrared excess: neither the stellar fit nor the disk fits (beyond 4 um) took these points
         cut = stellar_row.max_wavelength_um
         used -= {id(p) for p in star.photometry if cut < p.wavelength_um <= STELLAR_MAX_UM}
+    if stellar_row is not None and stellar_row.left_out_bands:
+        left_out = set(stellar_row.left_out_bands.split(","))
+        used -= {id(p) for p in star.photometry if p.band in left_out}
     points = []
     for p in sorted(star.photometry, key=lambda p: p.wavelength_um):
         if p.flux_jy is None or p.flux_jy <= 0:

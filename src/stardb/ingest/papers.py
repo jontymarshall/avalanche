@@ -33,6 +33,8 @@ import csv
 import logging
 import os
 import re
+import ssl
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -399,11 +401,17 @@ def load_paper_csv(
 
 
 def _default_http_get(url: str, headers: dict[str, str]) -> bytes:
-    import requests
+    """GET `url`, checking certificates against the operating system's store.
 
-    response = requests.get(url, headers=headers, timeout=60)
-    response.raise_for_status()
-    return response.content
+    The ADS server does not send its intermediate certificate, so a check against a bundled list of root
+    certificates (as `requests` does) fails; Windows can complete the chain. The Authorization header is not
+    repeated to a redirect target.
+    """
+    request = urllib.request.Request(url, headers={"User-Agent": "stardb"})
+    for name, value in headers.items():
+        request.add_unredirected_header(name, value)
+    with urllib.request.urlopen(request, timeout=60, context=ssl.create_default_context()) as response:
+        return response.read()
 
 
 def find_pdf_url(bibcode: str, token: str, http_get: HttpGet = _default_http_get) -> str:

@@ -35,6 +35,8 @@ NEAR_IR_CUTS_UM = (3.0, 1.9, 1.4)
 POOR_FIT_REDUCED_CHI2 = 10.0
 EXCESS_RATIO = 1.2  # a retry needs a left-out point at least this far above its model ...
 DEFICIT_RATIO = 0.9  # ... and none below this one, so that only excess is ever left out
+# A single suspect point (a Gaia band) is left out only while another optical point is there to check it with
+OPTICAL_MAX_UM = 1.0
 MISSING_ERROR_FRACTION = 0.20  # assumed uncertainty of a flux whose catalog gives no error (e.g. IRAS)
 ERROR_FLOOR = 0.03  # photometry errors are never smaller than 3% of the flux (calibration, saturation)
 SAMPLES = 2000
@@ -111,6 +113,7 @@ class StellarFit:
     max_um: float = (
         STELLAR_MAX_UM  # longest wavelength fitted; shorter when near-infrared excess was left out
     )
+    left_out: tuple[int, ...] = ()  # positions in the photometry of single points left out
 
 
 def extinction_av(distance_pc: float) -> float:
@@ -304,20 +307,54 @@ def fit_star(
     )
 
 
-def fit_star_allowing_near_ir_excess(
-    phot: Photometer, distance_pc: float, grid: PhoenixGrid, **options: object
-) -> StellarFit:
-    """`fit_star`, retried without the longest near-infrared bands when they carry an excess over the star.
+def _without_one_suspect(
+    phot: Photometer, distance_pc: float, grid: PhoenixGrid, suspects: np.ndarray, full_reduced: float,
+    **options: object,
+) -> StellarFit | None:  # fmt: skip
+    """The best fit that leaves out one suspect point and is good (and halves chi2), or None."""
+    optical = (phot.wave_um >= STELLAR_MIN_UM) & (phot.wave_um < OPTICAL_MAX_UM) & ~phot.is_limit
+    if not (optical & ~suspects).any():  # nothing independent to say which of the suspects is wrong
+        return None
+    best: tuple[float, StellarFit] | None = None
+    for index in np.flatnonzero(suspects & optical):
+        keep = np.arange(len(phot.wave_um)) != index
+        try:
+            trial = fit_star(phot.select(keep), distance_pc, grid, **options)
+        except ValueError:  # too few points left
+            continue
+        reduced = trial.chi2 / trial.dof
+        good = reduced <= POOR_FIT_REDUCED_CHI2 and reduced < full_reduced / 2
+        if good and (best is None or reduced < best[0]):
+            trial.left_out = (int(index),)
+            best = (reduced, trial)
+    return None if best is None else best[1]
 
-    A retry is considered only when the full fit is poor (reduced chi2 above `POOR_FIT_REDUCED_CHI2`). It is
-    accepted when every point it leaves out lies above its model or close to it, at least one lies well above,
-    and it halves the reduced chi2. The longest cut that gives a good fit wins, else the best accepted one.
+
+def fit_star_without_bad_points(
+    phot: Photometer,
+    distance_pc: float,
+    grid: PhoenixGrid,
+    *,
+    suspects: np.ndarray | None = None,
+    **options: object,
+) -> StellarFit:
+    """`fit_star`, retried without points that do not belong to the star when the full fit is poor.
+
+    Only a fit with a reduced chi2 above `POOR_FIT_REDUCED_CHI2` is retried. First, one `suspects` point (a
+    mask over `phot`: the Gaia bands, which can be wrong for close pairs and bright stars) is left out, if
+    that alone gives a good fit. Otherwise the longest near-infrared bands are left out when they carry excess
+    over the star: every point left out must lie above its model or close to it, at least one well above, and
+    the reduced chi2 must halve; the longest cut that gives a good fit wins, else the best accepted one.
     `options` are those of `fit_star`.
     """
     full = fit_star(phot, distance_pc, grid, **options)
     full_reduced = full.chi2 / full.dof
     if full_reduced <= POOR_FIT_REDUCED_CHI2:
         return full
+    if suspects is not None:
+        single = _without_one_suspect(phot, distance_pc, grid, suspects, full_reduced, **options)
+        if single is not None:
+            return single
     accepted: list[tuple[float, StellarFit]] = []
     for cut in NEAR_IR_CUTS_UM:
         left_out = (

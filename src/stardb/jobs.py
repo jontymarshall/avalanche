@@ -103,11 +103,15 @@ Work = Callable[[Session, ProgressFn], tuple[str, str | None]]
 DEFAULT_WORKERS = 2  # jobs that run at once (STARDB_JOB_WORKERS); the rest wait in the queue
 
 
-def job_workers() -> int:
+SQLITE_WORKERS = 1  # SQLite has one writer: two jobs fetching new stars gave "database is locked"
+
+
+def job_workers(default: int = DEFAULT_WORKERS) -> int:
+    """STARDB_JOB_WORKERS, else `default` (`SQLITE_WORKERS` for a SQLite database)."""
     try:
-        return max(int(os.environ.get("STARDB_JOB_WORKERS", DEFAULT_WORKERS)), 1)
+        return max(int(os.environ.get("STARDB_JOB_WORKERS", default)), 1)
     except ValueError:
-        return DEFAULT_WORKERS
+        return default
 
 
 class JobManager:
@@ -133,10 +137,12 @@ class JobManager:
             self._jobs_factory is session_factory and session_factory.kw["bind"].dialect.name == "sqlite"
         )
         self._persist_progress = not shared_sqlite
+        sqlite = session_factory.kw["bind"].dialect.name == "sqlite"
+        threads = job_workers(SQLITE_WORKERS if sqlite else DEFAULT_WORKERS)
         self._executor = (
             None
             if external
-            else executor or ThreadPoolExecutor(max_workers=job_workers(), thread_name_prefix="stardb-job")
+            else executor or ThreadPoolExecutor(max_workers=threads, thread_name_prefix="stardb-job")
         )
         self._lock = threading.Lock()  # makes "is it already running?" and "queue it" one step
         self._progress: dict[str, str] = {}  # job id -> what it is doing now (running jobs only)

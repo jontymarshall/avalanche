@@ -26,7 +26,7 @@ from stardb.sed.stellar import (
     _model_flux,
     extinction_av,
     fit_star,
-    fit_star_allowing_near_ir_excess,
+    fit_star_without_bad_points,
     main_sequence_mass,
     reddening_factor,
     stellar_luminosity_lsun,
@@ -120,15 +120,26 @@ def scaled_bands(factors: dict[float, float]) -> Photometer:
 
 def test_near_infrared_excess_is_left_out_of_the_stellar_fit() -> None:
     phot = scaled_bands({2.159: 1.6, 3.35: 2.5})  # hot dust in Ks and W1
-    fit = fit_star_allowing_near_ir_excess(phot, DISTANCE, GRID, teff_start=5500.0)
+    fit = fit_star_without_bad_points(phot, DISTANCE, GRID, teff_start=5500.0)
     assert fit.max_um == 1.9 and fit.n_points == 6
     assert fit.teff.value == pytest.approx(TEFF, rel=0.02)
 
 
+def test_one_discrepant_suspect_point_is_left_out_if_another_optical_point_can_check_it() -> None:
+    phot = scaled_bands({0.64: 0.5})  # one "Gaia" band far too faint
+    suspects = np.isin(phot.wave_um, [0.64, 0.76])
+    fit = fit_star_without_bad_points(phot, DISTANCE, GRID, suspects=suspects, teff_start=5500.0)
+    assert fit.left_out == (list(phot.wave_um).index(0.64),) and fit.max_um == 4.0
+    assert fit.teff.value == pytest.approx(TEFF, rel=0.02)
+
+    every_optical = phot.wave_um < 1.0  # nothing independent: no single band can be singled out
+    assert fit_star_without_bad_points(phot, DISTANCE, GRID, suspects=every_optical).left_out == ()
+
+
 def test_a_good_fit_or_a_near_infrared_deficit_keeps_every_band() -> None:
-    assert fit_star_allowing_near_ir_excess(photometry(), DISTANCE, GRID).max_um == 4.0
+    assert fit_star_without_bad_points(photometry(), DISTANCE, GRID).max_um == 4.0
     low = scaled_bands({3.35: 0.4})  # poor, but nothing is above the star: not an excess
-    fit = fit_star_allowing_near_ir_excess(low, DISTANCE, GRID)
+    fit = fit_star_without_bad_points(low, DISTANCE, GRID)
     assert fit.max_um == 4.0 and fit.n_points == len(STAR_BANDS)
 
 

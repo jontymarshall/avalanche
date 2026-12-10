@@ -30,6 +30,10 @@ POLL_MILLISECONDS = 1500
 API_CHECK_MILLISECONDS = 8000
 
 
+SITE_NAME = "Avalanche"
+SITE_TAGLINE = "The avalanche has already started. It is too late for the pebbles to vote."
+
+
 def page_name(pathname: str | None) -> str:
     """Which page an address shows: single, sample, admin or login (the old "/group" is the sample)."""
     path = (pathname or "/").rstrip("/")
@@ -210,7 +214,7 @@ def step_job(
 def create_dash_app(client: ApiClient | None = None) -> Dash:
     """Build the page. `client` talks to the API (replaced by a fake in tests)."""
     api = client or ApiClient()
-    app = Dash(__name__, title="stardb")
+    app = Dash(__name__, title=SITE_NAME)
     # the key signs each visitor's session cookie (which holds their API session token); without
     # STARDB_SECRET_KEY it is random, and everyone has to sign in again when the dashboard restarts
     app.server.secret_key = os.environ.get("STARDB_SECRET_KEY") or secrets.token_hex(32)
@@ -228,9 +232,7 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
             dcc.Interval(id="poll", interval=POLL_MILLISECONDS, disabled=True),
             html.Header(
                 [
-                    html.Div(
-                        [html.H1("stardb"), html.P("Stars and their circumstellar disks", className="muted")]
-                    ),
+                    html.Div([html.H1(SITE_NAME), html.P(SITE_TAGLINE, className="muted")]),
                     html.Nav(
                         [
                             dcc.Link("Single", href="/", id="nav-star"),

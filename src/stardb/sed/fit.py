@@ -34,7 +34,7 @@ from stardb.sed.stellar import (
     Photometer,
     Quantity,
     StellarFit,
-    fit_star_allowing_near_ir_excess,
+    fit_star_without_bad_points,
     main_sequence_mass,
     percentile_errors,
 )
@@ -282,7 +282,7 @@ def fit_stellar(
     """Fit the star (to `phot`, default the star's photometry), store Teff / R / L / mass and a `stellar_fits`
     row. None if it cannot be fitted."""
     row = _stellar_row(session, star)
-    row.max_wavelength_um = None
+    row.max_wavelength_um = row.left_out_bands = None
     if star.distance_pc is None:
         row.status, row.message = (
             "no_distance",
@@ -294,8 +294,9 @@ def fit_stellar(
     # log g and [Fe/H] are fitted with priors: around the Gaia log g if there is one, else for a dwarf
     logg_prior = LOGG_PRIOR if logg is None else (logg, LOGG_PRIOR_SIGMA_GAIA)
     err = max(star.distance_err_lo_pc or 0.0, star.distance_err_hi_pc or 0.0) or None
+    rows = fit_photometry_rows(star)  # in the order of the photometer's points
     try:
-        fit = fit_star_allowing_near_ir_excess(
+        fit = fit_star_without_bad_points(
             photometer_for(star) if phot is None else phot,
             star.distance_pc,
             grid,
@@ -304,6 +305,7 @@ def fit_stellar(
             logg=logg_prior[0],
             logg_prior=logg_prior,
             mh_prior=FEH_PRIOR,
+            suspects=np.array([p.catalog == GAIA_CATALOG for p in rows], dtype=bool),
         )
     except ValueError as error:
         row.status, row.message = "too_few_points", str(error)
@@ -328,6 +330,9 @@ def fit_stellar(
     if fit.max_um < STELLAR_MAX_UM:
         row.max_wavelength_um = fit.max_um
         row.message += f"; near-infrared excess: points beyond {fit.max_um:g} um left out of the stellar fit"
+    if fit.left_out:
+        row.left_out_bands = ",".join(rows[index].band for index in fit.left_out)
+        row.message += f"; {row.left_out_bands} disagrees with the other photometry and was left out"
     row.model_grid, row.n_points, row.chi2, row.dof, row.extinction_av = (
         fit.model_grid, fit.n_points, fit.chi2, fit.dof, fit.av,
     )  # fmt: skip
