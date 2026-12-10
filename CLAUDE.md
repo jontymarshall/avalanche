@@ -192,6 +192,9 @@ given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown st
   comparisons for jobs, batches and paper / SONS / REASONS labels use the key too.
 - Fetching a star (`services.py`): Gaia DR3 first (it gives the proper motion), then the other verified catalogs, each
   searched at its `epoch` (the star's J2000 position moved by its proper motion) so fast movers still match.
+  Surveys span years, so a VizieR match radius grows by the proper motion times `epoch_uncertainty_yr`
+  (`vizier.catalog_for_star`), and the Gaia TAP search also takes sources above 1500 mas/yr within 200"
+  (2026-12-11: HD 16160, 2.3"/yr, missed Gaia, 2MASS and Tycho-2).
   `adopt_astrometry` then sets the adopted parallax, distance (1000/parallax, asymmetric errors) and proper motions.
 - `stars` holds **adopted** values. Raw per-catalog values stay in `measurements`.
   - Parallax: Gaia DR3, else Hipparcos, else Gaia DR2 (`parallax_source`). `distance_pc` is implied by the adopted parallax.
@@ -210,6 +213,8 @@ given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown st
 - Photometry columns in `catalogs.yaml` are either magnitudes (`zero_point_jy`) or fluxes (`flux_unit`: Jy or mJy).
   Optional `transform` (e.g. `tycho2_to_johnson`) and `require_positive` (AKARI) are applied at ingest. Photometry
   definitions come from `sed_catalog_search()` in pysed.py (github.com/jontymarshall/pysed).
+  A `limit_column` ('<') marks upper limits; check a new catalog for one. Chen+2014 (`l_F13`, `l_F31`, `l_F70`) was
+  read without them until 2026-12-11, and limits fitted as detections gave fractional luminosities up to 5000.
 - `photometry` is a specialised long table (band, wavelength_um, flux_jy, error, upper limit) used for SEDs.
   Store fluxes in Jy and wavelengths in microns. Convert magnitudes at ingest using the zero point in the config.
 - `catalog_fetches`: one row per (star, catalog) query with status matched / no_match / error, matched
