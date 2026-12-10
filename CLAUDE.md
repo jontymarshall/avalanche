@@ -241,8 +241,9 @@ locally and their checked CSVs committed to `config/papers/`. Docker: `INSTALL_C
 asked for (fluxes, resolved geometry, eccentricity, age). If it cannot be read, the text is saved and the status is
 "needs_extraction" with the reason. Machine-read CSVs are unreviewed (note column "machine-read"): correct and re-ingest, and
 move to `config/papers/` and commit once checked; refreshes apply both folders (reviewed wins). Only numbers and citations are
-stored, never paper text. Tests never run Claude Code (`tests/conftest.py`). **Not yet run for real** (Claude Code is not
-installed on this machine), and the Docker install is not yet built.
+stored, never paper text. Tests never run Claude Code (`tests/conftest.py`). Run for real 2026-12-11 (Claude Code 2.1.341, Pro login,
+2026MNRAS.545f2221M: 264 radius / FWHM rows from 132 stars in 5 minutes, all equal to Table A1; about 44k tokens in, 46k out).
+The Docker install is not yet built.
 Values the code derives itself after ingestion are not taken from papers: dust temperature T_dust, λ0, β, R_bb, f_d,
 dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them out of the CSVs. Goal: the code fits the
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.
