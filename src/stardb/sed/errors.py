@@ -17,8 +17,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# A shape parameter whose 1-sigma uncertainty exceeds this fraction of its allowed range is not constrained.
-UNCONSTRAINED_FRACTION = 0.25
+# A shape parameter whose 1-sigma uncertainty exceeds its whole allowed range is not constrained at all.
+UNCONSTRAINED_FRACTION = 1.0
 STEP_FRACTION = 1e-5  # of the allowed range, for the numerical derivatives
 MIN_ACCEPTED = 50  # fewer draws inside the bounds than this: no errors on the shape
 
