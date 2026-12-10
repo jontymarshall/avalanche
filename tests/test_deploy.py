@@ -123,9 +123,9 @@ def test_the_application_containers_are_hardened_and_the_worker_is_optional() ->
         assert "@sha256:" in compose["services"][name]["image"]
 
 
-def test_secrets_and_backups_stay_out_of_the_image_and_the_runtime_leaves_out_the_paper_tools() -> None:
+def test_secrets_and_backups_stay_out_of_the_image_and_the_runtime_reads_papers_without_the_extras() -> None:
     assert {".env", "backups"} <= set((ROOT / ".dockerignore").read_text(encoding="utf-8").split())
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     runtime = " ".join(project["project"]["dependencies"])
-    assert "pdfplumber" not in runtime and "pyphot" not in runtime
-    assert {"papers", "filters"} <= set(project["project"]["optional-dependencies"])
+    assert "pdfplumber" in runtime and "pyphot" not in runtime
+    assert "filters" in set(project["project"]["optional-dependencies"])

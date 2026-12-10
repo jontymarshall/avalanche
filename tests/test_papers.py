@@ -277,38 +277,46 @@ def test_a_paper_without_a_csv_is_read_once_and_loaded(session, tmp_path, monkey
     assert "machine-read (claude-opus-5-5); Table A1" in written
 
 
-def test_claude_rows_sends_the_pdf_and_keeps_only_measured_values(tmp_path) -> None:
+def test_claude_rows_runs_claude_code_without_tools_or_api_key(tmp_path, monkeypatch) -> None:
     pdf = tmp_path / "paper.pdf"
-    pdf.write_bytes(b"%PDF-1.4")
-    sent = {}
-    answer = {"rows": [{"parameter": "radius_au", "value": 1}, {"parameter": "dust_mass_mearth", "value": 2}]}
+    monkeypatch.setattr(extract, "pdf_pages", lambda path: ["Table 1", "HD 10647 100"])
+    monkeypatch.setenv("STARDB_CLAUDE_BIN", "claude-for-tests")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
+    monkeypatch.delenv("STARDB_CLAUDE_USE_API_KEY", raising=False)
+    monkeypatch.delenv("STARDB_CLAUDE_MODEL", raising=False)
+    rows = [{"parameter": "radius_au", "value": 1}, {"parameter": "dust_mass_mearth", "value": 2}]
+    seen = {}
 
-    class Stream:
-        def __init__(self, stop_reason: str) -> None:
-            self.stop_reason = stop_reason
+    def runner_giving(stdout: str, returncode: int = 0):
+        def run(command: list[str], **options: object) -> SimpleNamespace:
+            seen.update(options, command=command)
+            return SimpleNamespace(stdout=stdout, stderr="", returncode=returncode)
 
-        def __enter__(self) -> "Stream":
-            return self
+        return run
 
-        def __exit__(self, *_: object) -> None:
-            return None
+    good = json.dumps({"is_error": False, "structured_output": {"rows": rows}})
+    assert extract.claude_rows(pdf, runner_giving(good)) == [{"parameter": "radius_au", "value": 1}]
+    command = seen["command"]
+    assert command[:2] == ["claude-for-tests", "-p"]
+    assert command[command.index("--tools") + 1] == ""
+    assert command[command.index("--model") + 1] == "claude-opus-5-5"
+    assert seen["input"] == "=== PAGE 1\nTable 1\n=== PAGE 2\nHD 10647 100"
+    assert "ANTHROPIC_API_KEY" not in seen["env"]
 
-        def get_final_message(self) -> SimpleNamespace:
-            return SimpleNamespace(
-                stop_reason=self.stop_reason,
-                content=[SimpleNamespace(type="text", text=json.dumps(answer))],
-                usage=SimpleNamespace(input_tokens=1, output_tokens=1),
-            )
+    monkeypatch.setenv("STARDB_CLAUDE_USE_API_KEY", "1")
+    extract.claude_rows(pdf, runner_giving(good))
+    assert seen["env"]["ANTHROPIC_API_KEY"] == "not-a-real-key"
 
-    def client(stop_reason: str) -> SimpleNamespace:
-        def stream(**request: object) -> Stream:
-            sent.update(request)
-            return Stream(stop_reason)
+    signed_out = json.dumps({"is_error": True, "result": "Please run /login"})
+    with pytest.raises(extract.ExtractionError, match="/login"):
+        extract.claude_rows(pdf, runner_giving(signed_out, returncode=1))
+    with pytest.raises(extract.ExtractionError, match="expected table"):
+        extract.claude_rows(pdf, runner_giving(json.dumps({"is_error": False, "result": "done"})))
 
-        return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
 
-    assert extract.claude_rows(pdf, client("end_turn")) == [{"parameter": "radius_au", "value": 1}]
-    assert sent["model"] == "claude-opus-5-5"
-    assert sent["messages"][0]["content"][0]["source"]["media_type"] == "application/pdf"
-    with pytest.raises(extract.ExtractionError, match="max_tokens"):
-        extract.claude_rows(pdf, client("max_tokens"))
+def test_claude_rows_says_when_claude_code_is_missing(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(extract, "pdf_pages", lambda path: ["text"])
+    monkeypatch.delenv("STARDB_CLAUDE_BIN", raising=False)
+    monkeypatch.setattr(extract.shutil, "which", lambda name: None)
+    with pytest.raises(extract.ExtractionError, match="not installed"):
+        extract.claude_rows(tmp_path / "paper.pdf")

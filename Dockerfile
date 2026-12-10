@@ -35,6 +35,24 @@ RUN uv sync --frozen --no-dev
 # --- run: Python and the finished environment only ----------------------------------------------------------------
 FROM python:3.12-slim@sha256:b18b261e1b4974b4f321451ad5251ded85abb22c2b8b262da527dda1d031ab30
 
+# Claude Code, which reads papers that have no CSV (src/stardb/ingest/extract.py). Left out unless asked for:
+#   INSTALL_CLAUDE_CODE=1 docker compose build
+# It comes from Anthropic's signed apt repository; the build stops if the signing key is not the published one.
+# Rebuild with --no-cache to get a newer version. Sign-in is given at run time, never built into the image.
+ARG INSTALL_CLAUDE_CODE=0
+RUN if [ "$INSTALL_CLAUDE_CODE" = "1" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+        && install -d -m 0755 /etc/apt/keyrings \
+        && curl -fsSL https://downloads.claude.ai/keys/claude-code.asc -o /etc/apt/keyrings/claude-code.asc \
+        && gpg --show-keys --with-colons /etc/apt/keyrings/claude-code.asc \
+           | grep -q "^fpr:::::::::31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE:" \
+        && echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/stable stable main" \
+           > /etc/apt/sources.list.d/claude-code.list \
+        && apt-get update && apt-get install -y --no-install-recommends claude-code \
+        && apt-get purge -y --auto-remove curl gnupg \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # an unprivileged user that owns nothing and has no home: the root filesystem can then be read-only. The code is
 # root-owned and cannot be changed by the application; only /app/data and /tmp are written.
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin stardb \
@@ -45,6 +63,7 @@ COPY --from=build /app /app
 # numba (used by artefact) and astropy keep caches: put them, and HOME, in /tmp
 ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp \
+    DISABLE_AUTOUPDATER=1 \
     NUMBA_CACHE_DIR=/tmp/numba \
     XDG_CACHE_HOME=/tmp/cache \
     PATH="/app/.venv/bin:$PATH" \

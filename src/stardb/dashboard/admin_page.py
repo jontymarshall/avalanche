@@ -90,7 +90,7 @@ def layout() -> html.Div:
                                 "Take what one paper or one catalogue says about a list of stars. A star "
                                 "that is not in the database is fetched first, and every star is re-fitted "
                                 "afterwards. A paper without a stored table is downloaded from arXiv and "
-                                "read by Claude (this needs ANTHROPIC_API_KEY and costs money); check the "
+                                "read by Claude Code, which must be installed and signed in; check the "
                                 "table it writes in data/papers/. A survey, if chosen, "
                                 "gets each star with this source's bibcode.",
                                 className="muted",

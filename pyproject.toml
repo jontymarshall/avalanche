@@ -22,17 +22,15 @@ dependencies = [
     "artefact",
     "psycopg[binary]>=3.2",
     "alembic>=1.13",
-    "anthropic>=2.19",
+    "pdfplumber>=0.11.10",  # the text of paper PDFs (ingest/extract.py)
 ]
 
 [project.optional-dependencies]
 # not needed to run the API, the dashboard or the worker, so the Docker image leaves them out
-papers = ["pdfplumber>=0.11.10"]  # reading paper PDFs (ingest/papers.py)
 filters = ["pyphot>=2.1.1"]  # cross-checking the filter library against pyphot
 
 [dependency-groups]
 dev = [
-    "pdfplumber>=0.11.10",
     "pyphot>=2.1.1",
     "httpx>=0.28.1",
     "pytest>=8.0",

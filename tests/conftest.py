@@ -7,8 +7,8 @@ from stardb.ingest.extract import ExtractionError
 
 
 @pytest.fixture(autouse=True)
-def no_paid_paper_reading(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests never call the Claude API, and never read or write the project's data/papers/."""
+def no_real_paper_reading(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never run Claude Code, and never read or write the project's data/papers/."""
 
     def refuse(pdf_path: object) -> list:
         raise ExtractionError("automatic reading is off in tests")

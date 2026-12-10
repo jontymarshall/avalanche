@@ -131,7 +131,7 @@ it owns the jobs and fails any left over from the last run at start-up); with `S
 a `worker` container (same image, `python -m stardb.worker`) runs them instead. `STARDB_DATA_DIR` moves the data folder.
 `stardb.serve` listens on `STARDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress.
 The image is built in two stages from `python:3.12-slim` pinned by digest (update steps in the Dockerfile; git and the build tools stay in
-the first stage; `pdfplumber` and `pyphot` are the extras `papers` and `filters`, left out of the image, ~1.4 GB, mostly numba/llvmlite,
+the first stage; `pyphot` is the extra `filters`, left out of the image, ~1.4 GB, mostly numba/llvmlite,
 scipy, pandas, plotly). `stardb` and `worker` run as uid 10001 (`STARDB_UID`; on Linux `./data` must be writable by it) with a read-only root
 filesystem (only `/tmp` and `/app/data` are written; HOME and the numba / astropy caches are in `/tmp`), no capabilities, no new
 privileges, a process and memory limit (`STARDB_MEM_LIMIT`, default 6g), an init process and size-capped logs. **Built and run 2026-11-04**
@@ -229,13 +229,20 @@ given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown st
 It loads the requested objects' rows from the reviewed `config/papers/<bibcode>.csv`, else from the machine-read
 `data/papers/<bibcode>.csv`. With neither (decided 2026-12-10), it downloads the PDF from arXiv (found through ADS,
 `ADS_API_TOKEN`; certificates are checked with the operating system's store because ADS omits its intermediate
-certificate; or pass `pdf_path`), sends it to the Claude API (`ingest/extract.py`: `claude-opus-5-5`, structured JSON,
-`ANTHROPIC_API_KEY`), writes the machine-read CSV and loads it straight away. One reading per paper (a lock; a failure is not
-retried for 10 minutes). Only measured values are asked for (fluxes, resolved geometry, eccentricity, age). Without
-credentials, or if Claude does not finish, the text is saved and the status is "needs_extraction" with the reason.
-Machine-read CSVs are unreviewed (note column "machine-read"): correct and re-ingest, and move to `config/papers/` and
-commit once checked; refreshes apply both folders (reviewed wins). Only numbers and citations are stored, never paper
-text. Tests never call the API (`tests/conftest.py`). Live reading not yet run (no key on this machine).
+certificate; or pass `pdf_path`), and passes the PDF's text (pdfplumber) to **Claude Code** (`claude -p`, `ingest/extract.py`;
+decided 2026-12-11: the API cost too much per paper), then writes the machine-read CSV and loads it straight away. Claude Code
+runs with no tools (the paper is untrusted), `--safe-mode`, a JSON schema, model `claude-opus-5-5` (`STARDB_CLAUDE_MODEL`;
+`STARDB_CLAUDE_BIN`, `STARDB_CLAUDE_TIMEOUT` 900 s). It uses the plan of whoever signed it in (`/login`, or
+`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`); `ANTHROPIC_API_KEY` is hidden from it unless
+`STARDB_CLAUDE_USE_API_KEY=1`. Anthropic's terms do not allow a service to run other people's requests on a Free / Pro / Max
+login (code.claude.com/docs/en/legal-and-compliance, read 2026-12-11): a shared deployment uses an API key, or papers are read
+locally and their checked CSVs committed to `config/papers/`. Docker: `INSTALL_CLAUDE_CODE=1 docker compose build` adds it
+(apt, signing key checked). One reading per paper (a lock; a failure is not retried for 10 minutes). Only measured values are
+asked for (fluxes, resolved geometry, eccentricity, age). If it cannot be read, the text is saved and the status is
+"needs_extraction" with the reason. Machine-read CSVs are unreviewed (note column "machine-read"): correct and re-ingest, and
+move to `config/papers/` and commit once checked; refreshes apply both folders (reviewed wins). Only numbers and citations are
+stored, never paper text. Tests never run Claude Code (`tests/conftest.py`). **Not yet run for real** (Claude Code is not
+installed on this machine), and the Docker install is not yet built.
 Values the code derives itself after ingestion are not taken from papers: dust temperature T_dust, λ0, β, R_bb, f_d,
 dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them out of the CSVs. Goal: the code fits the
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.

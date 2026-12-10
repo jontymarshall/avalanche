@@ -3,13 +3,14 @@
 `get_data_from_pdf(session, ["HD 10647", "HD 10700"], "2017MNRAS.470.3606H")`:
 
 1. looks for the paper's reviewed CSV in `config/papers/`, then for one read earlier in `data/papers/`;
-2. with neither, downloads the PDF from arXiv (found through ADS), has Claude read it
+2. with neither, downloads the PDF from arXiv (found through ADS), has Claude Code read it
    (`stardb.ingest.extract`) and writes the CSV to `data/papers/<bibcode>.csv`;
 3. loads the rows of the requested objects into the database.
 
 A machine-read CSV is not reviewed: correct it and ingest again, and move it to `config/papers/` (and commit
-it) once checked. If the paper cannot be read automatically (no API credentials, for instance), its text is
-saved and the pages mentioning each object are reported (status "needs_extraction").
+it) once checked. If the paper cannot be read automatically
+(Claude Code is not installed or signed in, for instance), its text is saved and the pages mentioning each
+object are reported (status "needs_extraction").
 
 Only extracted numbers and citations are stored, never the paper's text.
 
@@ -47,7 +48,7 @@ from sqlalchemy.orm import Session
 
 from stardb.catalogs import DEFAULT_CATALOGS_PATH, FLUX_UNIT_TO_JY
 from stardb.db import refresh_star_orientation
-from stardb.ingest.extract import MODEL, ExtractionError, claude_rows
+from stardb.ingest.extract import ExtractionError, claude_rows, model_name, pdf_pages
 from stardb.ingest.pipeline import store_star
 from stardb.ingest.simbad import SimbadStar, StarNotFoundError, resolve_name
 from stardb.models import CatalogFetch, Disk, DiskObservation, Measurement, Photometry, Star
@@ -59,7 +60,7 @@ PROJECT_ROOT = DEFAULT_CATALOGS_PATH.parent.parent
 CURATED_DIR = DEFAULT_CATALOGS_PATH.parent / "papers"  # reviewed CSVs, committed
 CACHE_DIR = PROJECT_ROOT / "data" / "papers"  # PDFs, extracted text and machine-read CSVs, not committed
 RETRY_AFTER_SECONDS = 600  # a paper that could not be read is not sent again for this long
-_reading = threading.Lock()  # one reading at a time, so jobs for one paper pay for it once
+_reading = threading.Lock()  # one reading at a time, so jobs for one paper read it once
 _failures: dict[str, tuple[float, str]] = {}  # paper stem -> (when, why)
 
 CSV_COLUMNS = [
@@ -459,10 +460,7 @@ def fetch_pdf(bibcode: str, *, token: str | None = None, http_get: HttpGet = _de
 
 def extract_text(pdf_path: Path, text_path: Path) -> list[str]:
     """Write the PDF's text to `text_path` with `=== PAGE n` markers; return the text of each page."""
-    import pdfplumber
-
-    with pdfplumber.open(pdf_path) as pdf:
-        pages = [page.extract_text() or "" for page in pdf.pages]
+    pages = pdf_pages(pdf_path)
     text_path.parent.mkdir(parents=True, exist_ok=True)
     text_path.write_text(
         "\n".join(f"=== PAGE {number}\n{text}" for number, text in enumerate(pages, start=1)),
@@ -548,7 +546,7 @@ def write_paper_csv(path: Path, rows: list[dict[str, object]]) -> None:
         writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
-            note = f"machine-read ({MODEL}); {row.get('note') or ''}".rstrip("; ")
+            note = f"machine-read ({model_name()}); {row.get('note') or ''}".rstrip("; ")
             writer.writerow({key: cell(value) for key, value in {**row, "note": note}.items()})
     partial.replace(path)
 
@@ -613,7 +611,8 @@ def get_data_from_pdf(
                 report = prepare_paper(
                     names, article, pdf_path=pdf_path, resolver=resolver, http_get=http_get
                 )
-            except ImportError:  # pdfplumber is an optional extra
+            except Exception:  # a PDF whose text cannot be read still gets a report
+                logger.warning("%s: no text could be saved", article, exc_info=True)
                 report = PaperReport(status="needs_extraction", article=article)
             report.problem = str(error)
             return report
