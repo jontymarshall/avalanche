@@ -99,7 +99,9 @@ Take only:
 - flux: a measured flux density of the whole system (star plus disk) at one wavelength. Not star-subtracted
   or excess fluxes, not model or predicted values. Give wavelength_um, instrument, regime and unit.
 - resolved geometry measured from images: radius_au, width_au (FWHM), peak_radius_au, inner_slope,
-  outer_slope, aspect_ratio, inclination_deg, position_angle_deg. Each needs a regime.
+  outer_slope, aspect_ratio, inclination_deg, position_angle_deg. Each needs a regime. A belt's radius
+  (also written R_disc or similar) is radius_au; use peak_radius_au only for the peak of a scattered-light
+  brightness profile that the paper calls a peak.
 - eccentricity and age_myr.
 
 Never take stellar luminosity, mass, radius or temperature, dust temperature, blackbody radius, fractional
@@ -109,6 +111,9 @@ Rules:
 - object is the star's name exactly as the paper writes it, without footnote symbols.
 - Errors are positive 1-sigma values; null where none is given. Give an upper or lower limit as its value
   with the matching flag and no errors; limit_sigma is the significance of a flux upper limit.
+  An error printed as 0 is 0, not null.
+- Upper and lower errors are often split over two lines of the extracted text: the upper errors beside the
+  values, the lower errors on the next line in the same column order. Count the columns for each one.
 - regime is scattered_light, thermal_ir (below 40 um), far_ir (40-500 um) or mm (longer). If a table mixes
   far-infrared and millimetre geometry without saying which applies to a star, use far_ir and say so in note.
 - component is "cold" unless the paper says the value belongs to a warm or inner belt.

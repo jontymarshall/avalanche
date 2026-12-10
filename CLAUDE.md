@@ -247,6 +247,10 @@ move to `config/papers/` and commit once checked; refreshes apply both folders (
 stored, never paper text. Tests never run Claude Code (`tests/conftest.py`). Run for real 2026-12-11 (Claude Code 2.1.341, Pro login,
 2026MNRAS.545f2221M: 264 radius / FWHM rows from 132 stars in 5 minutes, all equal to Table A1; about 44k tokens in, 46k out).
 The Docker install is not yet built.
+Models compared on the same paper, 2026-12-11: with a prompt that spells out radius_au against peak_radius_au, zero errors and
+split upper / lower error lines, Sonnet 5.5 and Haiku 5.5 both matched all 264 values (list-price equivalents US$0.59 and $0.04,
+Opus $1.28 with the earlier prompt). Before that Haiku filed every radius as a peak radius. One paper, one table layout, and
+the prompt was tuned on it.
 Values the code derives itself after ingestion are not taken from papers: dust temperature T_dust, λ0, β, R_bb, f_d,
 dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them out of the CSVs. Goal: the code fits the
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.
