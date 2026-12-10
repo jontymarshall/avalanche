@@ -284,6 +284,8 @@ dust mass, lambda0 and beta. Needs the star's adopted distance and its photometr
 `sed/errors.py` (2026-12-11): shape parameters from their covariance (one the data cannot constrain is held and gets no
 error, noted in `sed_fits.message`; out-of-range draws are discarded) and amplitudes solved from the data for each draw.
 Never draw all parameters at once and clip them: that gave f_d errors up to 10^15 x 10^-6.
+Priors are not widened by a poor fit's reduced chi squared, and where the upper error on f_d would pass 1 no error is
+given for f_d or the mass.
 - **Star**: PHOENIX-ACES grid in `data/phoenix/` (binned and cached to `data/phoenix_grid.npz` on first use), fitted to
   0.3-4 micron photometry; R from the angular size and distance, L = 4 pi R^2 sigma T^4. Extinction: none within
   100 pc, else the pysed rule (Av = distance in kpc, Fitzpatrick 1999). Stored on `stars`, with a `stellar_fits` row.

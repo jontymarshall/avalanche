@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from lmfit import Parameters, minimize
 
-from stardb.sed.errors import ShapeParameter, error_draws
+from stardb.sed.errors import UNPHYSICAL_NOTE, ShapeParameter, beyond_the_star, error_draws
 from stardb.sed.stellar import (
     L_SUN_W,
     PARSEC_M,
@@ -475,6 +475,11 @@ def fit_disk(
         """`value` with errors, or without when a parameter it depends on is not constrained."""
         return Quantity(value) if unknown & set(needs) else percentile_errors(value, samples)
 
+    if beyond_the_star(float(f_d), f_draws):
+        notes.append(UNPHYSICAL_NOTE)
+        unknown |= {"luminosity_and_mass"}
+        mass_q = Quantity(mass_q.value) if mass_q else None
+
     warm = None
     wave = np.logspace(np.log10(4.0), 3.5, 200)
     warm_model = np.zeros_like(wave)
@@ -514,7 +519,7 @@ def fit_disk(
         shape_free=shape_free,
         temperature_k=quantity(float(temperature), draws["temperature"], "temperature"),
         radius_au=quantity(r_value, radius_draws, "temperature"),
-        fractional_luminosity=quantity(float(f_d), f_draws, "temperature"),
+        fractional_luminosity=quantity(float(f_d), f_draws, "temperature", "luminosity_and_mass"),
         dust_mass_mearth=Quantity(mass_q.value) if mass_q and "temperature" in unknown else mass_q,
         lambda0_um=quantity(float(lambda0), draws["lambda0"], "lambda0")
         if shape_free

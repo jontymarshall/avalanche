@@ -23,6 +23,8 @@ STEP_FRACTION = 1e-5  # of the allowed range, for the numerical derivatives
 MIN_ACCEPTED = 50  # fewer draws inside the bounds than this: no errors on the shape
 
 Shape = dict[str, float]
+# A fractional luminosity above 1 means dust brighter than its star: errors reaching there say nothing.
+UNPHYSICAL_NOTE = "no error for the luminosity or mass: the data allow more than the star's own luminosity"
 
 
 @dataclass
@@ -39,6 +41,11 @@ class ErrorDraws:
     shape: dict[str, np.ndarray]  # one array of draws per shape parameter
     amplitudes: np.ndarray  # (draws, components), never negative
     unconstrained: tuple[str, ...]  # shape parameters held at their best value
+
+
+def beyond_the_star(value: float, draws: np.ndarray) -> bool:
+    """True if a fractional luminosity's upper error (84th percentile of `draws`) is above 1."""
+    return bool(max(value, np.percentile(draws, 84)) > 1.0)
 
 
 def _solve(units: np.ndarray, excess: np.ndarray, sigma: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -71,7 +78,7 @@ def error_draws(
 
     `unit_models(shape)` gives each component's flux in every band for an amplitude of 1; `amplitudes` are the
     best-fit values in the same units. Upper limits (`detected` False) do not enter. `priors(shape)` are the
-    residuals of any priors on the shape. Like lmfit, the covariances are scaled by the reduced chi squared.
+    residuals of any priors on the shape. Like lmfit, the data's errors are scaled by the reduced chi squared.
     """
     best = {name: p.value for name, p in parameters.items()}
 
@@ -93,15 +100,19 @@ def error_draws(
         columns.append((residual({**best, name: p.value + step}, amplitudes) - at_best) / step)
     jacobian = np.array(columns).T
 
+    # a poor fit widens the data's errors (reduced chi squared), as lmfit does, but never the priors'
+    weights = np.ones(len(at_best))
+    weights[: len(at_best) - extra] = 1.0 / np.sqrt(max(reduced_chi2, 1e-12))
+
     def shape_covariance(free: list[str]) -> np.ndarray:
         used = jacobian[:, list(range(len(units))) + [len(units) + names.index(n) for n in free]]
+        used = used * weights[:, None]
         norms = np.linalg.norm(used, axis=0)
         norms = np.where(norms > 0, norms, np.inf)
         scaled = used / norms
         values, vectors = np.linalg.eigh(scaled.T @ scaled)
         inverse = (vectors / np.maximum(values, 1e-12)) @ vectors.T
-        covariance = inverse / np.outer(norms, norms) * reduced_chi2
-        return covariance[len(units) :, len(units) :]
+        return (inverse / np.outer(norms, norms))[len(units) :, len(units) :]
 
     # hold, one at a time, the parameter furthest from being constrained
     free = [

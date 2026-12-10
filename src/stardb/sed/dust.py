@@ -45,7 +45,7 @@ from stardb.sed.disk import (
     assumed_radius_au,
     has_excess,
 )
-from stardb.sed.errors import ShapeParameter, error_draws
+from stardb.sed.errors import UNPHYSICAL_NOTE, ShapeParameter, beyond_the_star, error_draws
 from stardb.sed.stellar import SAMPLES, Quantity, percentile_errors, reddening_factor
 
 logger = logging.getLogger(__name__)
@@ -573,6 +573,9 @@ def fit_disk_dust(
     origin = "assumed" if kind == "assumed_radius" else "resolved"
     shape = "observed width" if width else f"width {DEFAULT_WIDTH_OVER_RADIUS:.2f} R assumed"
     extra = f"; plus an inner belt at {inner.radius_au.value:.1f} au" if inner else ""
+    f_value = fractional_luminosity(basis, flux, luminosity)
+    meaningless = beyond_the_star(f_value, f_draws)
+    extra += f"; {UNPHYSICAL_NOTE}" if meaningless else ""
     return DiskFit(
         kind=kind,
         status="ok",
@@ -586,8 +589,10 @@ def fit_disk_dust(
         dof=max(int(np.sum(~far.is_limit)) - n_free, 1),
         temperature_k=percentile_errors(mean_temperature(basis, q, amin), t_draws),
         radius_au=radius_quantity,
-        fractional_luminosity=percentile_errors(fractional_luminosity(basis, flux, luminosity), f_draws),
-        dust_mass_mearth=percentile_errors(10**log_mass, mass_draws),
+        fractional_luminosity=Quantity(f_value) if meaningless else percentile_errors(f_value, f_draws),
+        dust_mass_mearth=Quantity(10**log_mass)
+        if meaningless
+        else percentile_errors(10**log_mass, mass_draws),
         size_exponent=percentile_errors(q, draws["q"]),
         amin_um=percentile_errors(amin, 10 ** draws["log_amin"]),
         amax_um=GRAIN_MAX_UM,
