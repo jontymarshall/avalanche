@@ -19,7 +19,7 @@ from stardb.sed.disk import (
     planck_nu,
     wien_limit,
 )
-from stardb.sed.fit import fit_all_stars, fit_star_sed, photometer_for
+from stardb.sed.fit import fit_all_stars, fit_photometry_rows, fit_star_sed, photometer_for
 from stardb.sed.phoenix import PhoenixGrid
 from stardb.sed.stellar import (
     Photometer,
@@ -857,3 +857,25 @@ def test_a_star_cooler_than_the_grid_gets_no_disk_fit(session) -> None:
     assert len(fits) == 3 and all(f.fractional_luminosity is None for f in fits)
     assert "cooler than the coolest model" in fits[0].message
     assert not [d for d in star.disks if d.method == "sed_fit"]
+
+
+def test_an_upper_limit_is_left_out_where_the_same_filter_was_measured() -> None:
+    def point(catalog: str, band: str, wave: float, flux: float, limit: bool = False) -> Photometry:
+        return Photometry(catalog=catalog, band=band, wavelength_um=wave, flux_jy=flux, is_upper_limit=limit)
+
+    star = Star(simbad_oid=1, main_id="HD 1", ra_deg=1.0, dec_deg=1.0)
+    star.photometry = [
+        point("cotten2016", "Spitzer.MIPS70", 70.0, 0.337),
+        point("spitzer_chen2014", "Spitzer.MIPS70", 70.0, 0.015, limit=True),
+        point("herschel_pacs100", "PACS.100", 100.0, 0.23),
+        point("paper_X", "PACS.100um", 100.0, 0.1, limit=True),  # another name for the same filter
+        point("herschel_pacs160", "PACS.160", 160.0, 0.5, limit=True),  # nothing measured here: kept
+    ]
+
+    used = {(p.catalog, p.band) for p in fit_photometry_rows(star)}
+
+    assert used == {
+        ("cotten2016", "Spitzer.MIPS70"),
+        ("herschel_pacs100", "PACS.100"),
+        ("herschel_pacs160", "PACS.160"),
+    }

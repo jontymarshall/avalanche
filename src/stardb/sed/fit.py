@@ -145,9 +145,25 @@ def drop_compiled_copies(rows: list[Photometry]) -> list[Photometry]:
     return others + [p for p in compiled if not is_repeat(p)]
 
 
+def drop_limits_where_the_band_was_measured(rows: list[Photometry]) -> list[Photometry]:
+    """Leave out upper limits in a filter that also has a detection, whatever the two sources are.
+
+    A limit below the measured flux would otherwise pull the model away from the data (HD 110058: a 15 mJy
+    limit at 70 micron beside a 337 mJy measurement)."""
+    mapping = load_mapping()
+
+    def filter_of(row: Photometry) -> str:
+        spec = mapping.spec_for(row.band)
+        return row.band if spec is None else spec.filter
+
+    measured = {filter_of(p) for p in rows if not p.is_upper_limit}
+    return [p for p in rows if not (p.is_upper_limit and filter_of(p) in measured)]
+
+
 def fit_photometry_rows(star: Star) -> list[Photometry]:
     """The photometry rows the fit uses: positive fluxes, minus saturated magnitudes (no error), star-only
-    fluxes, and all points of the catalogs that are never fitted (IRAS, Pan-STARRS1)."""
+    fluxes, all points of the catalogs that are never fitted (IRAS, Pan-STARRS1), and upper limits in a filter
+    that also has a detection."""
     rows = [
         p
         for p in star.photometry
@@ -160,7 +176,7 @@ def fit_photometry_rows(star: Star) -> list[Photometry]:
     rows = drop_compiled_copies([p for p in rows if p.catalog not in NOT_FITTED_CATALOGS])
     if any(p.band.startswith(SPECTRUM_BAND_PREFIX) for p in rows):
         rows = [p for p in rows if p.band not in SUPERSEDED_BY_SPECTRUM]
-    return rows
+    return drop_limits_where_the_band_was_measured(rows)
 
 
 def integration_for(row: Photometry) -> BandResponse | None:
