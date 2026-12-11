@@ -11,24 +11,31 @@ def label(survey: dict) -> str:
 
 
 def options(surveys: list[dict]) -> list[dict[str, str]]:
-    """Menu entries for the surveys that have stars. A subset is indented under its survey's name."""
-    by_key = {s["key"]: s for s in surveys}
+    """Menu entries for every defined survey, with or without stars. Each subset follows its parent survey,
+    indented."""
+    keys = {s["key"] for s in surveys}
+    subsets: dict[str | None, list[dict]] = {}
+    for survey in surveys:
+        parent = survey.get("parent")
+        subsets.setdefault(parent if parent in keys else None, []).append(survey)
 
-    def depth(survey: dict) -> int:
-        count, parent = 0, survey.get("parent")
-        while parent in by_key and count < 10:
-            count, parent = count + 1, by_key[parent].get("parent")
-        return count
+    def entries(parent: str | None, depth: int) -> list[dict[str, str]]:
+        found = []
+        for survey in subsets.get(parent, []):
+            found.append({"label": "- " * depth + label(survey), "value": survey["key"]})
+            found += entries(survey["key"], depth + 1)
+        return found
 
-    return [{"label": "- " * depth(s) + label(s), "value": s["key"]} for s in surveys]
+    return entries(None, 0)
 
 
 def default_key(surveys: list[dict]) -> str | None:
-    """The survey a guest starts on: REASONS if it is there, else the first."""
-    for survey in surveys:
+    """The survey a guest starts on: REASONS if it has stars, else the first that does."""
+    filled = [s for s in surveys if s["stars"]]
+    for survey in filled:
         if PREFERRED_DEFAULT in (survey.get("alias"), survey["key"]):
             return survey["key"]
-    return surveys[0]["key"] if surveys else None
+    return filled[0]["key"] if filled else None
 
 
 def description(surveys: list[dict], key: str | None) -> str:

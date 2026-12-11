@@ -118,6 +118,22 @@ def test_the_surveys_menu_lists_subsets_under_their_survey() -> None:
     assert surveys_box.description(surveys, "none") == ""
 
 
+def test_the_surveys_menu_has_new_surveys_that_have_no_stars_yet() -> None:
+    surveys = [  # in the order of GET /surveys: by key, so a subset can come before its parent
+        {"key": "Lestrade+2025", "alias": None, "stars": 0, "parent": "Matthews+2010"},
+        {"key": "Marshall+2026", "alias": "Resolved", "stars": 0, "parent": None},
+        {"key": "Matthews+2010", "alias": "DEBRIS", "stars": 0, "parent": None},
+        {"key": "Zed+2000", "alias": None, "stars": 3, "parent": None},
+    ]
+    assert [o["label"] for o in surveys_box.options(surveys)] == [
+        "Resolved (Marshall+2026) - 0 stars",
+        "DEBRIS (Matthews+2010) - 0 stars",
+        "- Lestrade+2025 - 0 stars",
+        "Zed+2000 - 3 stars",
+    ]
+    assert surveys_box.default_key(surveys) == "Zed+2000"  # a guest never starts on an empty survey
+
+
 def test_pages_have_their_own_addresses() -> None:
     assert [page_name(p) for p in (None, "/", "/sample", "/group", "/admin/", "/login", "/x")] == [
         "single", "single", "sample", "sample", "admin", "login", "single",

@@ -260,12 +260,12 @@ def register(app: Dash, api: ApiClient) -> None:
         Output("g-survey", "options"),
         Output("g-survey", "value"),
         Output("g-survey-info", "children"),
-        Input("g-role", "data"),
+        Input("g-role", "data"),  # written on every visit to the page, so the menu is read afresh each time
         Input("g-survey", "value"),
     )
     def fill_surveys(role: str | None, chosen: str | None):  # noqa: ANN202
         """The survey menu, and what the chosen survey is. A guest always has a survey: the first one."""
-        found = [s for s in api.surveys() if s["stars"]]
+        found = api.surveys()
         options_ = surveys_box.options(found)
         keys = {o["value"] for o in options_}
         value = chosen if chosen in keys else (surveys_box.default_key(found) if role == "guest" else None)

@@ -79,7 +79,7 @@ paste names to see only those stored stars), Filters (users; they narrow the sur
 any columns, CSV for users; a click on a scatter point opens that star), `/admin` (admins only: the "Batch jobs" card moved here from the
 sample page, an "Ingest a paper or catalogue" card, and a Surveys card to make surveys and add stars) and `/login`
 (`dashboard/batch.py`, `admin_page.py`, `account.py`).
-**Surveys** (`surveys.py`, `config/surveys.yaml`, tables `surveys` and `survey_members`): a sample named by first author and year
+**Surveys** (`surveys.py`, `config/surveys.yaml`, tables `surveys` and `survey_members`): the sample page's menu lists every defined survey, stars or not, subsets under their parent, read again on each visit (a guest starts on one with stars); a sample named by first author and year
 (`Matra+2025`) with an optional alias (`REASONS`), bibcodes, and an optional `parent` (a subset: the stars of a subset are also in the survey above
 it, so DEBRIS in full and its A-star, FGK-star and M-star papers are one survey with three subsets). `sync_surveys` copies the YAML into the
 database and `seed_members` adds the stars of REASONS and SONS from the files the project holds; Cao+2023 gets its stars from the table import
