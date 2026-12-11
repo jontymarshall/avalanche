@@ -149,7 +149,9 @@ def layout() -> html.Div:
                                 "Name a sample by its first author and year (Marshall+2026), or by its own "
                                 "name as the alias. A subset names its parent survey: DEBRIS in full, and "
                                 "its A-star, "
-                                "FGK-star and M-star papers as subsets.",
+                                "FGK-star and M-star papers as subsets. Saving a new survey also adds "
+                                "the stored stars "
+                                "named in the box below.",
                                 className="muted",
                             ),
                             html.Div(
@@ -338,10 +340,12 @@ def register(app: Dash, api: ApiClient) -> None:
         State("a-sv-name", "value"),
         State("a-sv-bibcodes", "value"),
         State("a-sv-parent", "value"),
+        State("a-sv-names", "value"),
+        State("a-sv-member-bibcode", "value"),
         prevent_initial_call=True,
     )
-    def save_survey(_clicks: int, key, alias, name, bibcodes, parent):  # noqa: ANN001, ANN202
-        kind, text = batch.save_survey(api, key, alias, name, bibcodes, parent)
+    def save_survey(_clicks: int, key, alias, name, bibcodes, parent, stars, bibcode):  # noqa: ANN001, ANN202
+        kind, text = batch.save_survey(api, key, alias, name, bibcodes, parent, stars, bibcode)
         return html.Div(text, className=f"notice {kind}")
 
     @app.callback(

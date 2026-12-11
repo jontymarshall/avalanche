@@ -182,8 +182,14 @@ def save_survey(
     name: str | None,
     bibcodes: str | None,
     parent: str | None,
+    star_names: str | None = None,
+    star_bibcode: str | None = None,
 ) -> tuple[str, str]:
-    """Make or change a survey from the form: (message class, message)."""
+    """Make or change a survey from the form: (message class, message).
+
+    A new survey (no survey has its key or alias yet) also gets the stored stars named in `star_names`, the
+    box under "Add stored stars to a survey". An existing survey is only changed: its stars are added with
+    that box's own button."""
     if not (key or "").strip():
         return "error", "A survey needs a key, such as Marshall+2026."
     codes = [c.strip() for c in re.split(r"[,;]+", bibcodes or "") if c.strip()]
@@ -192,10 +198,18 @@ def save_survey(
         "bibcodes": codes or None, "parent": parent or None,
     }  # fmt: skip
     try:
+        wanted = {name_key(text) for text in (body["key"], body["alias"]) if text}
+        existed = any(wanted & {name_key(s["key"]), name_key(s.get("alias") or "")} for s in api.surveys())
         saved = api.save_survey(body)
     except ApiError as error:
         return "error", str(error)
-    return "ok", f"Saved the survey {saved['key']}."
+    message = f"Saved the survey {saved['key']}."
+    if not parse_names(star_names):
+        return "ok", message
+    if existed:
+        return "ok", f"{message} It already existed, so press Add stars to add the stars in the box."
+    kind, added = add_survey_stars(api, saved["key"], star_names, star_bibcode)
+    return kind, f"{message} {added}"
 
 
 def add_survey_stars(

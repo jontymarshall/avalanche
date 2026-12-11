@@ -77,7 +77,7 @@ Dashboard pages: `/?star=HD%2010647` ("Single": one star; fetch / refresh / re-f
 `/sample` (was `/group`; the old address still works: a Surveys box (predefined samples; a guest always has one, REASONS first), a Names box (users:
 paste names to see only those stored stars), Filters (users; they narrow the survey rather than replacing it), table, scatter and histogram of
 any columns, CSV for users; a click on a scatter point opens that star), `/admin` (admins only: the "Batch jobs" card moved here from the
-sample page, an "Ingest a paper or catalogue" card, and a Surveys card to make surveys and add stars) and `/login`
+sample page, an "Ingest a paper or catalogue" card, and a Surveys card to make surveys and add stars; saving a new survey, one whose key and alias are unused, also adds the stored stars named in the box below) and `/login`
 (`dashboard/batch.py`, `admin_page.py`, `account.py`).
 **Surveys** (`surveys.py`, `config/surveys.yaml`, tables `surveys` and `survey_members`): the sample page's menu lists every defined survey, stars or not, subsets under their parent, read again on each visit (a guest starts on one with stars); a sample named by first author and year
 (`Matra+2025`) with an optional alias (`REASONS`), bibcodes, and an optional `parent` (a subset: the stars of a subset are also in the survey above

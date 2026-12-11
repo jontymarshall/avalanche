@@ -152,6 +152,13 @@ def test_the_administration_forms_work_through_the_api(factory) -> None:  # noqa
     assert kind == "ok" and "Added 1 star" in text and "HD 99" in text
     assert batch.add_survey_stars(admin, None, "HD 2", None)[0] == "error"
     assert batch.add_survey_stars(admin, "DEBRIS", "", None)[0] == "error"
+    # a new survey takes the stars in the box as it is saved; saving it again leaves its stars alone
+    kind, text = batch.save_survey(admin, "New+2026", "Fresh", None, None, None, "HD 2\nHD 99", "2026X")
+    assert kind == "ok" and "Added 1 star to New+2026" in text and "HD 99" in text
+    kind, text = batch.save_survey(admin, "New+2026", "Fresh", None, None, None, "HD 1", None)
+    assert kind == "ok" and "already existed" in text and "Added" not in text
+    kind, text = batch.save_survey(admin, "Other+2026", "fresh", None, None, None, "HD 2", None)
+    assert "already existed" in text  # an alias in use is a duplicate name too
     assert batch.names_from_survey(admin, "DEBRIS")[0] == "HD 2"  # the subset's star is in the whole
     kind, text, ids = batch.start_ingest(admin, "catalog", "twomass", "", "HD 1\nHD 2", "DEBRIS")
     assert kind == "ok" and len(ids) == 2
