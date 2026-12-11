@@ -205,3 +205,33 @@ def test_build_view_moves_to_the_last_page_when_the_table_shrinks(api) -> None: 
     state = state_from({"size": 25, "columns": ["distance_pc"], "x": "distance_pc", "y": "lstar"})
     built = group.build_view(api, {**state, "size": 25}, 7, api.schema())
     assert built.page == 0 and built.status == "Stars 1–3 of 3"
+
+
+DUST_POINTS = {
+    "main_id": ["A", "B", "C"],
+    "disk_size_exponent": [-3.5, -3.9, None],
+    "disk_amin_um": [4.0, 2.0, None],
+    "tstar": [5000.0, 6000.0, 7000.0],
+    "disk_model_radius": ["resolved", "assumed", None],
+}
+
+
+def test_dust_model_points_are_filled_for_a_resolved_radius_and_hollow_for_an_assumed_one() -> None:
+    figure, plotted = group.scatter_figure(DUST_POINTS, "tstar", "disk_amin_um", None, {})
+    assert plotted == 2
+    assert list(figure.data[0].marker.symbol) == ["circle", "circle-open"]
+    assert [trace.name for trace in figure.data[1:]] == ["resolved radius", "assumed radius"]
+
+    plain, _ = group.scatter_figure(DUST_POINTS, "tstar", "tstar", None, {})
+    assert len(plain.data) == 1 and plain.data[0].marker.symbol is None
+
+    histogram = group.histogram_figure(DUST_POINTS, "disk_size_exponent", bins=2)
+    assert [sum(bar.y) for bar in histogram.data] == [1, 1]
+    assert [bar.name for bar in histogram.data] == ["resolved radius", "assumed radius"]
+
+
+def test_a_dust_model_column_brings_the_radius_source_with_it() -> None:
+    available = {"disk_amin_um", "disk_model_radius", "tstar"}
+    assert "disk_model_radius" in group.needed_columns({"x": "tstar", "y": "disk_amin_um"}, available)
+    assert "disk_model_radius" in group.needed_columns({"hist_column": "disk_amin_um"}, available)
+    assert "disk_model_radius" not in group.needed_columns({"x": "tstar", "y": "tstar"}, available)

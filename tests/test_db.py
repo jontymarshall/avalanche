@@ -13,6 +13,7 @@ from stardb.models import (
     DiskObservation,
     Measurement,
     Photometry,
+    SedFit,
     Star,
     normalize_name,
 )
@@ -399,3 +400,28 @@ def test_init_db_adds_columns_an_older_database_lacks(tmp_path) -> None:  # noqa
     assert {"logg", "logg_err_lo", "feh"} <= {c["name"] for c in inspect(engine).get_columns("stars")}
     assert add_missing_columns(engine) == []  # nothing left to add
     init_db(engine)  # and init_db is safe to run again
+
+
+def test_wide_table_takes_grain_properties_from_the_resolved_fit_else_the_assumed_one(session) -> None:
+    for oid, name, resolved_status in ((1, "HD 1", "ok"), (2, "HD 2", "no_radius")):
+        star = Star(simbad_oid=oid, main_id=name, ra_deg=1.0, dec_deg=1.0)
+        session.add(star)
+        session.flush()
+        for kind, status, q in (
+            ("assumed_radius", "ok", -3.2),
+            ("resolved_radius", resolved_status, -3.8 if resolved_status == "ok" else None),
+        ):
+            session.add(SedFit(star_id=star.id, kind=kind, status=status, size_exponent=q, amin_um=q and -q))
+    session.add(Star(simbad_oid=3, main_id="HD 3", ra_deg=1.0, dec_deg=1.0))
+    session.commit()
+
+    table = wide_table(session).set_index("main_id")
+
+    assert (
+        table.loc["HD 1", "disk_size_exponent"] == -3.8
+        and table.loc["HD 1", "disk_model_radius"] == "resolved"
+    )
+    assert table.loc["HD 2", "disk_amin_um"] == 3.2 and table.loc["HD 2", "disk_model_radius"] == "assumed"
+    assert pd.isna(table.loc["HD 3", "disk_size_exponent"]) and pd.isna(
+        table.loc["HD 3", "disk_model_radius"]
+    )

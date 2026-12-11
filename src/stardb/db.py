@@ -8,7 +8,16 @@ from sqlalchemy import Engine, create_engine, event, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from stardb.catalogs import load_catalogs
-from stardb.models import Alias, Base, Disk, DiskObservation, Measurement, Star, normalize_name
+from stardb.models import (
+    Alias,
+    Base,
+    Disk,
+    DiskObservation,
+    Measurement,
+    SedFit,
+    Star,
+    normalize_name,
+)
 from stardb.names import name_key
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "stardb.sqlite"
@@ -121,6 +130,18 @@ FITTED_DISK_FIELDS = [
     "beta_err_lo",
     "beta_err_hi",
 ]
+
+# The grain properties of the dust model (`sed_fits`), exposed as disk_* columns. The resolved-radius belt
+# is used where that fit exists, else the assumed-radius belt; `disk_model_radius` says which.
+DUST_MODEL_FIELDS = [
+    "size_exponent",
+    "size_exponent_err_lo",
+    "size_exponent_err_hi",
+    "amin_um",
+    "amin_err_lo_um",
+    "amin_err_hi_um",
+]
+DUST_MODEL_KINDS = {"resolved_radius": "resolved", "assumed_radius": "assumed"}  # first choice first
 
 # Resolved-geometry fields of a disk observation, exposed per regime as disk_<regime>_* columns
 OBSERVATION_FIELDS = [
@@ -408,9 +429,27 @@ def wide_table(session: Session, catalog_priority: list[str] | None = None) -> p
 
     return (
         stars.join(disks)
+        .join(_dust_model_columns(session))
         .join(_observation_columns(session, catalog_priority))
         .join(membership_columns(session))
     )
+
+
+def _dust_model_columns(session: Session) -> pd.DataFrame:
+    """Per star, the main belt's grain size exponent and smallest grain size from its best dust-model fit."""
+    columns = [getattr(SedFit, name) for name in DUST_MODEL_FIELDS]
+    fits = pd.DataFrame(
+        session.execute(
+            select(SedFit.star_id, SedFit.kind, *columns).where(
+                SedFit.kind.in_(DUST_MODEL_KINDS), SedFit.component == "cold", SedFit.status == "ok"
+            )
+        ).all(),
+        columns=["star_id", "kind", *(f"disk_{name}" for name in DUST_MODEL_FIELDS)],
+    )
+    order = {kind: position for position, kind in enumerate(DUST_MODEL_KINDS)}
+    best = fits.sort_values("kind", key=lambda kinds: kinds.map(order)).drop_duplicates("star_id")
+    best["disk_model_radius"] = best.pop("kind").map(DUST_MODEL_KINDS)
+    return best.set_index("star_id")
 
 
 def _observation_columns(session: Session, catalog_priority: list[str]) -> pd.DataFrame:

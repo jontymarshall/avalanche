@@ -45,6 +45,9 @@ STATE_KEYS = [
 PALETTE = ["#e8590c", "#1c7ed6", "#2f9e44", "#9775fa", "#f08c00", "#0c8599", "#d6336c", "#868e96"]
 GRID_COLOUR = "rgba(134,142,150,0.25)"
 AXIS_COLOUR = "#868e96"
+# Columns of the dust model: drawn filled where it used a resolved radius, hollow where an assumed one
+DUST_MODEL_COLUMNS = {"disk_size_exponent", "disk_amin_um"}
+DUST_MODEL_SOURCE = "disk_model_radius"
 
 
 # --- which columns the menus offer ---
@@ -246,6 +249,10 @@ def scatter_figure(
     xs = [None if v is None else v / 10**exp_x for v in _clean(points[x])]
     ys = [None if v is None else v / 10**exp_y for v in _clean(points[y])]
     names = points["main_id"]
+    hollow = [False] * len(xs)
+    marked = bool({x, y, colour} & DUST_MODEL_COLUMNS) and DUST_MODEL_SOURCE in points
+    if marked:
+        hollow = [source == "assumed" for source in points[DUST_MODEL_SOURCE]]
     keep = [
         i for i in range(len(xs))
         if xs[i] is not None and ys[i] is not None and (not log_x or xs[i] > 0) and (not log_y or ys[i] > 0)
@@ -267,6 +274,8 @@ def scatter_figure(
         }  # fmt: skip
 
     def add(indices: list[int], name: str | None, marker: dict) -> None:
+        if marked:
+            marker = {**marker, "symbol": ["circle-open" if hollow[i] else "circle" for i in indices]}
         figure.add_scatter(
             x=[xs[i] for i in indices], y=[ys[i] for i in indices], mode="markers", name=name or "stars",
             showlegend=name is not None, customdata=[names[i] for i in indices],
@@ -296,6 +305,12 @@ def scatter_figure(
             add(indices, label, {"color": PALETTE[position % len(PALETTE)]})
     else:
         add(keep, None, {"color": PALETTE[1]})
+    if marked:  # two entries without data, to say what filled and hollow mean
+        for symbol, label in (("circle", "resolved radius"), ("circle-open", "assumed radius")):
+            figure.add_scatter(x=[None], y=[None], mode="markers", name=label, showlegend=True,
+                               marker={"size": 8, "symbol": symbol, "color": AXIS_COLOUR})  # fmt: skip
+        figure.update_layout(showlegend=True, legend={"orientation": "h", "x": 1, "xanchor": "right",
+                                                      "y": 1.02, "yanchor": "bottom"})  # fmt: skip
     figure.add_annotation(text=f"{len(keep)} stars", xref="paper", yref="paper", x=0, y=1.08, showarrow=False,
                           font={"size": 11, "color": AXIS_COLOUR})  # fmt: skip
     return figure, len(keep)
@@ -305,10 +320,8 @@ def histogram_figure(points: dict[str, list], column: str, bins: int = 20, log: 
     """Counts of stars per bin of `column` (log-spaced bins for a log axis, which skips values <= 0)."""
     figure = go.Figure()
     exponent = exponent_for(column, points[column])
-    values = np.array(
-        [v / 10**exponent for v in _clean(points[column]) if v is not None and (v > 0 or not log)],
-        dtype=float,
-    )
+    kept = [i for i, v in enumerate(_clean(points[column])) if v is not None and (v > 0 or not log)]
+    values = np.array([points[column][i] / 10**exponent for i in kept], dtype=float)
     _axes(figure, axis_title(column, exponent), "Number of stars", log, False)
     if values.size == 0:
         return figure
@@ -321,8 +334,22 @@ def histogram_figure(points: dict[str, list], column: str, bins: int = 20, log: 
         )
     counts, edges = np.histogram(values, bins=edges)
     centres = ((edges[:-1] + edges[1:]) / 2).tolist()
-    figure.add_bar(x=centres, y=counts.tolist(), width=np.diff(edges).tolist(), marker={"color": PALETTE[1]},
-                   hovertemplate="%{x:.4~r}: %{y} stars<extra></extra>")  # fmt: skip
+    widths = np.diff(edges).tolist()
+    if column not in DUST_MODEL_COLUMNS or DUST_MODEL_SOURCE not in points:
+        figure.add_bar(x=centres, y=counts.tolist(), width=widths, marker={"color": PALETTE[1]},
+                       hovertemplate="%{x:.4~r}: %{y} stars<extra></extra>")  # fmt: skip
+        return figure
+    assumed = np.array([points[DUST_MODEL_SOURCE][i] == "assumed" for i in kept], dtype=bool)
+    # stacked bars: filled for the stars with a resolved radius, outlines on top for an assumed one
+    for label, chosen, fill in (
+        ("resolved radius", ~assumed, PALETTE[1]),
+        ("assumed radius", assumed, "rgba(0,0,0,0)"),
+    ):
+        figure.add_bar(x=centres, y=np.histogram(values[chosen], bins=edges)[0].tolist(), width=widths,
+                       name=label, marker={"color": fill, "line": {"color": PALETTE[1], "width": 1.5}},
+                       hovertemplate="%{x:.4~r}: %{y} stars<extra>" + label + "</extra>")  # fmt: skip
+    figure.update_layout(barmode="stack", showlegend=True, legend={"orientation": "h", "x": 1,
+                         "xanchor": "right", "y": 1.02, "yanchor": "bottom"})  # fmt: skip
     return figure
 
 
@@ -349,6 +376,8 @@ def needed_columns(state: dict, available: set[str]) -> list[str]:
     ]
     for column in chosen:
         wanted.extend(error_columns(column, available) or [])
+    if DUST_MODEL_COLUMNS & set(wanted) and DUST_MODEL_SOURCE in available:
+        wanted.append(DUST_MODEL_SOURCE)
     return list(dict.fromkeys(c for c in wanted if c))
 
 

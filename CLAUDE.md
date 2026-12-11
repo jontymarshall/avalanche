@@ -103,6 +103,9 @@ shown in units of 10^-6 everywhere (`labels.DISPLAY_EXPONENTS`: tables, plots, m
 Star-page SED fits are two tables, "Modified blackbody" (the `free` kind: T, R_bb, f_d, mass, λ0, β) and "Dust model (artefact)"
 (assumed and resolved radius: T, R, f_d, mass, q, a_min); the "Download JSON" file leaves out the alias list (database id and
 `main_id` only).
+The sample columns `disk_size_exponent` (q) and `disk_amin_um` (a_min) come from the dust model's main belt: the
+resolved-radius fit, else the assumed-radius one (`disk_model_radius` says which; `db._dust_model_columns`). Plots using
+them draw resolved-radius stars filled and assumed-radius stars hollow (stacked bars in the histogram).
 `dashboard/labels.py` gives columns readable names, units and power-of-ten
 scales (axes read "Disk fractional luminosity (×10⁻⁶)"); menus (`group.menu_columns`) leave out error columns (`*_err_*`, `*_lower`, `*_upper`), true/false flags, the parallax and
 every distance except the adopted `distance_pc`, duplicates of adopted values (proper motion, age, mass, Teff) and
