@@ -72,9 +72,7 @@ catalogs:
       - {column: age_flame_upper, parameter: age_flame_upper, unit: Gyr, kind: measurement}
 
   # Gaia DR2 parallax, the last choice after Gaia DR3 and Hipparcos (`services.PARALLAX_CATALOGS`). Positions are
-  # epoch 2015.5. NOT YET VERIFIED: the Harvard VizieR mirror could not serve I/345 when this was added (2026-11-19),
-  # so `verified` stays false (an unverified catalog is not fetched) until scripts/verify_catalogs.py finds the ID
-  # and the columns on a live mirror.
+  # epoch 2015.5. Table ID and columns verified on the Harvard VizieR mirror 2026-12-11.
   - key: gaia_dr2
     name: Gaia DR2
     vizier_id: I/345/gaia2
@@ -82,7 +80,7 @@ catalogs:
     bibcode: 2018A&A...616A...1G
     epoch: 2015.5
     match_radius_arcsec: 3.0
-    verified: false
+    verified: true
     columns:
       - {column: Plx, error_column: e_Plx, parameter: parallax, unit: mas, kind: measurement}
 

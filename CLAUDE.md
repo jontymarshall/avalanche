@@ -413,8 +413,8 @@ given for f_d or the mass.
   difference of the edges), inclination 35 +- 10 deg, PA 105 +- 10 deg. The resolved-radius fit now uses it. Its Herschel
   fluxes (Table 2) are not loaded: it is unclear whether they are star-subtracted. Not yet refitted: the VizieR mirrors were down
   on 2026-11-17, so tau Ceti's a_min with this belt is unchecked.
-- Gaia DR2 (`gaia_dr2`, VizieR I/345/gaia2, parallax only) is in `config/catalogs.yaml` with `verified: false` (not fetched): no mirror could
-  serve it on 2026-11-19. Verify with `scripts/verify_catalogs.py` and set `verified: true` when one can.
+- Gaia DR2 (`gaia_dr2`, VizieR I/345/gaia2, parallax only) is verified and fetched since 2026-12-11. Stars stored before
+  then have no DR2 row until they are refreshed.
 - Not done: catalogues for a core database of debris discs.
 - To do (PROJECT_CONTEXT.md, "Future action items"): the PHOENIX grid is limited to 3000-12000 K and log g 3.5-4.5; 96 stars at 12000 K have
   unreliable PHOENIX fits that still read "ok". BT-NextGen (above) removes the hot limit; the 3000 K floor and the choice of default remain.
