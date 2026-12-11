@@ -837,3 +837,23 @@ def test_compiled_photometry_is_counted_once() -> None:
     # a paper's value replaces the Herschel point-source flux
     herschel = point("herschel_pacs70", "PACS.70", 0.25)
     assert used(herschel, point("cotten2016", "PACS.70", 0.31)) == ["cotten2016:PACS.70"]
+
+
+def test_a_star_cooler_than_the_grid_gets_no_disk_fit(session) -> None:
+    star = make_star(session)
+    fit_star_sed(session, star, grid=GRID)  # an earlier fit with disk values, which must not stay
+    session.commit()
+    for point in star.photometry:  # a 2500 K star, below the grid's 3000 K
+        point.flux_jy = float(np.pi * planck_nu(point.wavelength_um, 2500.0) * 1e26 * 1e-17)
+        point.flux_err_jy = 0.03 * point.flux_jy
+    session.commit()
+
+    report = fit_star_sed(session, star, grid=GRID)
+    session.commit()
+
+    assert report.stellar_status == "ok" and star.tstar == pytest.approx(3000.0, abs=1.0)
+    assert set(report.disk_status.values()) == {"poor_star_fit"}
+    fits = session.scalars(select(SedFit)).all()
+    assert len(fits) == 3 and all(f.fractional_luminosity is None for f in fits)
+    assert "cooler than the coolest model" in fits[0].message
+    assert not [d for d in star.disks if d.method == "sed_fit"]

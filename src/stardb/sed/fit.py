@@ -29,6 +29,7 @@ from stardb.sed.stellar import (
     FEH_PRIOR,
     LOGG_PRIOR,
     LOGG_PRIOR_SIGMA_GAIA,
+    POOR_FIT_REDUCED_CHI2,
     STELLAR_MAX_UM,
     STELLAR_MIN_UM,
     Photometer,
@@ -520,6 +521,24 @@ def _disk_inputs(star: Star, fit: StellarFit, phot: Photometer | None) -> DiskIn
     )
 
 
+def star_too_cool_for_the_grid(fit: StellarFit, grid: PhoenixGrid) -> bool:
+    """True for a very poor stellar fit resting on the coolest model of the grid.
+
+    The star is then cooler than any model, and what the model misses would be read as dust."""
+    at_coolest_model = fit.teff.value <= grid.teff[0] + 1.0
+    return at_coolest_model and fit.dof > 0 and fit.chi2 / fit.dof > POOR_FIT_REDUCED_CHI2
+
+
+def skip_disk_fits(session: Session, star: Star, message: str) -> dict[str, DiskFit]:
+    """Store every disk fit as not made ("poor_star_fit") and remove the values of an earlier one."""
+    fits = {kind: DiskFit(kind, "poor_star_fit", message) for kind in KINDS}
+    for disk_fit in fits.values():
+        _store_disk_fit(session, star, disk_fit)
+    session.flush()
+    _write_sed_fit_disk(session, star, None)
+    return fits
+
+
 def fit_disks(
     session: Session, star: Star, fit: StellarFit, phot: Photometer | None = None
 ) -> dict[str, DiskFit]:
@@ -582,13 +601,15 @@ def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = Non
         # bands without a filter (here the colour-corrected ones) need a correction that depends on the source
         # spectrum: fit once without it, then correct each band for the slope of that fit and fit again.
         first = fit_stellar(session, star, grid)
-        if first is not None:
+        if first is not None and not star_too_cool_for_the_grid(first, grid):
             try:
                 free = fit_disk(_disk_inputs(star, first, None), "free")
             except Exception:  # noqa: BLE001 - fall back to the star's own spectrum
                 logger.exception("first-pass disk fit failed for %s", star.main_id)
                 free = None
             phot = photometer_for(star, _model_flux_at(first, free))
+        elif first is not None:
+            phot = photometer_for(star, _model_flux_at(first, None))
     stellar = fit_stellar(session, star, grid, phot)
     row = _stellar_row(session, star)
     report.warnings = list(photometer_for(star).missing_filters)
@@ -608,7 +629,16 @@ def fit_star_sed(session: Session, star: Star, *, grid: PhoenixGrid | None = Non
             star
         )  # an earlier fit's values must not stay beside a status that says no fit
         return report
-    report.disk_status = {kind: fit.status for kind, fit in fit_disks(session, star, stellar, phot).items()}
+    if star_too_cool_for_the_grid(stellar, grid):
+        disk_fits = skip_disk_fits(
+            session,
+            star,
+            f"no disk fit: the star is cooler than the coolest model ({grid.teff[0]:.0f} K) and fits badly "
+            f"(reduced chi2 {stellar.chi2 / stellar.dof:.0f})",
+        )
+    else:
+        disk_fits = fit_disks(session, star, stellar, phot)
+    report.disk_status = {kind: disk_fit.status for kind, disk_fit in disk_fits.items()}
     return report
 
 

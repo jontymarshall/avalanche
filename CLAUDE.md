@@ -344,6 +344,9 @@ given for f_d or the mass.
   Its temperature cannot go below Wien's law for the longest detection 3 sigma above the star, T = 2898 um K / wavelength
   (`disk.wien_limit`, decided 2026-12-11; never below 8 K): without it, data stopping short of the peak gave very cold disks
   brighter than their stars. A fit resting on the limit says so in `sed_fits.message`.
+- **Too cool for the grid** (`fit.star_too_cool_for_the_grid`, decided 2026-12-12): a stellar fit on the coolest model
+  (3000 K) with chi2/dof above 10 gets no disk fits (all three `sed_fits` rows are `poor_star_fit`, with no values), because
+  the model's mismatch was read as dust (M dwarfs with fractional luminosities above 1000). The stellar values are kept.
 - **Dust model** (`sed/dust.py`, the `assumed_radius` and `resolved_radius` fits; `sed_fits.model = "artefact"`):
   artefact (github.com/jontymarshall/artefact, installed from git, pinned in uv.lock) gives Mie absorption of astronomical
   silicate (`config/optical_constants/astrosil.lnk`, from the artefact repo) and the temperature of each grain size at each

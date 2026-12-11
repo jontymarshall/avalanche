@@ -336,7 +336,7 @@ class SedFit(Base):
     star_id: Mapped[int] = mapped_column(ForeignKey("stars.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(20))
     component: Mapped[str] = mapped_column(String(30), default="cold")
-    status: Mapped[str] = mapped_column(String(20))  # "ok", "no_excess", "no_data", "no_radius", "failed"
+    status: Mapped[str] = mapped_column(String(20))  # ok, no_excess, no_data, no_radius, poor_star_fit...
     message: Mapped[str | None] = mapped_column(Text)
     n_points: Mapped[int | None] = mapped_column(Integer)
     chi2: Mapped[float | None] = mapped_column(Float)
