@@ -420,3 +420,22 @@ def test_chen_2014_upper_limits_are_stored_as_limits(session) -> None:
     store_catalog_result(session, star, catalog, Table(rows=[row]))
     limits = {p.band: p.is_upper_limit for p in star.photometry}
     assert limits == {"Spitzer.IRS13": False, "Spitzer.MIPS24": False, "Spitzer.IRS31": True}
+
+
+def test_a_compilation_gives_each_point_its_own_reference_and_limit(session) -> None:
+    """Cotten & Song (2016): per-point references, no limit flag, and predicted fluxes that are not read."""
+    compilation = next(c for c in load_catalogs() if c.key == "cotten2016")
+    assert not [c for c in compilation.columns if c.column.startswith("p") and c.column[1:2] != "A"]
+    star = make_star(session)
+    row = {"Name": "HD 1", "_r": 0.4, "W3": 0.05, "e_W3": 0.001}
+    row |= {"MIPS24": 0.030, "e_MIPS24": 0.0, "r_MIPS24": "Chen et al. 2014"}
+    row |= {"MIPS70": 0.020, "e_MIPS70": np.nan, "r_MIPS70": "Su et al. 2006"}
+    row |= {"IRAS100": -0.6, "e_IRAS100": np.nan}
+    store_catalog_result(session, star, compilation, Table(rows=[row]))
+    points = {p.band: p for p in star.photometry}
+    assert set(points) == {"WISE.W3", "Spitzer.MIPS24", "Spitzer.MIPS70"}  # no negative IRAS flux
+    assert points["WISE.W3"].bibcode == "2014yCat.2328....0C"
+    assert points["Spitzer.MIPS24"].bibcode == "2014ApJS..211...25C"
+    assert points["Spitzer.MIPS24"].flux_err_jy is None and not points["Spitzer.MIPS24"].is_upper_limit
+    assert points["Spitzer.MIPS70"].bibcode == "2006ApJ...653..675S"
+    assert points["Spitzer.MIPS70"].is_upper_limit and points["Spitzer.MIPS70"].flux_jy == 0.020

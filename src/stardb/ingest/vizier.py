@@ -23,7 +23,7 @@ from astropy.table import Row, Table
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from stardb.catalogs import Catalog, ColumnMapping, flux_to_jy
+from stardb.catalogs import Catalog, ColumnMapping, flux_to_jy, load_references
 from stardb.ingest.limits import limiter
 from stardb.models import CatalogFetch, Measurement, Photometry, Star
 
@@ -232,6 +232,7 @@ def missing_columns(catalog: Catalog, available: list[str]) -> list[str]:
     wanted: list[str] = []
     for column in catalog.columns:
         names = (column.column, column.error_column, column.limit_column, column.relative_to)
+        names += (column.reference_column,)
         wanted += [c for c in names if c]
     return [name for name in dict.fromkeys(wanted) if name not in available]
 
@@ -316,6 +317,16 @@ def photometry_point(column: ColumnMapping, value: float, error: float | None) -
     return point
 
 
+def _point_bibcode(row: Row, column: ColumnMapping, catalog: Catalog) -> str:
+    """The paper a photometry value comes from: the row's own reference, else the column's or catalog's."""
+    name = column.reference_column
+    if name and catalog.references_file and name in row.colnames and not np.ma.is_masked(row[name]):
+        bibcode = load_references(catalog.references_file).get(str(row[name]).strip())
+        if bibcode:
+            return bibcode
+    return column.bibcode or catalog.bibcode
+
+
 def store_catalog_result(session: Session, star: Star, catalog: Catalog, table: Table | None) -> CatalogFetch:
     """Replace this catalog's earlier fetch for `star` with one built from `table` (None / empty = no match).
 
@@ -378,18 +389,25 @@ def store_catalog_result(session: Session, star: Star, catalog: Catalog, table: 
         if point is None:
             continue
         flag = row[column.limit_column] if column.limit_column in row.colnames else ""
+        is_limit = str(flag).strip() == "<"
+        flux_err_jy = point.flux_err_jy
+        if column.no_error_is_limit:
+            if point.flux_jy <= 0:
+                continue
+            is_limit = is_limit or error is None
+            flux_err_jy = flux_err_jy or None  # an error of zero is a rounded value, not a perfect one
         star.photometry.append(
             Photometry(
                 fetch=fetch,
                 band=str(column.band),
                 wavelength_um=float(column.wavelength_um),  # type: ignore[arg-type]
                 flux_jy=point.flux_jy,
-                flux_err_jy=point.flux_err_jy,
-                is_upper_limit=str(flag).strip() == "<",
+                flux_err_jy=flux_err_jy,
+                is_upper_limit=is_limit,
                 magnitude=point.magnitude,
                 magnitude_err=point.magnitude_err,
                 catalog=catalog.key,
-                bibcode=catalog.bibcode,
+                bibcode=_point_bibcode(row, column, catalog),
             )
         )
     return fetch

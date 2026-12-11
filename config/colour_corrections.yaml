@@ -17,6 +17,7 @@ sources:
   paper_keys: [reasons, sons]
   overrides:               # source key -> corrected | uncorrected
     spitzer_chen2014: corrected  # Chen+2014 published colour-corrected MIPS fluxes
+    cotten2016: corrected        # the compiled Spitzer / Herschel fluxes are from papers (its WISE / IRAS are not fitted)
 
 instruments:
   wise:

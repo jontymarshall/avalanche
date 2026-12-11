@@ -1,5 +1,7 @@
 """Load and validate `config/catalogs.yaml`."""
 
+import csv
+from functools import cache
 from pathlib import Path
 from typing import Literal
 
@@ -50,6 +52,12 @@ class ColumnMapping(BaseModel):
     min_error: float | None = None  # magnitude error used when the catalog has none, and its floor
     # Drop the point when flux or error is <= 0 (some catalogs store non-detections that way)
     require_positive: bool = False
+    # Compilations only. The paper this one column was taken from, if not the catalog's own bibcode.
+    bibcode: str | None = None
+    # Column naming each row's source paper; the name is looked up in the catalog's `references_file`
+    reference_column: str | None = None
+    # A value with no error given is an upper limit (and a value of zero or less is no value at all)
+    no_error_is_limit: bool = False
 
     @model_validator(mode="after")
     def check_required_fields(self) -> "ColumnMapping":
@@ -92,12 +100,23 @@ class Catalog(BaseModel):
     # How far (years) an observation can be from `epoch` (a survey takes years): the match radius of a VizieR
     # search grows by the star's proper motion over this time, which only matters for fast movers.
     epoch_uncertainty_yr: float = 0.0
+    # CSV (columns Ref, BibCode) in config/catalog_references/ that turns the names in a `reference_column`
+    # into bibcodes
+    references_file: str | None = None
 
     @model_validator(mode="after")
     def check_tap_fields(self) -> "Catalog":
         if self.service == "tap" and not (self.tap_url and self.tap_table):
             raise ValueError(f"catalog {self.key!r} uses service 'tap' and needs 'tap_url' and 'tap_table'")
         return self
+
+
+@cache
+def load_references(file_name: str) -> dict[str, str]:
+    """Reference name -> bibcode, from a catalog's `references_file`."""
+    path = DEFAULT_CATALOGS_PATH.parent / "catalog_references" / file_name
+    with path.open(encoding="utf-8", newline="") as handle:
+        return {row["Ref"]: row["BibCode"] for row in csv.DictReader(handle)}
 
 
 def load_catalogs(path: Path = DEFAULT_CATALOGS_PATH) -> list[Catalog]:

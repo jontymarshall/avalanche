@@ -307,6 +307,41 @@ catalogs:
       - {column: F31, error_column: e_F31, limit_column: l_F31, band: Spitzer.IRS31, wavelength_um: 32.0, flux_unit: mJy, kind: photometry}
       - {column: F70, error_column: e_F70, limit_column: l_F70, band: Spitzer.MIPS70, wavelength_um: 70.0, flux_unit: mJy, kind: photometry}
 
+  # Cotten & Song (2016), infrared-excess stars: a compilation. W1-W4 are AllWISE's, IRAS from the IRAS
+  # catalogs, MIPS / PACS / SPIRE from the paper named in each r_ column (per-point bibcodes). The p* columns are
+  # predicted photospheres and T*, R* the authors' SED fits: neither is read. There is no limit flag: a value
+  # without an uncertainty is taken as an upper limit (87 of 89 such 70 um values citing Chen+2014 are limits
+  # there). What of it is fitted: stardb.sed.fit.drop_compiled_copies.
+  - key: cotten2016
+    name: Infrared excess stars (Cotten & Song 2016)
+    vizier_id: J/ApJS/225/15/table5
+    bibcode: 2016ApJS..225...15C
+    references_file: cotten2016.csv
+    id_column: Name
+    # positions are of mixed epoch (nearer J2000 for some stars, WISE's for others)
+    epoch: 2005.0
+    epoch_uncertainty_yr: 6.0
+    match_radius_arcsec: 5.0  # declinations are given to the arcsecond
+    verified: true  # id and columns read on vizier.cfa.harvard.edu, 2026-12-11
+    columns:
+      - {column: W1, error_column: e_W1, band: WISE.W1, wavelength_um: 3.3526, bibcode: 2014yCat.2328....0C, kind: photometry}
+      - {column: W2, error_column: e_W2, band: WISE.W2, wavelength_um: 4.6028, bibcode: 2014yCat.2328....0C, kind: photometry}
+      - {column: W3, error_column: e_W3, band: WISE.W3, wavelength_um: 11.5608, bibcode: 2014yCat.2328....0C, kind: photometry}
+      - {column: W4, error_column: e_W4, band: WISE.W4, wavelength_um: 22.0883, bibcode: 2014yCat.2328....0C, kind: photometry}
+      - {column: IRAS12, error_column: e_IRAS12, band: IRAS.12, wavelength_um: 12.0, no_error_is_limit: true, kind: photometry}
+      - {column: IRAS25, error_column: e_IRAS25, band: IRAS.25, wavelength_um: 25.0, no_error_is_limit: true, kind: photometry}
+      - {column: IRAS60, error_column: e_IRAS60, band: IRAS.60, wavelength_um: 60.0, no_error_is_limit: true, kind: photometry}
+      - {column: IRAS100, error_column: e_IRAS100, band: IRAS.100, wavelength_um: 100.0, no_error_is_limit: true, kind: photometry}
+      - {column: MIPS24, error_column: e_MIPS24, reference_column: r_MIPS24, band: Spitzer.MIPS24, wavelength_um: 24.0, no_error_is_limit: true, kind: photometry}
+      - {column: MIPS70, error_column: e_MIPS70, reference_column: r_MIPS70, band: Spitzer.MIPS70, wavelength_um: 70.0, no_error_is_limit: true, kind: photometry}
+      - {column: MIPS160, error_column: e_MIPS160, reference_column: r_MIPS160, band: Spitzer.MIPS160, wavelength_um: 160.0, no_error_is_limit: true, kind: photometry}
+      - {column: PACS70, error_column: e_PACS70, reference_column: r_PACS70, band: PACS.70, wavelength_um: 70.0, no_error_is_limit: true, kind: photometry}
+      - {column: PACS100, error_column: e_PACS100, reference_column: r_PACS100, band: PACS.100, wavelength_um: 100.0, no_error_is_limit: true, kind: photometry}
+      - {column: PACS160, error_column: e_PACS160, reference_column: r_PACS160, band: PACS.160, wavelength_um: 160.0, no_error_is_limit: true, kind: photometry}
+      - {column: SPIRE250, error_column: e_SPIRE250, reference_column: r_SPIRE250, band: SPIRE.250, wavelength_um: 250.0, no_error_is_limit: true, kind: photometry}
+      - {column: SPIRE350, error_column: e_SPIRE350, reference_column: r_SPIRE350, band: SPIRE.350, wavelength_um: 350.0, no_error_is_limit: true, kind: photometry}
+      - {column: SPIRE500, error_column: e_SPIRE500, reference_column: r_SPIRE500, band: SPIRE.500, wavelength_um: 500.0, no_error_is_limit: true, kind: photometry}
+
   # --- Added from the pysed master list. Columns below are not verified against live VizieR. ---
 
   # Pan-STARRS1 DR1 mean PSF AB magnitudes. pysed.py lists II/349/ps1 but has no handler for it, so column

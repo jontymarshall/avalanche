@@ -813,3 +813,27 @@ def test_left_out_near_infrared_points_are_recorded_and_shown_as_unused(session)
     assert row.max_wavelength_um == 1.9 and "near-infrared excess" in row.message
     used = {p["wavelength_um"]: p["used"] for p in sed_curves(session, star, GRID)["points"]}
     assert not used[2.159] and not used[3.35] and used[1.662] and used[12.0]
+
+
+def test_compiled_photometry_is_counted_once() -> None:
+    def point(catalog: str, band: str, flux: float, limit: bool = False) -> Photometry:
+        return Photometry(band=band, wavelength_um=70.0, flux_jy=flux, catalog=catalog, is_upper_limit=limit)
+
+    def used(*rows: Photometry) -> list[str]:
+        return sorted(f"{p.catalog}:{p.band}" for p in fit_module.drop_compiled_copies(list(rows)))
+
+    # WISE and IRAS copies are never fitted, even with nothing to replace them
+    assert used(point("cotten2016", "WISE.W3", 0.1), point("cotten2016", "IRAS.60", 0.2)) == []
+    # a value from a paper we have nothing for is used
+    assert used(point("cotten2016", "Spitzer.MIPS70", 0.02)) == ["cotten2016:Spitzer.MIPS70"]
+    # the same filter measured by another source: the other source wins
+    chen = point("spitzer_chen2014", "Spitzer.MIPS70", 0.025)
+    assert used(chen, point("cotten2016", "Spitzer.MIPS70", 0.02)) == ["spitzer_chen2014:Spitzer.MIPS70"]
+    # a limit never turns back into a detection when the values are the same
+    limit = point("spitzer_chen2014", "Spitzer.MIPS70", 0.020, limit=True)
+    assert used(limit, point("cotten2016", "Spitzer.MIPS70", 0.020)) == ["spitzer_chen2014:Spitzer.MIPS70"]
+    # but a different, detected value does join an upper limit
+    assert len(used(limit, point("cotten2016", "Spitzer.MIPS70", 0.008))) == 2
+    # a paper's value replaces the Herschel point-source flux
+    herschel = point("herschel_pacs70", "PACS.70", 0.25)
+    assert used(herschel, point("cotten2016", "PACS.70", 0.31)) == ["cotten2016:PACS.70"]

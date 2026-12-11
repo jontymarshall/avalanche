@@ -268,6 +268,13 @@ are V and colours (`relative_to: Vmag` in catalogs.yaml); errors are the dispers
 `min_error` 0.05 mag (U 0.15), our assumption. N is not read. Data / model medians were within 5% except U (0.88). Database copy
 from before: `data/stardb.before-ducati.sqlite`.
 
+**Cotten & Song (2016)** (`cotten2016`, J/ApJS/225/15/table5, added 2026-12-11): a literature compilation for 1724 infrared-excess
+stars. Every measured flux is stored with its own bibcode (`reference_column` + `config/catalog_references/cotten2016.csv`); the predicted
+fluxes and the authors' T* and R* are not read. It has no limit flag: a MIPS / PACS / SPIRE / IRAS value without an uncertainty is stored
+as an upper limit (`no_error_is_limit`). Its WISE and IRAS values are copies and are never fitted; its MIPS / PACS / SPIRE values count
+as paper values (colour corrected), replace the Herschel point-source catalogs in the same filter, and are left out where another source
+already has that measurement (`fit.drop_compiled_copies`). `Spitzer.MIPS160` (3 stars) has no filter curve.
+
 ## Spitzer IRS spectra
 `ingest/irs.py` and `scripts/export_irs_spectrum.py "<star>"` take a star's merged 5-38 micron spectrum from the IRSA IRS
 Enhanced Products (TAP table `irs_enhv211`, then the `.tbl` it links; CASSIS is behind a bot check and is not used), drop

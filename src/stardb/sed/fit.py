@@ -58,6 +58,12 @@ GAIA_CATALOG = "gaia_dr3"
 # stored (`IRS.<wavelength>um` points) they would count the same data twice
 SPECTRUM_BAND_PREFIX = "IRS."
 SUPERSEDED_BY_SPECTRUM = ("Spitzer.IRS13", "Spitzer.IRS31")
+# A literature compilation (Cotten & Song 2016): its fluxes are copied from other catalogs and papers. See
+# `drop_compiled_copies` for which of them take part in a fit.
+COMPILED_CATALOG = "cotten2016"
+COMPILED_NEVER_FITTED = ("WISE.", "IRAS.")  # copies of AllWISE and IRAS, which have their own rules
+POINT_SOURCE_CATALOG_PREFIX = "herschel_"  # too faint for a resolved disk, so a paper's value is preferred
+SAME_VALUE_TOLERANCE = 0.03  # two fluxes this close (as a fraction) are taken to be one measurement
 FLAME_CATALOG = "gaia_dr3_apsis"  # Gaia FLAME mass and age (astrophysical parameters)
 
 
@@ -100,6 +106,44 @@ def drop_where_a_paper_measured_the_band(rows: list[Photometry]) -> list[Photome
     return [p for p in rows if rules.is_paper(p.catalog) or filter_of(p) not in measured]
 
 
+def drop_compiled_copies(rows: list[Photometry]) -> list[Photometry]:
+    """Count each measurement once where a compilation repeats values that are also stored on their own.
+
+    The compilation's WISE and IRAS values are never fitted. Its Spitzer and Herschel values come from papers:
+    a detection replaces the Herschel point-source catalogs in the same filter, and it is left out where
+    another source has a detection in that filter or the same value (whatever that source calls it), or where
+    it is only a limit and another source has anything there."""
+    mapping = load_mapping()
+
+    def filter_of(row: Photometry) -> str:
+        spec = mapping.spec_for(row.band)
+        return row.band if spec is None else spec.filter
+
+    compiled = [
+        p for p in rows if p.catalog == COMPILED_CATALOG and not p.band.startswith(COMPILED_NEVER_FITTED)
+    ]
+    measured = {filter_of(p) for p in compiled if not p.is_upper_limit}
+    others = [
+        p
+        for p in rows
+        if p.catalog != COMPILED_CATALOG
+        and not (p.catalog.startswith(POINT_SOURCE_CATALOG_PREFIX) and filter_of(p) in measured)
+    ]
+
+    def is_repeat(row: Photometry) -> bool:
+        return any(
+            filter_of(other) == filter_of(row)
+            and (
+                row.is_upper_limit
+                or not other.is_upper_limit
+                or abs(other.flux_jy - row.flux_jy) <= SAME_VALUE_TOLERANCE * row.flux_jy
+            )
+            for other in others
+        )
+
+    return others + [p for p in compiled if not is_repeat(p)]
+
+
 def fit_photometry_rows(star: Star) -> list[Photometry]:
     """The photometry rows the fit uses: positive fluxes, minus saturated magnitudes (no error), star-only
     fluxes, and all points of the catalogs that are never fitted (IRAS, Pan-STARRS1)."""
@@ -112,9 +156,10 @@ def fit_photometry_rows(star: Star) -> list[Photometry]:
         and not p.band.startswith(STAR_ONLY_BAND_PREFIXES)
     ]
     rows = drop_where_a_paper_measured_the_band(rows)
+    rows = drop_compiled_copies([p for p in rows if p.catalog not in NOT_FITTED_CATALOGS])
     if any(p.band.startswith(SPECTRUM_BAND_PREFIX) for p in rows):
         rows = [p for p in rows if p.band not in SUPERSEDED_BY_SPECTRUM]
-    return [p for p in rows if p.catalog not in NOT_FITTED_CATALOGS]
+    return rows
 
 
 def integration_for(row: Photometry) -> BandResponse | None:
