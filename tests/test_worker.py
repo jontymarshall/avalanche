@@ -12,7 +12,7 @@ from avalanchedb.db import init_db, make_engine, make_session_factory
 from avalanchedb.jobs import INTERRUPTED, JobManager, jobs_session_factory
 from avalanchedb.models import JobRecord
 from avalanchedb.work import make_work
-from avalanchedb.worker import Worker, check
+from avalanchedb.worker import Worker, check, heartbeat_path
 
 
 @pytest.fixture
@@ -173,3 +173,8 @@ def test_the_heartbeat_check(tmp_path) -> None:  # noqa: ANN001
     assert check(path) == 1
     path.write_text("garbage")
     assert check(path) == 1
+
+
+def test_the_default_heartbeat_file_is_in_a_folder_that_exists(monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.delenv("AVALANCHEDB_WORKER_HEARTBEAT", raising=False)
+    assert heartbeat_path().parent.is_dir()  # Windows has no /tmp

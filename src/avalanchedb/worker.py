@@ -17,6 +17,7 @@ import logging
 import os
 import signal
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -44,9 +45,11 @@ WorkFor = Callable[[str, str, float | None], Work]
 
 
 def heartbeat_path() -> Path:
+    """The file a running worker touches: AVALANCHEDB_WORKER_HEARTBEAT, else one in the system's temporary
+    folder (`/tmp` in the container; Windows has no `/tmp`)."""
     return Path(
         os.environ.get("AVALANCHEDB_WORKER_HEARTBEAT")
-        or Path(os.environ.get("TMPDIR", "/tmp")) / "avalanchedb-worker.heartbeat"
+        or Path(tempfile.gettempdir()) / "avalanchedb-worker.heartbeat"
     )
 
 
