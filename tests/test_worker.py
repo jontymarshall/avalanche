@@ -7,12 +7,12 @@ from test_api import nothing_found, resolver
 from test_jobs import wait_for
 from test_sed import GRID
 
-from stardb.api import create_app
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.jobs import INTERRUPTED, JobManager, jobs_session_factory
-from stardb.models import JobRecord
-from stardb.work import make_work
-from stardb.worker import Worker, check
+from avalanchedb.api import create_app
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.jobs import INTERRUPTED, JobManager, jobs_session_factory
+from avalanchedb.models import JobRecord
+from avalanchedb.work import make_work
+from avalanchedb.worker import Worker, check
 
 
 @pytest.fixture

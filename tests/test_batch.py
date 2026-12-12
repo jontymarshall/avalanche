@@ -3,10 +3,10 @@ from fastapi.testclient import TestClient
 from test_api import InlineExecutor, add_star, nothing_found, resolver
 from test_dashboard import LocalClient, UnreachableClient
 
-from stardb.api import create_app
-from stardb.dashboard import batch
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.jobs import JobManager
+from avalanchedb.api import create_app
+from avalanchedb.dashboard import batch
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.jobs import JobManager
 
 
 @pytest.fixture
@@ -116,7 +116,7 @@ def test_the_table_shows_a_limited_number_of_rows_and_says_how_many_more() -> No
 
 
 def test_a_surveys_stars_fill_the_names_box(api) -> None:  # noqa: ANN001
-    from stardb.surveys import add_members, upsert_survey
+    from avalanchedb.surveys import add_members, upsert_survey
 
     with api.factory() as session:
         add_members(session, upsert_survey(session, "Test+2026", alias="TEST"), ["HD 2"])

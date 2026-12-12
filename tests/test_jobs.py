@@ -4,9 +4,9 @@ import time
 import pytest
 from test_api import DeferredExecutor, InlineExecutor
 
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.jobs import INTERRUPTED, JobManager, job_workers, jobs_session_factory
-from stardb.models import JobRecord, Star
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.jobs import INTERRUPTED, JobManager, job_workers, jobs_session_factory
+from avalanchedb.models import JobRecord, Star
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ def test_a_running_job_reports_progress_and_clears_it_when_done(factory) -> None
 
 
 def test_jobs_run_a_limited_number_at_a_time(factory, monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.setenv("STARDB_JOB_WORKERS", "2")
+    monkeypatch.setenv("AVALANCHEDB_JOB_WORKERS", "2")
     manager = JobManager(factory)
     lock = threading.Lock()
     running, peak = 0, 0
@@ -76,13 +76,13 @@ def test_jobs_run_a_limited_number_at_a_time(factory, monkeypatch) -> None:  # n
 
 
 def test_the_worker_count_comes_from_the_environment(monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.delenv("STARDB_JOB_WORKERS", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_JOB_WORKERS", raising=False)
     assert job_workers() == 2
-    monkeypatch.setenv("STARDB_JOB_WORKERS", "5")
+    monkeypatch.setenv("AVALANCHEDB_JOB_WORKERS", "5")
     assert job_workers() == 5
-    monkeypatch.setenv("STARDB_JOB_WORKERS", "lots")
+    monkeypatch.setenv("AVALANCHEDB_JOB_WORKERS", "lots")
     assert job_workers() == 2
-    monkeypatch.setenv("STARDB_JOB_WORKERS", "0")
+    monkeypatch.setenv("AVALANCHEDB_JOB_WORKERS", "0")
     assert job_workers() == 1
 
 

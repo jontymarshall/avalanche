@@ -1,6 +1,6 @@
-from stardb.ingest import stored_sources
-from stardb.models import Alias, Photometry, Star
-from stardb.sed.fit import drop_where_a_paper_measured_the_band, fit_photometry_rows
+from avalanchedb.ingest import stored_sources
+from avalanchedb.models import Alias, Photometry, Star
+from avalanchedb.sed.fit import drop_where_a_paper_measured_the_band, fit_photometry_rows
 
 
 def row(band: str, catalog: str, flux: float = 1.0, limit: bool = False) -> Photometry:

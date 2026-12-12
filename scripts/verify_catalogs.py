@@ -4,21 +4,21 @@ Mirrors hold different subsets of VizieR, so name several (tried in turn, first 
 
     uv run python scripts/verify_catalogs.py vizier.nao.ac.jp vizier.china-vo.org
 
-Without arguments it uses the STARDB_VIZIER_SERVER / STARDB_VIZIER_SCHEME settings. When mirrors are given the
-scheme defaults to http, for networks that block HTTPS to VizieR hosts.
+Without arguments it uses the AVALANCHEDB_VIZIER_SERVER / AVALANCHEDB_VIZIER_SCHEME settings. When mirrors are
+given the scheme defaults to http, for networks that block HTTPS to VizieR hosts.
 """
 
 import os
 import sys
 
-from stardb.catalogs import load_catalogs
-from stardb.ingest.vizier import catalog_columns, missing_columns
+from avalanchedb.catalogs import load_catalogs
+from avalanchedb.ingest.vizier import catalog_columns, missing_columns
 
 
 def main() -> None:
     if sys.argv[1:]:
-        os.environ["STARDB_VIZIER_SERVER"] = ",".join(sys.argv[1:])
-        os.environ.setdefault("STARDB_VIZIER_SCHEME", "http")
+        os.environ["AVALANCHEDB_VIZIER_SERVER"] = ",".join(sys.argv[1:])
+        os.environ.setdefault("AVALANCHEDB_VIZIER_SCHEME", "http")
     for catalog in load_catalogs():
         if not catalog.columns:
             print(f"{catalog.key:22} skipped (no columns configured)")

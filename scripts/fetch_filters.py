@@ -10,10 +10,10 @@ script exits with status 1.
 import argparse
 import sys
 
-from stardb.filters.alma import alma_filters
-from stardb.filters.bands import wanted_filters
-from stardb.filters.library import FILTER_DIR, load_library, tophat_filter, write_filter
-from stardb.filters.svo import FilterNotFoundError, fetch_svo_filter
+from avalanchedb.filters.alma import alma_filters
+from avalanchedb.filters.bands import wanted_filters
+from avalanchedb.filters.library import FILTER_DIR, load_library, tophat_filter, write_filter
+from avalanchedb.filters.svo import FilterNotFoundError, fetch_svo_filter
 
 # Spitzer IRS band-average windows of Chen et al. (2014), after Beichman et al. (2006), in micron
 IRS_WINDOWS = {"Spitzer/IRS.13": (8.5, 13.0), "Spitzer/IRS.31": (30.0, 34.0)}

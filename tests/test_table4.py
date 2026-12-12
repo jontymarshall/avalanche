@@ -14,11 +14,11 @@ import numpy as np
 import pytest
 from sqlalchemy import select
 
-from stardb.ingest.vizier import tycho2_to_johnson
-from stardb.models import Photometry, SedFit, Star
-from stardb.sed.fit import fit_star_sed
-from stardb.sed.phoenix import grid_available, load_grid
-from stardb.sed.stellar import _model_flux
+from avalanchedb.ingest.vizier import tycho2_to_johnson
+from avalanchedb.models import Photometry, SedFit, Star
+from avalanchedb.sed.fit import fit_star_sed
+from avalanchedb.sed.phoenix import grid_available, load_grid
+from avalanchedb.sed.stellar import _model_flux
 
 pytestmark = pytest.mark.skipif(not grid_available(), reason="needs a PHOENIX grid (config/phoenix_grid.npz)")
 
@@ -105,7 +105,7 @@ def table4_star() -> Star:
 
 @pytest.fixture(scope="module")
 def fitted(tmp_path_factory):  # noqa: ANN001, ANN201
-    from stardb.db import init_db, make_engine, make_session_factory
+    from avalanchedb.db import init_db, make_engine, make_session_factory
 
     engine = make_engine(f"sqlite:///{tmp_path_factory.mktemp('table4') / 't4.sqlite'}")
     init_db(engine)

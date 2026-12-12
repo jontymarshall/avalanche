@@ -13,8 +13,8 @@ import argparse
 import logging
 from pathlib import Path
 
-from stardb.sed import btnextgen
-from stardb.sed.phoenix import file_checksum, save_grid
+from avalanchedb.sed import btnextgen
+from avalanchedb.sed.phoenix import file_checksum, save_grid
 
 
 def main() -> None:
@@ -25,7 +25,7 @@ def main() -> None:
     parser.add_argument("--cache-only", action="store_true")
     arguments = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    logging.getLogger("stardb.sed.btnextgen").setLevel(logging.WARNING)
+    logging.getLogger("avalanchedb.sed.btnextgen").setLevel(logging.WARNING)
 
     grid = btnextgen.build_grid(arguments.source)
     print(

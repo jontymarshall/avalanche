@@ -1,8 +1,9 @@
-"""Runs the database code against a real PostgreSQL. Skipped unless STARDB_TEST_POSTGRES_URL names a SCRATCH
-database: each test empties its `public` schema first. For example, with Docker:
+"""Runs the database code against a real PostgreSQL. Skipped unless AVALANCHEDB_TEST_POSTGRES_URL names a
+SCRATCH database: each test empties its `public` schema first. For example, with Docker:
 
-    docker run --rm -d -p 5433:5432 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=stardb_test postgres:17-alpine
-    export STARDB_TEST_POSTGRES_URL=postgresql://postgres:test@127.0.0.1:5433/stardb_test
+    docker run --rm -d -p 5433:5432 -e POSTGRES_PASSWORD=test -e POSTGRES_DB=avalanchedb_test \\
+        postgres:17-alpine
+    export AVALANCHEDB_TEST_POSTGRES_URL=postgresql://postgres:test@127.0.0.1:5433/avalanchedb_test
     uv run pytest tests/test_postgres.py
 """
 
@@ -17,14 +18,14 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import text
 
-from stardb import migrate
-from stardb.db import Base, init_db, make_engine, make_session_factory, normalize_url
-from stardb.jobs import JobManager
-from stardb.models import Alias, JobRecord, Star
+from avalanchedb import migrate
+from avalanchedb.db import Base, init_db, make_engine, make_session_factory, normalize_url
+from avalanchedb.jobs import JobManager
+from avalanchedb.models import Alias, JobRecord, Star
 
-URL = os.environ.get("STARDB_TEST_POSTGRES_URL")
+URL = os.environ.get("AVALANCHEDB_TEST_POSTGRES_URL")
 pytestmark = pytest.mark.skipif(
-    not URL, reason="set STARDB_TEST_POSTGRES_URL to a scratch PostgreSQL database"
+    not URL, reason="set AVALANCHEDB_TEST_POSTGRES_URL to a scratch PostgreSQL database"
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -40,7 +41,7 @@ def engine():  # noqa: ANN201
 
 
 def test_init_db_refuses_an_unmigrated_database_and_accepts_a_migrated_one(engine) -> None:  # noqa: ANN001
-    with pytest.raises(RuntimeError, match="stardb.migrate upgrade"):
+    with pytest.raises(RuntimeError, match="avalanchedb.migrate upgrade"):
         init_db(engine)
     migrate.upgrade(engine)
     init_db(engine)

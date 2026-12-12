@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from stardb.sed import phoenix
+from avalanchedb.sed import phoenix
 
 
 def tiny_grid() -> phoenix.PhoenixGrid:

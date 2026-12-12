@@ -1,7 +1,7 @@
 # Avalanche: Stars and Circumstellar Disks Database + Dashboard
 
-The project is called **Avalanche**. Its Python package, commands, environment variables and database keep the
-name `stardb` (the repository is `dust_cloud`). `README.md` is the guide for users.
+The project is called **Avalanche**. Its Python package, commands, environment variables and database use the
+name `avalanchedb` (the repository is `dust_cloud`). `README.md` is the guide for users.
 
 Local database of stars and their circumstellar (mainly debris) disks. The data is assembled from SIMBAD and VizieR
 via `astroquery` and served through a FastAPI backend and a Plotly Dash dashboard.
@@ -10,7 +10,7 @@ See `PROJECT_CONTEXT.md` for the full decision log.
 ## Stack
 - Python 3.12, managed with **uv** (`uv sync`, `uv run ...`).
 - SQLAlchemy 2.x ORM on **PostgreSQL** (see PostgreSQL); this machine was switched on 2026-12-11, so
-  `data/stardb.sqlite` here is stale. SQLite remains the fallback with no database address, and what the tests use.
+  `data/avalanchedb.sqlite` here is stale. SQLite remains the fallback with no database address, and what the tests use.
   Keep the SQL portable to both. Open the live database with `make_engine(database_url())`: `make_engine()` with no
   argument always opens the SQLite file.
 - FastAPI (API), Plotly Dash (dashboard), astroquery (SIMBAD/VizieR), pandas/numpy.
@@ -24,24 +24,24 @@ uv run ruff check --fix .    # lint
 uv run ruff format .         # format
 ```
 
-API: `uv run uvicorn stardb.api:create_default_app --factory` (docs at /docs). No GET starts a job (unknown star: 404);
+API: `uv run uvicorn avalanchedb.api:create_default_app --factory` (docs at /docs). No GET starts a job (unknown star: 404);
 `POST /jobs {"action": "fetch"|"refresh"|"fit", "name": ...}`; filters on `/stars` are
 `min_<column>`, `max_<column>`, `has_<column>=true`, `<column>=value`, `q=<name part>`, `sort`, `desc`, `limit`, `offset`,
 `columns=a,b` (columns: `/stars/columns`, kinds: `/stars/schema`). `/stars/points?columns=...` gives every match as one
 list per column (for plots) and `/stars.csv` every match as a CSV file; both take the same filters, without paging.
 Tests use httpx (dev dependency) with fake resolver/query and an inline job executor.
-**Login and roles** (`stardb/auth.py`): a visitor is a **guest** (no sign-in), a **user** or an **admin**. Guest: `GET /star`, `/sed`,
+**Login and roles** (`avalanchedb/auth.py`): a visitor is a **guest** (no sign-in), a **user** or an **admin**. Guest: `GET /star`, `/sed`,
 `/surveys`, and `/stars` / `/stars/points` with `survey=<key or alias>` and no other filter (a guest sees only predefined samples; the dashboard
 sends a guest the survey and the sort only). User: also every filter, `names=` (a list of stored stars), `/stars.csv`, and the dashboard's
 JSON / CSV downloads. Admin: also `POST /jobs`, `/jobs/batch`, `/ingest`, `GET /jobs*`, `/ingest/sources`, `POST /surveys` and
 `/surveys/{key}/members`, and the Administration page. Accounts are rows of `users` (salted scrypt hash, role, disabled flag;
-`python -m stardb.auth add-user|set-password|set-role|disable-user|list-users`, passwords of 10+ characters). `POST /auth/login` checks a password
-(5 failures per name in 5 minutes: 429) and returns a session token (name + expiry signed with `STARDB_SECRET_KEY`, 12 h); the role is read from
-the account on every request, so a disabled or demoted account loses access at once. API tokens (`STARDB_API_TOKENS`, `name:sha256`; `python -m
-stardb.auth new <name>`) remain for programs and are admins. With no accounts and no API tokens the API is open and everyone is an admin
-(`/health` shows `writes: open`); `stardb.serve` refuses to listen beyond this machine in that state unless `STARDB_ALLOW_OPEN=1`.
-The dashboard keeps each visitor's session token in their own Flask session cookie (signed with `STARDB_SECRET_KEY`; the old shared
-`STARDB_API_TOKEN` is gone) and every API call is made as that visitor (`dashboard/client.py`, `dashboard/account.py`). Hiding a page or button
+`python -m avalanchedb.auth add-user|set-password|set-role|disable-user|list-users`, passwords of 10+ characters). `POST /auth/login` checks a password
+(5 failures per name in 5 minutes: 429) and returns a session token (name + expiry signed with `AVALANCHEDB_SECRET_KEY`, 12 h); the role is read from
+the account on every request, so a disabled or demoted account loses access at once. API tokens (`AVALANCHEDB_API_TOKENS`, `name:sha256`; `python -m
+avalanchedb.auth new <name>`) remain for programs and are admins. With no accounts and no API tokens the API is open and everyone is an admin
+(`/health` shows `writes: open`); `avalanchedb.serve` refuses to listen beyond this machine in that state unless `AVALANCHEDB_ALLOW_OPEN=1`.
+The dashboard keeps each visitor's session token in their own Flask session cookie (signed with `AVALANCHEDB_SECRET_KEY`; the old shared
+`AVALANCHEDB_API_TOKEN` is gone) and every API call is made as that visitor (`dashboard/client.py`, `dashboard/account.py`). Hiding a page or button
 is a convenience: the API checks the role again. Names are limited to 100 printable characters.
 **Jobs** are rows of the `jobs` table (`models.JobRecord`: action, star name, status, message, who started it, created / started / finished times),
 kept after they end, so a restart loses no history and the table is the audit trail. `JobManager.recover_interrupted()` (called by
@@ -49,34 +49,34 @@ kept after they end, so a restart loses no history and the table is the audit tr
 text is memory only. On SQLite the table is in its own file, `<database>.jobs.sqlite` (`jobs_session_factory`), because a job holds the main
 file's write lock while it fetches and queueing another must not wait; on PostgreSQL it shares the database. SQLite connections wait up to
 30 s for a lock and use WAL.
-**Worker**: by default the API process runs the jobs on its own threads (inline). With `STARDB_JOBS=external` it only queues them, and
-`uv run python -m stardb.worker` (any number, each with its own stable `STARDB_WORKER_ID`, default "worker"; `STARDB_JOB_WORKERS` jobs at
-once each) takes the oldest queued job with an atomic claim (`JobManager.claim_next`), runs it (`stardb/work.py`, shared with the API) and
+**Worker**: by default the API process runs the jobs on its own threads (inline). With `AVALANCHEDB_JOBS=external` it only queues them, and
+`uv run python -m avalanchedb.worker` (any number, each with its own stable `AVALANCHEDB_WORKER_ID`, default "worker"; `AVALANCHEDB_JOB_WORKERS` jobs at
+once each) takes the oldest queued job with an atomic claim (`JobManager.claim_next`), runs it (`avalanchedb/work.py`, shared with the API) and
 takes the next. Progress is written to the table (except when the table shares one SQLite file with the jobs' sessions) so the API
 shows it. At start-up a worker fails only the jobs its own previous run left running, never queued jobs or other workers' jobs; on
-SIGTERM it finishes running jobs (`STARDB_STOP_GRACE`, default 120 s). `/health` reports `queued_jobs` and `oldest_queued_seconds`
-(a growing queue means no worker is running); `python -m stardb.worker check` reads the heartbeat file (the Docker health check).
+SIGTERM it finishes running jobs (`AVALANCHEDB_STOP_GRACE`, default 120 s). `/health` reports `queued_jobs` and `oldest_queued_seconds`
+(a growing queue means no worker is running); `python -m avalanchedb.worker check` reads the heartbeat file (the Docker health check).
 Jobs cannot be cancelled, and a job killed mid-run is marked failed, not retried.
 **Switching this machine to PostgreSQL**: `uv run python scripts/switch_to_postgres.py` (app stopped, Docker Desktop running) puts a
 random password in `.env`, starts the `db` container (published on 127.0.0.1:5432), migrates, copies the SQLite data, and writes
-`data/database.url`, which `db.database_url` uses when neither `DATABASE_URL` nor `STARDB_DB` is set. Delete that file to go back.
-**PostgreSQL**: set `DATABASE_URL=postgresql://user:password@host/stardb` (wins over `STARDB_DB`; `db.database_url`, pool size
-`STARDB_DB_POOL`, default 10, connections tested before use). Its schema is changed only by Alembic migrations (`migrations/`,
-baseline `0001`): `uv run python -m stardb.migrate upgrade` on every deploy (`check`, `stamp` also exist, `stardb/migrate.py`).
+`data/database.url`, which `db.database_url` uses when neither `DATABASE_URL` nor `AVALANCHEDB_DB` is set. Delete that file to go back.
+**PostgreSQL**: set `DATABASE_URL=postgresql://user:password@host/avalanchedb` (wins over `AVALANCHEDB_DB`; `db.database_url`, pool size
+`AVALANCHEDB_DB_POOL`, default 10, connections tested before use). Its schema is changed only by Alembic migrations (`migrations/`,
+baseline `0001`): `uv run python -m avalanchedb.migrate upgrade` on every deploy (`check`, `stamp` also exist, `avalanchedb/migrate.py`).
 `init_db` never alters a server database and the API refuses to start on one that is not at the current revision. SQLite files
 keep the automatic create-and-add-columns path. A change to `models.py` needs `uv run alembic revision --autogenerate -m "..."`
 against a database at the previous revision (DATABASE_URL), a read of the file, and a commit; `tests/test_migrations.py` fails when
 models and migrations differ. Free-text columns are `Text` (PostgreSQL enforces `String(n)`). `scripts/sqlite_to_postgres.py
 <file>` copies a SQLite database (and its jobs file) into an empty migrated PostgreSQL and checks the row counts.
-`scripts/postgres_roles.sql` makes `stardb_app` (writes, for `DATABASE_URL`) and `stardb_readonly` (`DATABASE_URL_READONLY`: requests
+`scripts/postgres_roles.sql` makes `avalanchedb_app` (writes, for `DATABASE_URL`) and `avalanchedb_readonly` (`DATABASE_URL_READONLY`: requests
 read through it, only jobs write); `scripts/backup_postgres.sh` takes a `pg_dump` and deletes old ones. Docker: `docker compose
 --profile postgres up -d` adds the `db` and a daily `backup` service (steps in `docker-compose.yml`). `tests/test_postgres.py`
-runs against a real server when `STARDB_TEST_POSTGRES_URL` names a scratch database (verified 2026-11-04 on PostgreSQL 16: migrate,
+runs against a real server when `AVALANCHEDB_TEST_POSTGRES_URL` names a scratch database (verified 2026-11-04 on PostgreSQL 16: migrate,
 copy, a SED-fit job, the read-only role).
-Dashboard: `uv run python -m stardb.serve` starts the API (:8000) and the dashboard (:8050) together; the pages only
+Dashboard: `uv run python -m avalanchedb.serve` starts the API (:8000) and the dashboard (:8050) together; the pages only
 work while both processes run (a page left open after they stop does nothing, and shows an API warning if only the API
-is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
-`STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
+is down). Or start them apart: the API as above, then `uv run python -m avalanchedb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
+`AVALANCHEDB_API_URL`, default http://127.0.0.1:8000; `AVALANCHEDB_DB=<file>` points the API at another SQLite file).
 The dashboard is titled **Avalanche** (`app.SITE_NAME`, `SITE_TAGLINE`).
 Dashboard pages: `/?star=HD%2010647` ("Single": one star; fetch / refresh / re-fit buttons for admins, JSON download for users),
 `/sample` (was `/group`; the old address still works: a Surveys box (predefined samples; a guest always has one, REASONS first), a Names box (users:
@@ -118,9 +118,9 @@ photometry (the Stromgren indices); text columns appear only where categories ma
 uv was installed by winget. If `uv` is not on PATH, restart the shell.
 
 Network: this machine cannot reach the CDS (Strasbourg) servers. The defaults are the Harvard mirrors, `simbad.harvard.edu` and
-`vizier.cfa.harvard.edu` (both answer over HTTPS, checked 2026-11-18); set `STARDB_SIMBAD_SERVER` / `STARDB_VIZIER_SERVER` for the CDS
+`vizier.cfa.harvard.edu` (both answer over HTTPS, checked 2026-11-18); set `AVALANCHEDB_SIMBAD_SERVER` / `AVALANCHEDB_VIZIER_SERVER` for the CDS
 ones (`simbad.cds.unistra.fr`, `vizier.cds.unistra.fr`). Other VizieR mirrors need plain HTTP and hold fewer catalogs:
-`STARDB_VIZIER_SERVER=vizier.nao.ac.jp,vizier.china-vo.org STARDB_VIZIER_SCHEME=http` (servers are tried in turn).
+`AVALANCHEDB_VIZIER_SERVER=vizier.nao.ac.jp,vizier.china-vo.org AVALANCHEDB_VIZIER_SCHEME=http` (servers are tried in turn).
 Mirrors hold different catalogs and report a down database as an empty table with an error inside, which
 `ingest/vizier.py` records as a fetch with status "error", never "no_match". Gaia DR3 is read instead from the ESA archive over
 TAP (`service: tap` in catalogs.yaml; HTTPS works), with sources moved back to J2000 by proper motion before
@@ -130,45 +130,45 @@ SIMBAD matches names case- and whitespace-insensitively, but only registered ide
 
 ## Docker
 `docker compose up --build` runs the API (:8000) and the dashboard (:8050) in one container (`Dockerfile`,
-`docker-compose.yml`; python:3.12-slim, uv with the lock file, non-root user, health check `python -m stardb.serve check`).
-`./data` on the host is mounted at `/app/data` and holds `stardb.sqlite`. The SED fit needs no PHOENIX model files: the binned
+`docker-compose.yml`; python:3.12-slim, uv with the lock file, non-root user, health check `python -m avalanchedb.serve check`).
+`./data` on the host is mounted at `/app/data` and holds `avalanchedb.sqlite`. The SED fit needs no PHOENIX model files: the binned
 grid (2.4 MB) is committed as `config/phoenix_grid.npz` and copied into the image, with its SHA-256 in `config/phoenix_grid.sha256`
 (`phoenix.load_grid`: `data/phoenix_grid.npz` if present, else the committed copy, checked, else built from `data/phoenix/`, else a
 clear error). Rebuild it from the 3.5 GB files only to change the grid, then update the checksum.
-Compose passes `STARDB_SIMBAD_SERVER`, `STARDB_VIZIER_SERVER`, `STARDB_VIZIER_SCHEME`, `ADS_API_TOKEN` and the
-`STARDB_FETCH_WORKERS` / `STARDB_JOB_WORKERS` / `STARDB_CACHE_DAYS` settings from the shell or a `.env` file. There is no
-login unless tokens are set (see Login), so the ports are published on 127.0.0.1 only. Run exactly one `stardb` container (inline mode
-it owns the jobs and fails any left over from the last run at start-up); with `STARDB_JOBS=external docker compose --profile worker up -d`
-a `worker` container (same image, `python -m stardb.worker`) runs them instead. `STARDB_DATA_DIR` moves the data folder.
-`stardb.serve` listens on `STARDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress.
+Compose passes `AVALANCHEDB_SIMBAD_SERVER`, `AVALANCHEDB_VIZIER_SERVER`, `AVALANCHEDB_VIZIER_SCHEME`, `ADS_API_TOKEN` and the
+`AVALANCHEDB_FETCH_WORKERS` / `AVALANCHEDB_JOB_WORKERS` / `AVALANCHEDB_CACHE_DAYS` settings from the shell or a `.env` file. There is no
+login unless tokens are set (see Login), so the ports are published on 127.0.0.1 only. Run exactly one `avalanchedb` container (inline mode
+it owns the jobs and fails any left over from the last run at start-up); with `AVALANCHEDB_JOBS=external docker compose --profile worker up -d`
+a `worker` container (same image, `python -m avalanchedb.worker`) runs them instead. `AVALANCHEDB_DATA_DIR` moves the data folder.
+`avalanchedb.serve` listens on `AVALANCHEDB_HOST` (default 127.0.0.1) and serves the dashboard with waitress.
 The image is built in two stages from `python:3.12-slim` pinned by digest (update steps in the Dockerfile; git and the build tools stay in
 the first stage; `pyphot` is the extra `filters`, left out of the image, 1.21 GB since 2026-12-11, mostly numba/llvmlite, scipy, pandas, plotly; the build leaves out matplotlib (listed by
 miepython, unused) and deletes the libraries' test suites (not `astropy/tests`, which astropy imports), source maps, type stubs and C
-sources: 1.55 GB without that. Checked in the trimmed image: fit and fetch jobs, API, star and sample pages, PDF text). `stardb` and `worker` run as uid 10001 (`STARDB_UID`; on Linux `./data` must be writable by it) with a read-only root
+sources: 1.55 GB without that. Checked in the trimmed image: fit and fetch jobs, API, star and sample pages, PDF text). `avalanchedb` and `worker` run as uid 10001 (`AVALANCHEDB_UID`; on Linux `./data` must be writable by it) with a read-only root
 filesystem (only `/tmp` and `/app/data` are written; HOME and the numba / astropy caches are in `/tmp`), no capabilities, no new
-privileges, a process and memory limit (`STARDB_MEM_LIMIT`, default 6g), an init process and size-capped logs. **Built and run 2026-11-04**
+privileges, a process and memory limit (`AVALANCHEDB_MEM_LIMIT`, default 6g), an init process and size-capped logs. **Built and run 2026-11-04**
 (Docker Desktop, Windows): both containers healthy, a fit queued through the API ran in the worker, writes outside `/tmp` and `/app/data`
 refused, no capabilities. Not tried: the `db` and `backup` services, Linux bind-mount permissions, a proxy in front.
 
 ## Architecture
 ```
 config/catalogs.yaml        catalog → VizieR ID (or TAP table), columns, units, parameter names
-src/stardb/models.py        SQLAlchemy schema (stars, aliases, catalog_fetches, measurements, photometry, disks)
-src/stardb/db.py            engine/session factory, init_db() (also adds columns an older SQLite file lacks)
-src/stardb/migrate.py       Alembic migrations (migrations/): upgrade / check / stamp for PostgreSQL
-src/stardb/catalogs.py      load and validate catalogs.yaml
-src/stardb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py, limits.py (rate limits per service)
-src/stardb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)
-src/stardb/filters/         library.py (filter curves in config/filters/), bands.py (band name -> filter -> weights),
-                            svo.py (download), alma.py (spectral-window filters); python -m stardb.filters missing
-src/stardb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
-src/stardb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry(), query_stars(), star_detail()
-src/stardb/jobs.py          JobManager: queue, claim and run fetch / refresh / fit jobs (jobs table), one session each
-src/stardb/work.py          make_work(): what a fetch, refresh or fit job does (used by the API and the worker)
-src/stardb/worker.py        `python -m stardb.worker`: runs queued jobs in its own process
-src/stardb/api.py           FastAPI: /star/{name}, /sed/{name} (plot curves), /stars (filters), /jobs, /health
-src/stardb/sed/curves.py    sed_curves(): photometry points and fitted curves rebuilt from stored values (no refit)
-src/stardb/dashboard/       Dash: app.py (routing, single-star page `/`), group_page.py (layout + callbacks of `/group`),
+src/avalanchedb/models.py        SQLAlchemy schema (stars, aliases, catalog_fetches, measurements, photometry, disks)
+src/avalanchedb/db.py            engine/session factory, init_db() (also adds columns an older SQLite file lacks)
+src/avalanchedb/migrate.py       Alembic migrations (migrations/): upgrade / check / stamp for PostgreSQL
+src/avalanchedb/catalogs.py      load and validate catalogs.yaml
+src/avalanchedb/ingest/          simbad.py (resolver), vizier.py (catalog fetch), pipeline.py, limits.py (rate limits per service)
+src/avalanchedb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): load one paper's curated CSV (config/papers/)
+src/avalanchedb/filters/         library.py (filter curves in config/filters/), bands.py (band name -> filter -> weights),
+                            svo.py (download), alma.py (spectral-window filters); python -m avalanchedb.filters missing
+src/avalanchedb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
+src/avalanchedb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry(), query_stars(), star_detail()
+src/avalanchedb/jobs.py          JobManager: queue, claim and run fetch / refresh / fit jobs (jobs table), one session each
+src/avalanchedb/work.py          make_work(): what a fetch, refresh or fit job does (used by the API and the worker)
+src/avalanchedb/worker.py        `python -m avalanchedb.worker`: runs queued jobs in its own process
+src/avalanchedb/api.py           FastAPI: /star/{name}, /sed/{name} (plot curves), /stars (filters), /jobs, /health
+src/avalanchedb/sed/curves.py    sed_curves(): photometry points and fitted curves rebuilt from stored values (no refit)
+src/avalanchedb/dashboard/       Dash: app.py (routing, single-star page `/`), group_page.py (layout + callbacks of `/group`),
                             group.py (filters, table, scatter, histogram), client.py (API client), view.py (text/rows),
                             figures.py (SED figure), assets/style.css. Reads only through the API.
 tests/                      pytest; recorded/fixture API responses, no live network
@@ -183,18 +183,18 @@ the star stays; a star already stored is never refitted by a fetch). `uv run pyt
 fits every stored star with no fit (about 5 s each, resumable, report in `data/fit_report.csv`).
 
 ## Fetching: concurrency, rate limits, cache
-A star's catalogs are queried at the same time (`vizier.fetch_all_catalogs`: up to `STARDB_FETCH_WORKERS`, default 6, threads
+A star's catalogs are queried at the same time (`vizier.fetch_all_catalogs`: up to `AVALANCHEDB_FETCH_WORKERS`, default 6, threads
 that only do network work; results are stored one by one on the calling thread, which owns the session). Every request goes
 through the limiter of its service (`ingest/limits.py`): `simbad`, `vizier:<mirror host>`, `tap:<host>`; defaults 0.3 s
 apart / 2 at once (SIMBAD), 0.2 s / 3 (each VizieR mirror), 0.5 s / 2 (each TAP archive); override with
-`STARDB_RATE_SIMBAD|VIZIER|TAP="<min interval s>,<max concurrent>"`. Background jobs run `STARDB_JOB_WORKERS` (default 1 on
+`AVALANCHEDB_RATE_SIMBAD|VIZIER|TAP="<min interval s>,<max concurrent>"`. Background jobs run `AVALANCHEDB_JOB_WORKERS` (default 1 on
 SQLite, which has one writer; 2 on PostgreSQL) at a time and report progress ("7 of 22 catalogs (allwise)"). `refresh_star(max_age_days=N)` keeps catalogs fetched within
 N days that did not fail (errors are always retried); the API's single refresh queries everything unless `max_age_days` is
-given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown stars) uses `STARDB_CACHE_DAYS` (default 30).
+given, and `POST /jobs/batch` (one job per name; refresh and fit skip unknown stars) uses `AVALANCHEDB_CACHE_DAYS` (default 30).
 
 ## Data model rules
 - Canonical identity: SIMBAD `oid` (unique) + `main_id`. Every queried name is stored in `aliases`. Lookups use
-  `stardb.names.name_key` (stored as `aliases.name_key`, migration 0003, back-filled for SQLite files at start-up): it ignores
+  `avalanchedb.names.name_key` (stored as `aliases.name_key`, migration 0003, back-filled for SQLite files at start-up): it ignores
   case, spaces (`HD10647`), leading zeros, `*` / `V*` / `NAME` prefixes, Greek letters (`alpha` / `α` -> `alf`) and constellation
   names (`Ceti` -> `Cet`), so `HD10647`, `hd 010647` and `* q1 Eri` find the stored star; an exact alias still wins. Name
   comparisons for jobs, batches and paper / SONS / REASONS labels use the key too.
@@ -248,10 +248,10 @@ It loads the requested objects' rows from the reviewed `config/papers/<bibcode>.
 `ADS_API_TOKEN`; certificates are checked with the operating system's store because ADS omits its intermediate
 certificate; or pass `pdf_path`), and passes the PDF's text (pdfplumber) to **Claude Code** (`claude -p`, `ingest/extract.py`;
 decided 2026-12-11: the API cost too much per paper), then writes the machine-read CSV and loads it straight away. Claude Code
-runs with no tools (the paper is untrusted), `--safe-mode`, a JSON schema, model `claude-sonnet-5-5` (chosen 2026-12-11; `STARDB_CLAUDE_MODEL`;
-`STARDB_CLAUDE_BIN`, `STARDB_CLAUDE_TIMEOUT` 900 s). It uses the plan of whoever signed it in (`/login`, or
+runs with no tools (the paper is untrusted), `--safe-mode`, a JSON schema, model `claude-sonnet-5-5` (chosen 2026-12-11; `AVALANCHEDB_CLAUDE_MODEL`;
+`AVALANCHEDB_CLAUDE_BIN`, `AVALANCHEDB_CLAUDE_TIMEOUT` 900 s). It uses the plan of whoever signed it in (`/login`, or
 `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`); `ANTHROPIC_API_KEY` is hidden from it unless
-`STARDB_CLAUDE_USE_API_KEY=1`. Anthropic's terms do not allow a service to run other people's requests on a Free / Pro / Max
+`AVALANCHEDB_CLAUDE_USE_API_KEY=1`. Anthropic's terms do not allow a service to run other people's requests on a Free / Pro / Max
 login (code.claude.com/docs/en/legal-and-compliance, read 2026-12-11): a shared deployment uses an API key, or papers are read
 locally and their checked CSVs committed to `config/papers/`. Docker: `INSTALL_CLAUDE_CODE=1 docker compose build` adds it
 (apt, signing key checked). One reading per paper (a lock; a failure is not retried for 10 minutes). Only measured values are
@@ -268,13 +268,13 @@ the prompt was tuned on it.
 Values the code derives itself after ingestion are not taken from papers: dust temperature T_dust, λ0, β, R_bb, f_d,
 dust mass and the stellar parameters (lstar, tstar, rstar, mstar). Leave them out of the CSVs. Goal: the code fits the
 SED itself and produces one self-consistent set of these values; paper values are not a source for them.
-(Done by `stardb/sed/`; the REASONS ingest leaves these columns out.) Values are filed under `source_key` (default `paper_<bibcode>`).
+(Done by `avalanchedb/sed/`; the REASONS ingest leaves these columns out.) Values are filed under `source_key` (default `paper_<bibcode>`).
 
 **Ducati (2002)** (`ducati2002`, II/237, added 2026-12-10): Johnson U to M for bright stars; all its points are left out of a star's fit when the fit is poor with them and good
 without (`left_out_bands` = `ducati2002:*`: combined binary light for gam Vir, wrong values for Ross 128) (128 of the stored stars matched). Columns
 are V and colours (`relative_to: Vmag` in catalogs.yaml); errors are the dispersions of J-M (`error_scale: 0.01`) floored at
 `min_error` 0.05 mag (U 0.15), our assumption. N is not read. Data / model medians were within 5% except U (0.88). Database copy
-from before: `data/stardb.before-ducati.sqlite`.
+from before: `data/avalanchedb.before-ducati.sqlite`.
 
 **Cotten & Song (2016)** (`cotten2016`, J/ApJS/225/15/table5, added 2026-12-11): a literature compilation for 1724 infrared-excess
 stars. Every measured flux is stored with its own bibcode (`reference_column` + `config/catalog_references/cotten2016.csv`); the predicted
@@ -292,7 +292,7 @@ source key `paper_IRSA-IRS-Enhanced`), loaded by every refresh of the star. Done
 holds the Lovell et al. (2021) Table 4 values that the database lacked (ALMA Band 7 856 micron, ATCA 6.76 mm, SPIRE 504 micron).
 Where binned IRS points exist, the Chen+2014 IRS13/IRS31 band averages (made from the same spectrum) are left out of the fit.
 
-## SED fitting (`stardb/sed/`)
+## SED fitting (`avalanchedb/sed/`)
 `fit_star_sed(session, star)` (and `fit_all_stars`) is the only source of lstar/rstar/tstar/mstar, T_dust, R_bb, f_d,
 dust mass, lambda0 and beta. Needs the star's adopted distance and its photometry. Uses lmfit throughout; errors are
 16th/84th percentiles of draws from the fit covariance plus the distance and luminosity errors. Disk fits draw through
@@ -318,12 +318,12 @@ given for f_d or the mass.
   stored in `stellar_fits.max_wavelength_um` (migration 0007) and in the message; the points left out are shown as unused,
   and no fit models their excess (the disk fits start beyond 4 micron). Applied to the database: 32 stars use a cut, 21 of
   them now have chi2/dof of 10 or less; after the Gaia rule 50 stars are still above 10. HD 113766A (same photometry as HD 113766) was
-  removed from the database and its names moved to HD 113766 (copy before both: `data/stardb.before-near-ir.sqlite`).
+  removed from the database and its names moved to HD 113766 (copy before both: `data/avalanchedb.before-near-ir.sqlite`).
 - **Bad W2** (`stellar.bad_w2_position`, 2026-12-10): for a poor stellar fit (chi2/dof above 10, or points left out) with W1 at
   least 20% above the star, W2 is left out of the disk fits (and shown as unused) if it lies at least 20% further above the
   star than W3 does; a rising excess is dust and stays. It is recorded in `stellar_fits.left_out_bands`. 5 stars: HD 46273,
   eps02 Lyr B, AT Mic, HD 4378 (now too few points for a disk fit), HD 46375. W1 itself is not removed.
-- **Model grid** (`sed/grids.py`): `STARDB_MODEL_GRID=btnextgen` (the default since 2026-12-10) or `phoenix` picks the stellar model grid; both have the
+- **Model grid** (`sed/grids.py`): `AVALANCHEDB_MODEL_GRID=btnextgen` (the default since 2026-12-10) or `phoenix` picks the stellar model grid; both have the
   `PhoenixGrid` layout and `grid.name` is recorded in `stellar_fits.model_grid`. BT-NextGen (Allard et al., AGSS2009; `sed/btnextgen.py`, built
   from the SVO `.tgz` of models by `scripts/build_btnextgen_grid.py`, about 15 minutes, committed as `config/btnextgen_grid.npz`, 11.7 MB, SHA-256
   in `config/btnextgen_grid.sha256`) covers Teff 3000-30000 K (92 values), log g 3.0-5.0 and [M/H] -0.5 (alpha +0.2: the only complete set), 0.0 and
@@ -333,7 +333,7 @@ given for f_d or the mass.
   chi2/dof 604 -> 2.9) but those at the 3000 K floor stay there (BT-NextGen starts at 3000 K too). BT-NextGen is now the default and the
   database is refitted with it (2026-12-10: 1,080 stars fitted, 15 with too few points, 4 with no distance; 91 of the 96 stars that sat at PHOENIX's 12000 K
   ceiling moved above it, 6 stars now sit at 30000 K and 9 at the 3000 K floor). A fit that fails (`too_few_points`, `no_distance`) now clears the star's
-  Teff, radius, L, log g, [Fe/H] and the MIST / main-sequence mass and age (`fit.clear_fitted_star_values`), so no earlier fit's values stay beside the status (`uv run python scripts/fit_stars.py --all`; the PHOENIX fits are kept in `data/stardb.before-btnextgen.sqlite`).
+  Teff, radius, L, log g, [Fe/H] and the MIST / main-sequence mass and age (`fit.clear_fitted_star_values`), so no earlier fit's values stay beside the status (`uv run python scripts/fit_stars.py --all`; the PHOENIX fits are kept in `data/avalanchedb.before-btnextgen.sqlite`).
   The SED curves on the star page are rebuilt with the default grid, so a star fitted with the other grid shows slightly different curves.
 - **Mass and age**: mass from Gaia FLAME (`gaia_dr3_apsis` catalog), else MIST isochrones (`sed/mist.py`), else
   the main-sequence mass-luminosity relation (`mstar_source` says which). Age from FLAME, else MIST (`age_source`), never
@@ -399,7 +399,7 @@ given for f_d or the mass.
   power-law tables); `fit_star_sed` fits once, corrects, fits again. Rule: fluxes from papers are assumed already colour corrected, fluxes from catalogs are not (`sources` in the YAML,
   with `overrides` such as Chen+2014 MIPS).
   PACS/SPIRE catalog fluxes are uncorrected (confirmed); Chen+2014 MIPS fluxes are already corrected.
-- **Filters** (`stardb/filters/`, `config/filters.yaml`, curves in `config/filters/`, committed): a band with a filter
+- **Filters** (`avalanchedb/filters/`, `config/filters.yaml`, curves in `config/filters/`, committed): a band with a filter
   is compared with the model integrated over the filter, for the reference spectrum its catalog assumes (`index`:
   F_nu ~ nu^-index; WISE 2, IRAS/AKARI/IRAC/PACS/SPIRE 1, MIPS a 10000 K blackbody, others flat). This is the colour
   correction done exactly: catalog fluxes and every flat-reference band (2MASS, Gaia, ALMA, SCUBA-2, IRS) are
@@ -408,7 +408,7 @@ given for f_d or the mass.
   Bands that are a flat flux density at one wavelength (the binned IRS points, ATCA and VLA) are listed `monochromatic: true`
   in `config/filters.yaml` and need no filter. A band with no filter is fitted at its wavelength with the old colour tables, and reported: `SedReport.warnings`,
   `stellar_fits.message`, `filter_warnings` in `/star/{name}`, a notice on the star page, and
-  `python -m stardb.filters missing` (STARDB_DB picks the file). Filters come from SVO (`scripts/fetch_filters.py`
+  `python -m avalanchedb.filters missing` (AVALANCHEDB_DB picks the file). Filters come from SVO (`scripts/fetch_filters.py`
   reads config/filters.yaml and downloads what is missing) or are built: ALMA bands from their standard windows
   and `ALMA/ALMA.B6.REASONS` from the REASONS correlator setup (Matra et al. 2025); Spitzer IRS 13/31 are top hats
   over 8.5-13 and 30-34 micron (Chen+2014). pyphot (optional) only cross-checks and exports: `pyphot_filter`
@@ -436,5 +436,5 @@ given for f_d or the mass.
 ## Conventions
 - ruff (lint + format, line length 110), full type hints, docstrings on public functions.
 - Clear names that a non-expert can read. Avoid clever one-liners.
-- Network calls go only through `stardb.ingest`. Tests must mock them.
+- Network calls go only through `avalanchedb.ingest`. Tests must mock them.
 - Each milestone ships with tests and a git commit.

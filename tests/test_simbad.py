@@ -3,11 +3,11 @@ import pytest
 from astropy.table import Table
 from sqlalchemy import func, select
 
-from stardb.db import find_star_by_name
-from stardb.ingest import simbad
-from stardb.ingest.pipeline import store_star
-from stardb.ingest.simbad import SimbadError, SimbadStar, StarNotFoundError, resolve_name
-from stardb.models import Alias, Star
+from avalanchedb.db import find_star_by_name
+from avalanchedb.ingest import simbad
+from avalanchedb.ingest.pipeline import store_star
+from avalanchedb.ingest.simbad import SimbadError, SimbadStar, StarNotFoundError, resolve_name
+from avalanchedb.models import Alias, Star
 
 
 def simbad_table(**overrides: object) -> Table:

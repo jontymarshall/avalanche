@@ -5,8 +5,8 @@ import pytest
 from astropy.table import MaskedColumn, Table
 from sqlalchemy import select
 
-from stardb.catalogs import Catalog, ColumnMapping, load_catalogs
-from stardb.ingest.vizier import (
+from avalanchedb.catalogs import Catalog, ColumnMapping, load_catalogs
+from avalanchedb.ingest.vizier import (
     VizierError,
     build_adql,
     catalog_for_star,
@@ -19,7 +19,7 @@ from stardb.ingest.vizier import (
     store_catalog_result,
     tycho2_to_johnson,
 )
-from stardb.models import CatalogFetch, Measurement, Photometry, Star
+from avalanchedb.models import CatalogFetch, Measurement, Photometry, Star
 
 
 def make_star(session) -> Star:
@@ -225,7 +225,7 @@ def test_missing_columns() -> None:
 
 
 def test_check_response_flags_silent_server_errors() -> None:
-    from stardb.ingest.vizier import VizierError, check_response
+    from avalanchedb.ingest.vizier import VizierError, check_response
 
     check_response("<VOTABLE><TABLEDATA><TR><TD>1</TD></TR></TABLEDATA></VOTABLE>")  # data: fine
     check_response("<VOTABLE>no rows, no error: a real empty result</VOTABLE>")
@@ -235,9 +235,9 @@ def test_check_response_flags_silent_server_errors() -> None:
 
 
 def test_servers_are_tried_in_turn(monkeypatch) -> None:
-    from stardb.ingest.vizier import VizierError, _on_each_server
+    from avalanchedb.ingest.vizier import VizierError, _on_each_server
 
-    monkeypatch.setenv("STARDB_VIZIER_SERVER", "down.example, up.example")
+    monkeypatch.setenv("AVALANCHEDB_VIZIER_SERVER", "down.example, up.example")
     seen = []
 
     def action(server: str):
@@ -349,13 +349,13 @@ def test_vizier_search_is_centred_at_the_catalog_epoch(session) -> None:
 
 
 def test_a_server_side_failure_is_stored_with_the_mirror_and_a_short_message(monkeypatch) -> None:
-    from stardb.ingest.vizier import VizierError, _on_each_server, check_response
+    from avalanchedb.ingest.vizier import VizierError, _on_each_server, check_response
 
     with pytest.raises(VizierError) as short:
         check_response("<INFO>Status: STDB_ERR Postgres connect error</INFO>")
     assert str(short.value) == "database unavailable or catalog not hosted"  # not the long VizieR wording
 
-    monkeypatch.setenv("STARDB_VIZIER_SERVER", "vizier.nao.ac.jp,vizier.china-vo.org")
+    monkeypatch.setenv("AVALANCHEDB_VIZIER_SERVER", "vizier.nao.ac.jp,vizier.china-vo.org")
 
     def action(server: str):
         check_response("<INFO>STDB_ERR</INFO>")
@@ -369,7 +369,7 @@ def test_a_server_side_failure_is_stored_with_the_mirror_and_a_short_message(mon
 
 
 def test_the_stored_error_does_not_repeat_the_catalog_id(session) -> None:
-    from stardb.ingest.vizier import fetch_catalog
+    from avalanchedb.ingest.vizier import fetch_catalog
 
     star = Star(simbad_oid=3, main_id="HD 3", ra_deg=1.0, dec_deg=2.0)
     session.add(star)

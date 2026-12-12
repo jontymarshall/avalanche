@@ -2,10 +2,16 @@ import pytest
 from astropy.table import Table
 from sqlalchemy import select
 
-from stardb.catalogs import Catalog, ColumnMapping
-from stardb.ingest.simbad import SimbadStar, StarNotFoundError
-from stardb.models import CatalogFetch, Measurement, Photometry, Star
-from stardb.services import adopt_astrometry, default_catalogs, get_or_fetch_star, known_names, refresh_star
+from avalanchedb.catalogs import Catalog, ColumnMapping
+from avalanchedb.ingest.simbad import SimbadStar, StarNotFoundError
+from avalanchedb.models import CatalogFetch, Measurement, Photometry, Star
+from avalanchedb.services import (
+    adopt_astrometry,
+    default_catalogs,
+    get_or_fetch_star,
+    known_names,
+    refresh_star,
+)
 
 
 def simbad(oid: int = 1, main_id: str = "HD 1", names: tuple[str, ...] = ("HD 1", "HIP 1")) -> SimbadStar:

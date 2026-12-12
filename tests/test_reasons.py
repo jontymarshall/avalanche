@@ -3,9 +3,9 @@ import pandas as pd
 import pytest
 from sqlalchemy import select
 
-from stardb.ingest.reasons import ingest_reasons, simbad_name
-from stardb.ingest.simbad import SimbadStar, StarNotFoundError
-from stardb.models import Disk, DiskObservation, Photometry, Star
+from avalanchedb.ingest.reasons import ingest_reasons, simbad_name
+from avalanchedb.ingest.simbad import SimbadStar, StarNotFoundError
+from avalanchedb.models import Disk, DiskObservation, Photometry, Star
 
 
 def make_frame() -> pd.DataFrame:

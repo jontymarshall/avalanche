@@ -7,7 +7,7 @@ differ from the table below, the table is current. `README.md` describes the pro
 
 | Topic | Now |
 |---|---|
-| Name | The project is **Avalanche**; the Python package, commands and database keep the name `stardb`. |
+| Name | The project is **Avalanche**; the Python package, commands and database use the name `avalanchedb` (renamed from `stardb` on 2026-12-12). |
 | Database | **PostgreSQL** (Alembic migrations, daily backups), switched on this machine 2026-12-11. SQLite is the fallback and what the tests use. |
 | Login | Guest, user and admin roles with accounts and API tokens (the plan had no authentication). |
 | Jobs | Kept in a table; optionally run by a separate worker. |
@@ -55,7 +55,7 @@ Build a Python application with a database of stars and circumstellar disks, ser
 project/
 ├── CLAUDE.md              # conventions, commands, architecture notes
 ├── config/catalogs.yaml
-├── src/stardb/
+├── src/avalanchedb/
 │   ├── models.py          # SQLAlchemy schema
 │   ├── ingest/            # simbad.py, vizier.py, pipeline.py
 │   ├── services.py        # get_or_fetch_star(), query_stars()
@@ -127,7 +127,7 @@ default servers (unset the mirror overrides first):
   (b) Download the JWST NIRCam and MIRI filter curves from SVO into `config/filters/` and map their bands in
   `config/filters.yaml`, so JWST photometry can be integrated and predicted.
 - [ ] **Extend the stellar model grid in temperature and log g** (added 2026-12-05; partly done 2026-12-10: a BT-NextGen grid, Teff 3000-30000 K
-  and log g 3.0-5.0, is built and selectable with `STARDB_MODEL_GRID=btnextgen`, see CLAUDE.md "Model grid"; still open: the 3000 K floor (BT-NextGen
+  and log g 3.0-5.0, is built and selectable with `AVALANCHEDB_MODEL_GRID=btnextgen`, see CLAUDE.md "Model grid"; still open: the 3000 K floor (BT-NextGen
   starts at 3000 K too: BT-Settl or PHOENIX-ACES to 2300 K for M dwarfs). Refitting the database and choosing the default
   were done 2026-12-10). `config/phoenix_grid.npz` covers Teff
   3000-12000 K, log g 3.5-4.5 and [M/H] -0.5 to +0.5. In the main database (1,092 fitted stars) 96 sit at the 12000 K ceiling
@@ -136,7 +136,7 @@ default servers (unset the mirror overrides first):
   above 12000 K another model library is needed (candidates: ATLAS9 / Castelli-Kurucz, TLUSTY), joined consistently with
   PHOENIX. Then rebuild the grid, update its SHA-256, review the log g prior and extinction for hot stars, and refit
   (`scripts/fit_stars.py --all`).
-- [x] **artefact dust model for the `assumed_radius` and `resolved_radius` fits** (done 2026-11-03; `stardb/sed/dust.py`).
+- [x] **artefact dust model for the `assumed_radius` and `resolved_radius` fits** (done 2026-11-03; `avalanchedb/sed/dust.py`).
   Dust mass, size exponent q and smallest grain size are fitted for a belt at the assumed or resolved radius (see
   CLAUDE.md, "Dust model"). Found in artefact 0.0.6 and fixed upstream in 0.0.7 (2026-11-03): q was the exponent of dn/dlna, and its emission scale
   factor did not conserve energy (8x too bright for 1 mm grains at 50 au). We worked around both, and now use 0.0.7 as it is;
@@ -164,7 +164,7 @@ default servers (unset the mirror overrides first):
   "Photometry used"). HD 10647 dust model chi2/dof 154/29 -> 84/26 (free blackbody 51/26); SPIRE 250 and 504 pulls
   -4.9 and +4.8 -> -1.4 and +1.7. Left: ATCA 6.76 mm (5 sigma above a model that has almost nothing there) and SCUBA-2 850 (+2.6).
   SPIRE values come from Lovell+2021 Table 4, which attributes them to Sibthorpe+2018 (their Table A1 has no SPIRE).
-- [x] **Band-integrated model fluxes** (done 2026-11-03; `stardb/filters/`, `config/filters.yaml`, `config/filters/`). Filter
+- [x] **Band-integrated model fluxes** (done 2026-11-03; `avalanchedb/filters/`, `config/filters.yaml`, `config/filters/`). Filter
   curves come from SVO plus ALMA spectral-window and Spitzer IRS top-hat filters; fits integrate the model over each
   band with the catalog's reference spectrum. Own integration rather than pyphot (pyphot 2.1 does not import on
   Windows without a stand-in for `fcntl`; it is used for cross-checks and export). Bands without a filter are fitted at
@@ -187,15 +187,15 @@ default servers (unset the mirror overrides first):
 ## Deployment hardening (2026-11-04)
 Plan in order: (1) ship the grid cache and remove fetch-on-GET, (2) bearer tokens on the job endpoints, (3) persistent jobs
 and an audit table, (4) PostgreSQL with Alembic and backups, (5) a separate worker and a hardened container.
-- [x] 1 and 2 done: `config/phoenix_grid.npz` (checked by SHA-256), no GET starts a job, `stardb/auth.py` tokens, read-only
-  dashboard without a token, `stardb.serve` refuses an open listener beyond localhost. A login proxy (TLS) is still to be set up
+- [x] 1 and 2 done: `config/phoenix_grid.npz` (checked by SHA-256), no GET starts a job, `avalanchedb/auth.py` tokens, read-only
+  dashboard without a token, `avalanchedb.serve` refuses an open listener beyond localhost. A login proxy (TLS) is still to be set up
   for a public deployment; the dashboard cannot tell visitors apart.
 - [x] 3 done (2026-11-04): `jobs` table with submitter and times, kept as the audit trail, interrupted jobs failed at start-up.
   Still one process owns the jobs (a second would fail the first's running jobs at start-up); a separate worker is step 5.
-- [x] 4 done (2026-11-04): `DATABASE_URL`, Alembic baseline, `stardb.migrate`, SQLite copy script, two roles, `pg_dump` backup,
+- [x] 4 done (2026-11-04): `DATABASE_URL`, Alembic baseline, `avalanchedb.migrate`, SQLite copy script, two roles, `pg_dump` backup,
   compose `db` + `backup` profile; run against a real PostgreSQL 16 (pgserver), not through Docker (the daemon was off).
   Backups still need copying off the machine; the Docker setup is untested.
-- [x] 5 done (2026-11-04): `stardb.worker` and `STARDB_JOBS=external` (atomic claim, progress in the table, per-worker recovery,
+- [x] 5 done (2026-11-04): `avalanchedb.worker` and `AVALANCHEDB_JOBS=external` (atomic claim, progress in the table, per-worker recovery,
   heartbeat check, queue age in `/health`); migration 0002; two-stage image pinned by digest, unprivileged, read-only, no
   capabilities, limits; compose `worker` profile. Built and run in Docker Desktop (API container queued a fit, worker container ran it) and
   across real processes on PostgreSQL 16. Left: a TLS login proxy, off-machine backups, retries and cancellation for jobs,

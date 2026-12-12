@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from test_sed import GRID, make_star
 
-from stardb.models import Photometry, Star
-from stardb.sed.curves import WAVE_UM, sed_curves
-from stardb.sed.fit import fit_star_sed
+from avalanchedb.models import Photometry, Star
+from avalanchedb.sed.curves import WAVE_UM, sed_curves
+from avalanchedb.sed.fit import fit_star_sed
 
 
 def flux_at(curve: list[float], wave_um: float) -> float:

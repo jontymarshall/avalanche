@@ -1,13 +1,13 @@
 from sqlalchemy import select
 
-from stardb.ingest import sons
-from stardb.ingest.stored_sources import (
+from avalanchedb.ingest import sons
+from avalanchedb.ingest.stored_sources import (
     apply_paper_csvs,
     apply_sons_tables,
     apply_stored_sources,
     bibcode_from_stem,
 )
-from stardb.models import Alias, Photometry, Star
+from avalanchedb.models import Alias, Photometry, Star
 
 HEADER = (
     "object,parameter,value,err_lo,err_hi,is_upper_limit,is_lower_limit,unit,regime,instrument,wavelength_um"
@@ -80,7 +80,7 @@ def test_repository_files_give_hd_10647_its_850_micron_point_once(session) -> No
 
 
 def test_every_curated_paper_csv_is_valid() -> None:
-    from stardb.ingest.papers import CURATED_DIR, read_paper_csv
+    from avalanchedb.ingest.papers import CURATED_DIR, read_paper_csv
 
     for path in CURATED_DIR.glob("*.csv"):
         rows, problems = read_paper_csv(path)
@@ -88,7 +88,7 @@ def test_every_curated_paper_csv_is_valid() -> None:
 
 
 def test_reasons_table_gives_q1_eri_its_resolved_belt(session) -> None:
-    from stardb.models import DiskObservation
+    from avalanchedb.models import DiskObservation
 
     star = make_star(session, names=("HD 10647", "q01 Eri"))
     star.main_id = "* q01 Eri"

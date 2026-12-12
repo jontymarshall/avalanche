@@ -3,12 +3,12 @@ from concurrent.futures import Executor, Future
 import pytest
 from fastapi.testclient import TestClient
 
-from stardb.api import create_app
-from stardb.auth import hash_token
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.ingest.simbad import SimbadStar, StarNotFoundError
-from stardb.jobs import JobManager
-from stardb.models import Alias, Disk, Measurement, Photometry, Star
+from avalanchedb.api import create_app
+from avalanchedb.auth import hash_token
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.ingest.simbad import SimbadStar, StarNotFoundError
+from avalanchedb.jobs import JobManager
+from avalanchedb.models import Alias, Disk, Measurement, Photometry, Star
 
 
 class InlineExecutor(Executor):
@@ -300,7 +300,7 @@ def test_schema_gives_kind_and_origin(client, three_stars) -> None:  # noqa: ANN
 
 
 def test_schema_calls_numbers_numbers_even_when_some_stars_have_none(client, factory) -> None:  # noqa: ANN001
-    from stardb.models import DiskObservation
+    from avalanchedb.models import DiskObservation
 
     star_id = add_star(factory, 1, "HD 1")
     add_star(factory, 2, "HD 2")  # no disk at all

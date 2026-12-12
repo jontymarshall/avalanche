@@ -1,4 +1,4 @@
-# Curated catalog list. Each entry maps VizieR columns to stardb parameters.
+# Curated catalog list. Each entry maps VizieR columns to avalanchedb parameters.
 #
 #   kind: photometry   -> stored in `photometry`, always as Jy. Either a magnitude (`zero_point_jy` set) or a flux
 #                         in `flux_unit` (Jy by default, or mJy).
@@ -16,8 +16,8 @@
 # `verified: true` means the VizieR ID and every configured column name were found on live VizieR
 # (scripts/verify_catalogs.py, 2026-10-30, via the NAOJ and China-VO mirrors; Gaia DR3 via the ESA archive).
 # Pan-STARRS1, GLIMPSE and TD-1 were checked on 2026-11-18 on the Harvard VizieR mirror (vizier.cfa.harvard.edu).
-# Not VizieR catalogs, read from local files instead: ALMA REASONS (stardb/ingest/reasons.py) and JCMT SONS
-# (stardb/ingest/sons.py, from Tables 2-4 of Holland et al. 2017).
+# Not VizieR catalogs, read from local files instead: ALMA REASONS (avalanchedb/ingest/reasons.py) and JCMT SONS
+# (avalanchedb/ingest/sons.py, from Tables 2-4 of Holland et al. 2017).
 
 catalogs:
   # Gaia DR3 from the ESA archive (ADQL over TAP): VizieR mirrors reachable from here do not serve it. Column names
@@ -51,7 +51,7 @@ catalogs:
       - {column: phot_rp_mean_mag, error_column: e_phot_rp_mag, band: Gaia.RP, wavelength_um: 0.762, zero_point_jy: 2555.0, kind: photometry}
 
   # Gaia DR3 FLAME mass and age (Apsis astrophysical parameters), joined to gaia_source for the position. Ages are
-  # in Gyr; the fitter takes mass and age from here first (stardb/sed/fit.py).
+  # in Gyr; the fitter takes mass and age from here first (avalanchedb/sed/fit.py).
   - key: gaia_dr3_apsis
     name: Gaia DR3 FLAME stellar mass and age
     vizier_id: I/355/paramp
@@ -309,7 +309,7 @@ catalogs:
   # catalogs, MIPS / PACS / SPIRE from the paper named in each r_ column (per-point bibcodes). The p* columns are
   # predicted photospheres and T*, R* the authors' SED fits: neither is read. There is no limit flag: a value
   # without an uncertainty is taken as an upper limit (87 of 89 such 70 um values citing Chen+2014 are limits
-  # there). What of it is fitted: stardb.sed.fit.drop_compiled_copies.
+  # there). What of it is fitted: avalanchedb.sed.fit.drop_compiled_copies.
   - key: cotten2016
     name: Infrared excess stars (Cotten & Song 2016)
     vizier_id: J/ApJS/225/15/table5

@@ -1,9 +1,9 @@
 import pytest
 from sqlalchemy import select
 
-from stardb.models import Alias, Star, Survey
-from stardb.services import UnknownSurveyError, filtered_stars, resolve_names
-from stardb.surveys import (
+from avalanchedb.models import Alias, Star, Survey
+from avalanchedb.services import UnknownSurveyError, filtered_stars, resolve_names
+from avalanchedb.surveys import (
     add_members,
     find_survey,
     list_surveys,

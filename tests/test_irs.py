@@ -2,10 +2,10 @@ import numpy as np
 import pytest
 from sqlalchemy import select
 
-from stardb.filters.bands import missing_bands, response_for
-from stardb.ingest import irs, papers, stored_sources
-from stardb.models import Alias, Photometry, Star
-from stardb.sed.fit import fit_photometry_rows
+from avalanchedb.filters.bands import missing_bands, response_for
+from avalanchedb.ingest import irs, papers, stored_sources
+from avalanchedb.models import Alias, Photometry, Star
+from avalanchedb.sed.fit import fit_photometry_rows
 
 TABLE = """\\AORKEY   = 16029952          / Observation request ID
 \\OBJECT   = 'HD10647'         / Object name specified by observer

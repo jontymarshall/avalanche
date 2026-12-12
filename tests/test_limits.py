@@ -2,7 +2,7 @@ import threading
 
 import pytest
 
-from stardb.ingest.limits import RateLimiter, limiter, parse_rate, rate_for, reset_limiters
+from avalanchedb.ingest.limits import RateLimiter, limiter, parse_rate, rate_for, reset_limiters
 
 
 class FakeClock:
@@ -84,9 +84,9 @@ def test_a_limiter_needs_at_least_one_slot() -> None:
 
 def test_rates_come_from_the_environment_or_the_defaults(monkeypatch) -> None:  # noqa: ANN001
     assert parse_rate("0.5, 2") == (0.5, 2)
-    monkeypatch.delenv("STARDB_RATE_VIZIER", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_RATE_VIZIER", raising=False)
     assert rate_for("vizier:vizier.nao.ac.jp") == (0.2, 3)
-    monkeypatch.setenv("STARDB_RATE_VIZIER", "1.5,1")
+    monkeypatch.setenv("AVALANCHEDB_RATE_VIZIER", "1.5,1")
     assert rate_for("vizier:vizier.nao.ac.jp") == (1.5, 1) and rate_for("vizier:another") == (1.5, 1)
     assert rate_for("simbad") == (0.3, 2) and rate_for("somethingnew:x") == (0.5, 2)
 

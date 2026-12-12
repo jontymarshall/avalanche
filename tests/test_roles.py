@@ -1,4 +1,4 @@
-"""Who may do what over the API: guest, user and admin (see `stardb.auth`)."""
+"""Who may do what over the API: guest, user and admin (see `avalanchedb.auth`)."""
 
 from concurrent.futures import Executor, Future
 
@@ -6,12 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from stardb.api import create_app
-from stardb.auth import add_user, hash_token
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.jobs import JobManager
-from stardb.models import Alias, Star, User
-from stardb.surveys import add_members, upsert_survey
+from avalanchedb.api import create_app
+from avalanchedb.auth import add_user, hash_token
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.jobs import JobManager
+from avalanchedb.models import Alias, Star, User
+from avalanchedb.surveys import add_members, upsert_survey
 
 PASSWORD = "a long enough password"
 

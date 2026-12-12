@@ -1,11 +1,11 @@
 import pytest
 from test_services import GAIA, gaia_query
 
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.ingest.simbad import SimbadError, SimbadStar, StarNotFoundError
-from stardb.ingest.starlist import clean_star_name, import_star_names, read_star_names
-from stardb.models import Star
-from stardb.services import get_or_fetch_star
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.ingest.simbad import SimbadError, SimbadStar, StarNotFoundError
+from avalanchedb.ingest.starlist import clean_star_name, import_star_names, read_star_names
+from avalanchedb.models import Star
+from avalanchedb.services import get_or_fetch_star
 
 CSV = """Names,Fe/H,distance
 HD105,-0.45,38.83

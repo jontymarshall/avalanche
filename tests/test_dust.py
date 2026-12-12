@@ -3,12 +3,12 @@ import pytest
 from sqlalchemy import select
 from test_sed import DISTANCE, GRID, RADIUS, TEFF, make_star, star_flux
 
-from stardb.models import SedFit
-from stardb.sed import dust
-from stardb.sed.curves import sed_curves
-from stardb.sed.disk import DiskInputs
-from stardb.sed.fit import fit_star_sed
-from stardb.sed.stellar import Photometer, Quantity, stellar_luminosity_lsun
+from avalanchedb.models import SedFit
+from avalanchedb.sed import dust
+from avalanchedb.sed.curves import sed_curves
+from avalanchedb.sed.disk import DiskInputs
+from avalanchedb.sed.fit import fit_star_sed
+from avalanchedb.sed.stellar import Photometer, Quantity, stellar_luminosity_lsun
 
 LUMINOSITY = float(stellar_luminosity_lsun(RADIUS, TEFF))
 SMALL = {"n_grains": 25, "n_rings": 7}  # a coarse basis keeps the tests quick
@@ -214,7 +214,7 @@ def test_there_is_no_room_for_an_inner_belt_around_a_tiny_belt() -> None:
 
 
 def test_the_inner_belt_is_stored_as_its_own_row_and_removed_when_it_goes(session) -> None:  # noqa: ANN001
-    from stardb.sed.fit import _store_disk_fit
+    from avalanchedb.sed.fit import _store_disk_fit
 
     star = make_star(session)
     fit = dust.fit_disk_dust(two_belt_inputs(3e-4), "resolved_radius", radius_au=Quantity(50.0), **SMALL)

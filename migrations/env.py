@@ -1,9 +1,10 @@
-"""Alembic environment: the models' metadata, on the connection `stardb.migrate` gives or on DATABASE_URL."""
+"""Alembic environment: the models' metadata, on the connection `avalanchedb.migrate` gives or on
+DATABASE_URL."""
 
 from alembic import context
 
-from stardb.db import database_url, make_engine
-from stardb.models import Base
+from avalanchedb.db import database_url, make_engine
+from avalanchedb.models import Base
 
 config = context.config
 

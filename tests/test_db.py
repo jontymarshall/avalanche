@@ -5,8 +5,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from stardb.db import find_star_by_name, update_disk_orientation, wide_table
-from stardb.models import (
+from avalanchedb.db import find_star_by_name, update_disk_orientation, wide_table
+from avalanchedb.models import (
     Alias,
     CatalogFetch,
     Disk,
@@ -387,7 +387,7 @@ def test_eccentricity_and_orientation_angle_reach_the_group_view(session) -> Non
 def test_init_db_adds_columns_an_older_database_lacks(tmp_path) -> None:  # noqa: ANN001
     from sqlalchemy import inspect, text
 
-    from stardb.db import add_missing_columns, init_db, make_engine
+    from avalanchedb.db import add_missing_columns, init_db, make_engine
 
     engine = make_engine(f"sqlite:///{tmp_path / 'old.sqlite'}")
     init_db(engine)

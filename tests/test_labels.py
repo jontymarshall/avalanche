@@ -1,8 +1,8 @@
 import pytest
 
-from stardb.dashboard import group
-from stardb.dashboard.group_page import is_error_column, options
-from stardb.dashboard.labels import axis_title, label_with_unit, power_text, scale_exponent, split_column
+from avalanchedb.dashboard import group
+from avalanchedb.dashboard.group_page import is_error_column, options
+from avalanchedb.dashboard.labels import axis_title, label_with_unit, power_text, scale_exponent, split_column
 
 
 def test_readable_names_and_units() -> None:

@@ -6,9 +6,9 @@
 Text between dollar signs at the end of a name (superscript footnote marks) is removed first. Each new
 star's SED is fitted too (--no-fit leaves it out). Stars already in the database are skipped, so the command
 can be repeated after an interruption. A report is added to data/import_<file name>.csv (one line per name:
-added, already_stored, not_found or failed). The database is DATABASE_URL, else STARDB_DB, else
-data/stardb.sqlite, like the API; the SIMBAD and VizieR servers are those of STARDB_SIMBAD_SERVER and
-STARDB_VIZIER_SERVER (the Harvard mirrors by default).
+added, already_stored, not_found or failed). The database is DATABASE_URL, else AVALANCHEDB_DB, else
+data/avalanchedb.sqlite, like the API; the SIMBAD and VizieR servers are those of AVALANCHEDB_SIMBAD_SERVER
+and AVALANCHEDB_VIZIER_SERVER (the Harvard mirrors by default).
 """
 
 import argparse
@@ -21,12 +21,12 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from stardb.db import database_url, init_db, make_engine, make_session_factory
-from stardb.ingest.starlist import import_star_names, read_star_names
-from stardb.models import Star
-from stardb.sed.fit import fit_star_sed
-from stardb.services import get_or_fetch_star
-from stardb.surveys import CROSS_MATCH_HINT, add_members, find_survey, record_unresolved, sync_surveys
+from avalanchedb.db import database_url, init_db, make_engine, make_session_factory
+from avalanchedb.ingest.starlist import import_star_names, read_star_names
+from avalanchedb.models import Star
+from avalanchedb.sed.fit import fit_star_sed
+from avalanchedb.services import get_or_fetch_star
+from avalanchedb.surveys import CROSS_MATCH_HINT, add_members, find_survey, record_unresolved, sync_surveys
 
 ROOT = Path(__file__).resolve().parents[1]
 

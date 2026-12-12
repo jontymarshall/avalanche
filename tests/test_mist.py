@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from stardb.sed import mist
-from stardb.sed.stellar import Quantity
+from avalanchedb.sed import mist
+from avalanchedb.sed.stellar import Quantity
 
 
 def star(teff: float, lum: float) -> tuple[Quantity, Quantity]:

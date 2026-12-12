@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
-from stardb.ingest import extract, papers
-from stardb.ingest.papers import (
+from avalanchedb.ingest import extract, papers
+from avalanchedb.ingest.papers import (
     PaperNotAvailableError,
     get_data_from_pdf,
     locate_objects,
@@ -13,8 +13,8 @@ from stardb.ingest.papers import (
     parse_row,
     read_paper_csv,
 )
-from stardb.ingest.simbad import SimbadStar, StarNotFoundError
-from stardb.models import Disk, DiskObservation, Measurement, Photometry, Star
+from avalanchedb.ingest.simbad import SimbadStar, StarNotFoundError
+from avalanchedb.models import Disk, DiskObservation, Measurement, Photometry, Star
 
 HEADER = ",".join(papers.CSV_COLUMNS) + "\n"
 ROWS = """HD 10647,radius_au,151,8,8,,,au,mm,SCUBA-2,850,,12,4,
@@ -237,9 +237,9 @@ def test_locate_finds_bare_catalog_numbers_at_the_start_of_table_rows() -> None:
 
 def test_lawler_2014_gives_tau_ceti_a_resolved_herschel_belt(session) -> None:  # noqa: ANN001
     """The committed CSV for Lawler et al. (2014) gives a resolved far-infrared belt."""
-    from stardb.ingest.stored_sources import apply_paper_csvs
-    from stardb.models import Alias
-    from stardb.sed.fit import resolved_radius, resolved_width
+    from avalanchedb.ingest.stored_sources import apply_paper_csvs
+    from avalanchedb.models import Alias
+    from avalanchedb.sed.fit import resolved_radius, resolved_width
 
     star = Star(simbad_oid=10700, main_id="* tau Cet", ra_deg=26.0, dec_deg=-15.9)
     star.aliases.extend([Alias("* tau Cet"), Alias("HD 10700"), Alias("tau Cet")])
@@ -280,10 +280,10 @@ def test_a_paper_without_a_csv_is_read_once_and_loaded(session, tmp_path, monkey
 def test_claude_rows_runs_claude_code_without_tools_or_api_key(tmp_path, monkeypatch) -> None:
     pdf = tmp_path / "paper.pdf"
     monkeypatch.setattr(extract, "pdf_pages", lambda path: ["Table 1", "HD 10647 100"])
-    monkeypatch.setenv("STARDB_CLAUDE_BIN", "claude-for-tests")
+    monkeypatch.setenv("AVALANCHEDB_CLAUDE_BIN", "claude-for-tests")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
-    monkeypatch.delenv("STARDB_CLAUDE_USE_API_KEY", raising=False)
-    monkeypatch.delenv("STARDB_CLAUDE_MODEL", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_CLAUDE_USE_API_KEY", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_CLAUDE_MODEL", raising=False)
     rows = [{"parameter": "radius_au", "value": 1}, {"parameter": "dust_mass_mearth", "value": 2}]
     seen = {}
 
@@ -303,7 +303,7 @@ def test_claude_rows_runs_claude_code_without_tools_or_api_key(tmp_path, monkeyp
     assert seen["input"] == "=== PAGE 1\nTable 1\n=== PAGE 2\nHD 10647 100"
     assert "ANTHROPIC_API_KEY" not in seen["env"]
 
-    monkeypatch.setenv("STARDB_CLAUDE_USE_API_KEY", "1")
+    monkeypatch.setenv("AVALANCHEDB_CLAUDE_USE_API_KEY", "1")
     extract.claude_rows(pdf, runner_giving(good))
     assert seen["env"]["ANTHROPIC_API_KEY"] == "not-a-real-key"
 
@@ -316,7 +316,7 @@ def test_claude_rows_runs_claude_code_without_tools_or_api_key(tmp_path, monkeyp
 
 def test_claude_rows_says_when_claude_code_is_missing(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(extract, "pdf_pages", lambda path: ["text"])
-    monkeypatch.delenv("STARDB_CLAUDE_BIN", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_CLAUDE_BIN", raising=False)
     monkeypatch.setattr(extract.shutil, "which", lambda name: None)
     with pytest.raises(extract.ExtractionError, match="not installed"):
         extract.claude_rows(tmp_path / "paper.pdf")

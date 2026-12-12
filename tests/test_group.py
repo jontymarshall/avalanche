@@ -4,11 +4,11 @@ from fastapi.testclient import TestClient
 from test_api import InlineExecutor, add_star, nothing_found, resolver
 from test_dashboard import LocalClient
 
-from stardb.api import create_app
-from stardb.dashboard import group
-from stardb.dashboard.group_page import FLAGS, default_choice, state_from
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.jobs import JobManager
+from avalanchedb.api import create_app
+from avalanchedb.dashboard import group
+from avalanchedb.dashboard.group_page import FLAGS, default_choice, state_from
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.jobs import JobManager
 
 POINTS = {
     "main_id": ["HD 1", "HD 2", "HD 3", "HD 4"],

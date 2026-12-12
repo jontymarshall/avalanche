@@ -4,7 +4,7 @@
 
 Each star is fitted and committed on its own, so the command can be stopped and run again: it continues with
 the stars that have no fit. A star whose fit raised an error is reported and left for the next run.
-The database is DATABASE_URL, else STARDB_DB, else data/stardb.sqlite.
+The database is DATABASE_URL, else AVALANCHEDB_DB, else data/avalanchedb.sqlite.
 A report is appended to data/fit_report.csv.
 """
 
@@ -17,10 +17,10 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from stardb.db import database_url, init_db, make_engine, make_session_factory
-from stardb.models import Star, StellarFit
-from stardb.sed.fit import fit_star_sed
-from stardb.sed.grids import load_grid
+from avalanchedb.db import database_url, init_db, make_engine, make_session_factory
+from avalanchedb.models import Star, StellarFit
+from avalanchedb.sed.fit import fit_star_sed
+from avalanchedb.sed.grids import load_grid
 
 ROOT = Path(__file__).resolve().parents[1]
 

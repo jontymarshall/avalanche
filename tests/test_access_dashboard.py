@@ -6,15 +6,15 @@ from test_api import InlineExecutor, add_star, nothing_found, resolver
 from test_dashboard import LocalClient
 from test_sed import GRID
 
-from stardb.api import create_app
-from stardb.auth import add_user
-from stardb.dashboard import batch, group, surveys_box
-from stardb.dashboard.app import page_name, render_star
-from stardb.dashboard.client import ApiError
-from stardb.dashboard.group_page import state_from
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.jobs import JobManager
-from stardb.surveys import add_members, upsert_survey
+from avalanchedb.api import create_app
+from avalanchedb.auth import add_user
+from avalanchedb.dashboard import batch, group, surveys_box
+from avalanchedb.dashboard.app import page_name, render_star
+from avalanchedb.dashboard.client import ApiError
+from avalanchedb.dashboard.group_page import state_from
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.jobs import JobManager
+from avalanchedb.surveys import add_members, upsert_survey
 
 PASSWORD = "a long enough password"
 

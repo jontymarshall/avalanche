@@ -1,4 +1,4 @@
-"""The ingest job: take one catalog or one paper for a list of stars (see `stardb.work`)."""
+"""The ingest job: take one catalog or one paper for a list of stars (see `avalanchedb.work`)."""
 
 from concurrent.futures import Executor, Future
 
@@ -6,14 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from stardb.api import create_app
-from stardb.auth import add_user
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.ingest.simbad import SimbadStar
-from stardb.jobs import JobManager
-from stardb.models import Alias, Star
-from stardb.surveys import find_survey, survey_star_ids, upsert_survey
-from stardb.work import make_work
+from avalanchedb.api import create_app
+from avalanchedb.auth import add_user
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.ingest.simbad import SimbadStar
+from avalanchedb.jobs import JobManager
+from avalanchedb.models import Alias, Star
+from avalanchedb.surveys import find_survey, survey_star_ids, upsert_survey
+from avalanchedb.work import make_work
 
 PASSWORD = "a long enough password"
 
@@ -121,7 +121,7 @@ def test_the_ingest_endpoint_queues_a_job_per_star_for_admins_only(factory) -> N
 
 
 def knows_only_tau_ceti_and_hd_999(name: str) -> SimbadStar:
-    from stardb.ingest.simbad import StarNotFoundError
+    from avalanchedb.ingest.simbad import StarNotFoundError
 
     if "999" in name:
         return SimbadStar(999, "HD 999", 1.0, 2.0, "*", "G0V", ("HD 999",))
@@ -140,8 +140,8 @@ def run_named(factory, name: str, source: str, survey: str | None):  # noqa: ANN
 
 
 def test_a_name_simbad_does_not_know_is_kept_in_the_survey_with_a_warning(factory) -> None:  # noqa: ANN001
-    from stardb.ingest.simbad import StarNotFoundError
-    from stardb.surveys import unresolved_names
+    from avalanchedb.ingest.simbad import StarNotFoundError
+    from avalanchedb.surveys import unresolved_names
 
     result, main_id = run_named(factory, "NoSuch 1", "catalog:twomass", "Lawler+2014")
     assert main_id is None and result.startswith("WARNING") and "coordinates or an alternative name" in result

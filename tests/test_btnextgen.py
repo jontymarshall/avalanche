@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from stardb.sed import btnextgen, grids
-from stardb.sed.phoenix import LIGHT_SPEED_CM_S, PhoenixGrid, read_cache, save_grid
+from avalanchedb.sed import btnextgen, grids
+from avalanchedb.sed.phoenix import LIGHT_SPEED_CM_S, PhoenixGrid, read_cache, save_grid
 
 WAVE_ANGSTROM = np.logspace(np.log10(500.0), np.log10(9.9e6), 20000)
 
@@ -107,9 +107,9 @@ def test_an_empty_folder_and_a_damaged_copy_are_refused(tmp_path) -> None:  # no
 
 
 def test_the_grid_in_use_follows_the_setting(monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.delenv("STARDB_MODEL_GRID", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_MODEL_GRID", raising=False)
     assert grids.grid_name() == "btnextgen"  # the default
-    monkeypatch.setenv("STARDB_MODEL_GRID", "PHOENIX")
+    monkeypatch.setenv("AVALANCHEDB_MODEL_GRID", "PHOENIX")
     assert grids.grid_name() == "phoenix"
     assert grids.grid_name("BT-NextGen") == "btnextgen"  # an explicit name wins
     with pytest.raises(ValueError, match="unknown stellar model grid"):

@@ -2,17 +2,17 @@
 
     uv run python scripts/export_irs_spectrum.py "HD 10647" ["HD 207129" ...]
 
-Positions come from the database (STARDB_DB picks the file, default data/stardb.sqlite), the spectrum from the
-IRSA IRS Enhanced Products. Stars already in the CSV are replaced, the others kept. A star without a
-spectrum is reported and skipped. Review the CSV and commit it; `refresh` a star to load its rows.
+Positions come from the database (AVALANCHEDB_DB picks the file, default data/avalanchedb.sqlite), the
+spectrum from the IRSA IRS Enhanced Products. Stars already in the CSV are replaced, the others kept. A star
+without a spectrum is reported and skipped. Review the CSV and commit it; `refresh` a star to load its rows.
 """
 
 import csv
 import sys
 
-from stardb.db import database_url, find_star_by_name, make_engine, make_session_factory
-from stardb.ingest import irs
-from stardb.ingest.papers import CURATED_DIR
+from avalanchedb.db import database_url, find_star_by_name, make_engine, make_session_factory
+from avalanchedb.ingest import irs
+from avalanchedb.ingest.papers import CURATED_DIR
 
 
 def main(names: list[str]) -> int:

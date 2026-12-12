@@ -1,89 +1,89 @@
-# Avalanche (package stardb): the API (8000) and the dashboard (8050) in one container; optionally a job worker and PostgreSQL. The ports are
+# Avalanche (package avalanchedb): the API (8000) and the dashboard (8050) in one container; optionally a job worker and PostgreSQL. The ports are
 # published on this machine only. To expose them, put a TLS proxy in front, make accounts
-# (docker compose exec stardb python -m stardb.auth add-user <name> admin), set STARDB_SECRET_KEY, and set
-# STARDB_ALLOW_OPEN to 0.
+# (docker compose exec avalanchedb python -m avalanchedb.auth add-user <name> admin), set AVALANCHEDB_SECRET_KEY, and set
+# AVALANCHEDB_ALLOW_OPEN to 0.
 #
 # A separate worker (long fits no longer share a process with requests; the API can restart without touching
 # running jobs):
-#   STARDB_JOBS=external docker compose --profile worker up -d --build
+#   AVALANCHEDB_JOBS=external docker compose --profile worker up -d --build
 #
 # PostgreSQL, the database Avalanche is meant to use (without it, a SQLite file). To run the app outside Docker on it:
 #   uv run python scripts/switch_to_postgres.py
 # To run the app in Docker on it:
 #   1. put POSTGRES_PASSWORD=... in .env, then:  docker compose --profile postgres up -d db
-#   2. DATABASE_URL=postgresql://stardb:<password>@db/stardb in .env, then the schema:
-#        docker compose run --rm stardb python -m stardb.migrate upgrade
-#   3. optional: copy the SQLite data:  docker compose run --rm stardb python scripts/sqlite_to_postgres.py data/stardb.sqlite
+#   2. DATABASE_URL=postgresql://avalanchedb:<password>@db/avalanchedb in .env, then the schema:
+#        docker compose run --rm avalanchedb python -m avalanchedb.migrate upgrade
+#   3. optional: copy the SQLite data:  docker compose run --rm avalanchedb python scripts/sqlite_to_postgres.py data/avalanchedb.sqlite
 #   4. docker compose --profile postgres up -d     (also starts the daily backup into ./backups)
 # The database is published to this machine only (127.0.0.1), for the app run outside Docker. See scripts/postgres_roles.sql
 # for the read-only role (DATABASE_URL_READONLY) and scripts/backup_postgres.sh.
 #
-# Hardening shared by the stardb and worker containers: no root, a read-only root filesystem (only /tmp and the
+# Hardening shared by the avalanchedb and worker containers: no root, a read-only root filesystem (only /tmp and the
 # data folder are written), no Linux capabilities, no privilege escalation, a process and memory limit, and an
-# init process to pass signals on. On Linux, ./data must be writable by STARDB_UID (default 10001).
+# init process to pass signals on. On Linux, ./data must be writable by AVALANCHEDB_UID (default 10001).
 
-x-stardb: &stardb
+x-avalanchedb: &avalanchedb
   build:
     context: .
     args:
       INSTALL_CLAUDE_CODE: ${INSTALL_CLAUDE_CODE:-0}   # 1: include Claude Code, to read papers
-  image: stardb:latest
+  image: avalanchedb:latest
   restart: unless-stopped
   init: true
-  user: "${STARDB_UID:-10001}:${STARDB_GID:-10001}"
+  user: "${AVALANCHEDB_UID:-10001}:${AVALANCHEDB_GID:-10001}"
   read_only: true
   tmpfs:
     - /tmp:size=1g,mode=1777
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   pids_limit: 512
-  mem_limit: ${STARDB_MEM_LIMIT:-6g}
+  mem_limit: ${AVALANCHEDB_MEM_LIMIT:-6g}
   logging:
     driver: json-file
     options: {max-size: "10m", max-file: "5"}
   volumes:
-    - ${STARDB_DATA_DIR:-./data}:/app/data   # stardb.sqlite (unless DATABASE_URL is set)
-  environment: &stardb-environment
+    - ${AVALANCHEDB_DATA_DIR:-./data}:/app/data   # avalanchedb.sqlite (unless DATABASE_URL is set)
+  environment: &avalanchedb-environment
     # the Harvard mirrors by default; set the CDS (Strasbourg) servers here if you can reach them, see CLAUDE.md
-    STARDB_SIMBAD_SERVER: ${STARDB_SIMBAD_SERVER:-simbad.harvard.edu}
-    STARDB_VIZIER_SERVER: ${STARDB_VIZIER_SERVER:-vizier.cfa.harvard.edu}
-    STARDB_VIZIER_SCHEME: ${STARDB_VIZIER_SCHEME:-https}
+    AVALANCHEDB_SIMBAD_SERVER: ${AVALANCHEDB_SIMBAD_SERVER:-simbad.harvard.edu}
+    AVALANCHEDB_VIZIER_SERVER: ${AVALANCHEDB_VIZIER_SERVER:-vizier.cfa.harvard.edu}
+    AVALANCHEDB_VIZIER_SCHEME: ${AVALANCHEDB_VIZIER_SCHEME:-https}
     ADS_API_TOKEN: ${ADS_API_TOKEN:-}
     # reading papers that have no CSV (needs INSTALL_CLAUDE_CODE=1): a plan token from `claude setup-token` for your
-    # own use, or an API key with STARDB_CLAUDE_USE_API_KEY=1 for a service that other people use
+    # own use, or an API key with AVALANCHEDB_CLAUDE_USE_API_KEY=1 for a service that other people use
     CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    STARDB_CLAUDE_USE_API_KEY: ${STARDB_CLAUDE_USE_API_KEY:-0}
-    STARDB_CLAUDE_MODEL: ${STARDB_CLAUDE_MODEL:-}
-    STARDB_FETCH_WORKERS: ${STARDB_FETCH_WORKERS:-6}
-    STARDB_JOB_WORKERS: ${STARDB_JOB_WORKERS:-}
-    STARDB_CACHE_DAYS: ${STARDB_CACHE_DAYS:-30}
+    AVALANCHEDB_CLAUDE_USE_API_KEY: ${AVALANCHEDB_CLAUDE_USE_API_KEY:-0}
+    AVALANCHEDB_CLAUDE_MODEL: ${AVALANCHEDB_CLAUDE_MODEL:-}
+    AVALANCHEDB_FETCH_WORKERS: ${AVALANCHEDB_FETCH_WORKERS:-6}
+    AVALANCHEDB_JOB_WORKERS: ${AVALANCHEDB_JOB_WORKERS:-}
+    AVALANCHEDB_CACHE_DAYS: ${AVALANCHEDB_CACHE_DAYS:-30}
     DATABASE_URL: ${DATABASE_URL:-}                    # PostgreSQL; empty: the SQLite file in ./data
     DATABASE_URL_READONLY: ${DATABASE_URL_READONLY:-}  # optional role that cannot write, used for requests
 
 services:
-  stardb:
-    <<: *stardb
+  avalanchedb:
+    <<: *avalanchedb
     ports:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:8050:8050"
     environment:
-      <<: *stardb-environment
-      STARDB_API_TOKENS: ${STARDB_API_TOKENS:-}   # name:sha256 entries: API tokens (admins) for programs
-      STARDB_SECRET_KEY: ${STARDB_SECRET_KEY:-}   # signs the sign-in cookies and sessions (a long random string)
-      STARDB_ALLOW_OPEN: ${STARDB_ALLOW_OPEN:-1}  # 1: start without tokens (safe only while the ports are local)
-      STARDB_JOBS: ${STARDB_JOBS:-inline}         # external: only queue jobs, the worker service runs them
+      <<: *avalanchedb-environment
+      AVALANCHEDB_API_TOKENS: ${AVALANCHEDB_API_TOKENS:-}   # name:sha256 entries: API tokens (admins) for programs
+      AVALANCHEDB_SECRET_KEY: ${AVALANCHEDB_SECRET_KEY:-}   # signs the sign-in cookies and sessions (a long random string)
+      AVALANCHEDB_ALLOW_OPEN: ${AVALANCHEDB_ALLOW_OPEN:-1}  # 1: start without tokens (safe only while the ports are local)
+      AVALANCHEDB_JOBS: ${AVALANCHEDB_JOBS:-inline}         # external: only queue jobs, the worker service runs them
 
   worker:
-    <<: *stardb
+    <<: *avalanchedb
     profiles: ["worker"]
-    command: ["python", "-m", "stardb.worker"]
-    stop_grace_period: 2m   # time to finish running jobs after a stop (STARDB_STOP_GRACE, default 120 s)
+    command: ["python", "-m", "avalanchedb.worker"]
+    stop_grace_period: 2m   # time to finish running jobs after a stop (AVALANCHEDB_STOP_GRACE, default 120 s)
     environment:
-      <<: *stardb-environment
-      STARDB_WORKER_ID: ${STARDB_WORKER_ID:-worker}  # unique and stable for each worker
+      <<: *avalanchedb-environment
+      AVALANCHEDB_WORKER_ID: ${AVALANCHEDB_WORKER_ID:-worker}  # unique and stable for each worker
     healthcheck:
-      test: ["CMD", "python", "-m", "stardb.worker", "check"]
+      test: ["CMD", "python", "-m", "avalanchedb.worker", "check"]
       interval: 30s
       timeout: 10s
       start_period: 40s
@@ -94,15 +94,15 @@ services:
     image: postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
     restart: unless-stopped
     environment:
-      POSTGRES_USER: stardb
-      POSTGRES_DB: stardb
+      POSTGRES_USER: avalanchedb
+      POSTGRES_DB: avalanchedb
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}  # required: the image refuses to start without one
     ports:
-      - "127.0.0.1:${STARDB_DB_PORT:-5432}:5432"  # this machine only, for the app run outside Docker
+      - "127.0.0.1:${AVALANCHEDB_DB_PORT:-5432}:5432"  # this machine only, for the app run outside Docker
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U stardb -d stardb"]
+      test: ["CMD-SHELL", "pg_isready -U avalanchedb -d avalanchedb"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -115,7 +115,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://stardb:${POSTGRES_PASSWORD:-}@db/stardb
+      DATABASE_URL: postgresql://avalanchedb:${POSTGRES_PASSWORD:-}@db/avalanchedb
       BACKUP_DIR: /backups
       KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
     volumes:

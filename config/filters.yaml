@@ -84,6 +84,6 @@ bands:
 patterns:
   # the REASONS belt flux at each target's own wavelength, all from the one Band 6 correlator setup
   - {match: '^ALMA\.[0-9.]+mm$', filter: ALMA/ALMA.B6.REASONS}
-  # the binned Spitzer IRS spectrum (stardb.ingest.irs) and centimetre flux densities (ATCA, VLA)
+  # the binned Spitzer IRS spectrum (avalanchedb.ingest.irs) and centimetre flux densities (ATCA, VLA)
   - {match: '^IRS\.[0-9.]+um$', monochromatic: true}
   - {match: '^(ATCA|VLA)\.[0-9.]+um$', monochromatic: true}

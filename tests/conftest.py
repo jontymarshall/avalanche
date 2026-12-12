@@ -1,10 +1,10 @@
 import pytest
 from sqlalchemy.orm import Session
 
-from stardb import db
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.ingest import papers
-from stardb.ingest.extract import ExtractionError
+from avalanchedb import db
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.ingest import papers
+from avalanchedb.ingest.extract import ExtractionError
 
 
 @pytest.fixture(autouse=True)

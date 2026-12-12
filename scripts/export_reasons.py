@@ -5,7 +5,7 @@ uv run python scripts/export_reasons.py <path to the REASONS pickle>
 
 import sys
 
-from stardb.ingest.reasons import DEFAULT_REASONS_PATH, read_reasons, write_reasons_csv
+from avalanchedb.ingest.reasons import DEFAULT_REASONS_PATH, read_reasons, write_reasons_csv
 
 if __name__ == "__main__":
     frame = read_reasons(sys.argv[1])

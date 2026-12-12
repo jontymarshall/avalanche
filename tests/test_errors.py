@@ -1,6 +1,6 @@
 import numpy as np
 
-from stardb.sed.errors import ShapeParameter, beyond_the_star, error_draws
+from avalanchedb.sed.errors import ShapeParameter, beyond_the_star, error_draws
 
 X = np.array([10.0, 20.0, 40.0, 80.0, 160.0])
 

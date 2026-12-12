@@ -5,21 +5,21 @@ import pytest
 import requests
 import yaml
 
-from stardb import serve
-from stardb.ingest import vizier
+from avalanchedb import serve
+from avalanchedb.ingest import vizier
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_the_servers_listen_where_the_environment_says(monkeypatch) -> None:  # noqa: ANN001
-    for name in ("STARDB_HOST", "STARDB_API_PORT", "STARDB_DASH_PORT"):
+    for name in ("AVALANCHEDB_HOST", "AVALANCHEDB_API_PORT", "AVALANCHEDB_DASH_PORT"):
         monkeypatch.delenv(name, raising=False)
     assert (serve.bind_host(), serve.api_port(), serve.dash_port()) == ("127.0.0.1", 8000, 8050)
-    monkeypatch.setenv("STARDB_HOST", "0.0.0.0")
-    monkeypatch.setenv("STARDB_API_PORT", "9000")
-    monkeypatch.setenv("STARDB_DASH_PORT", "9050")
+    monkeypatch.setenv("AVALANCHEDB_HOST", "0.0.0.0")
+    monkeypatch.setenv("AVALANCHEDB_API_PORT", "9000")
+    monkeypatch.setenv("AVALANCHEDB_DASH_PORT", "9050")
     assert (serve.bind_host(), serve.api_port(), serve.dash_port()) == ("0.0.0.0", 9000, 9050)
-    monkeypatch.setenv("STARDB_HOST", "")  # an empty value (compose passes one) means the default
+    monkeypatch.setenv("AVALANCHEDB_HOST", "")  # an empty value (compose passes one) means the default
     assert serve.bind_host() == "127.0.0.1"
 
 
@@ -51,9 +51,9 @@ def test_the_health_check_needs_both_servers(monkeypatch) -> None:  # noqa: ANN0
 
 
 def test_an_empty_vizier_server_setting_means_the_default(monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.setenv("STARDB_VIZIER_SERVER", "")
+    monkeypatch.setenv("AVALANCHEDB_VIZIER_SERVER", "")
     assert vizier._servers() == [vizier.DEFAULT_VIZIER_SERVER]
-    monkeypatch.setenv("STARDB_VIZIER_SERVER", "a.example, b.example")
+    monkeypatch.setenv("AVALANCHEDB_VIZIER_SERVER", "a.example, b.example")
     assert vizier._servers() == ["a.example", "b.example"]
 
 
@@ -67,8 +67,8 @@ def test_the_dockerfile_copies_only_paths_that_exist_and_runs_the_server() -> No
         for source in sources:
             assert (ROOT / source).exists(), source
     text = "\n".join(lines)
-    assert 'CMD ["python", "-m", "stardb.serve"]' in text and 'stardb.serve", "check"' in text
-    assert "STARDB_HOST=0.0.0.0" in text and "STARDB_DB=/app/data/stardb.sqlite" in text
+    assert 'CMD ["python", "-m", "avalanchedb.serve"]' in text and 'avalanchedb.serve", "check"' in text
+    assert "AVALANCHEDB_HOST=0.0.0.0" in text and "AVALANCHEDB_DB=/app/data/avalanchedb.sqlite" in text
 
 
 def test_the_dockerfile_pins_the_same_uv_as_the_lock_file_was_made_with() -> None:
@@ -78,10 +78,12 @@ def test_the_dockerfile_pins_the_same_uv_as_the_lock_file_was_made_with() -> Non
 
 def test_compose_publishes_on_this_machine_only_and_mounts_the_data() -> None:
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
-    service = compose["services"]["stardb"]
+    service = compose["services"]["avalanchedb"]
     assert all(port.startswith("127.0.0.1:") for port in service["ports"])
-    assert "${STARDB_DATA_DIR:-./data}:/app/data" in service["volumes"]
-    assert {"STARDB_SIMBAD_SERVER", "STARDB_VIZIER_SERVER", "ADS_API_TOKEN"} <= set(service["environment"])
+    assert "${AVALANCHEDB_DATA_DIR:-./data}:/app/data" in service["volumes"]
+    assert {"AVALANCHEDB_SIMBAD_SERVER", "AVALANCHEDB_VIZIER_SERVER", "ADS_API_TOKEN"} <= set(
+        service["environment"]
+    )
 
 
 @pytest.mark.parametrize("pattern", ["data", ".venv", "*.sqlite"])
@@ -94,7 +96,7 @@ def test_the_image_is_built_in_two_stages_from_pinned_bases_and_runs_unprivilege
     bases = [line for line in lines if line.startswith("FROM ")]
     assert len(bases) == 2 and all("@sha256:" in line for line in bases)  # build stage, then the run stage
     run_stage = "\n".join(lines[lines.index(bases[1]) :])
-    assert "git" not in run_stage and "USER stardb" in run_stage and "--no-create-home" in run_stage
+    assert "git" not in run_stage and "USER avalanchedb" in run_stage and "--no-create-home" in run_stage
     assert (
         "HOME=/tmp" in run_stage and "NUMBA_CACHE_DIR=/tmp/numba" in run_stage
     )  # caches go where it can write
@@ -102,7 +104,7 @@ def test_the_image_is_built_in_two_stages_from_pinned_bases_and_runs_unprivilege
 
 def test_the_application_containers_are_hardened_and_the_worker_is_optional() -> None:
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
-    for name in ("stardb", "worker"):
+    for name in ("avalanchedb", "worker"):
         service = compose["services"][name]
         assert service["read_only"] is True and service["cap_drop"] == ["ALL"] and service["init"] is True
         assert (
@@ -110,15 +112,17 @@ def test_the_application_containers_are_hardened_and_the_worker_is_optional() ->
             and service["pids_limit"]
             and service["mem_limit"]
         )
-        assert service["user"].startswith("${STARDB_UID") and any(
+        assert service["user"].startswith("${AVALANCHEDB_UID") and any(
             m.startswith("/tmp") for m in service["tmpfs"]
         )
     worker = compose["services"]["worker"]
-    assert worker["profiles"] == ["worker"] and worker["command"] == ["python", "-m", "stardb.worker"]
-    assert worker["healthcheck"]["test"][-2:] == ["stardb.worker", "check"] and worker["stop_grace_period"]
-    assert "ports" not in worker and compose["services"]["stardb"]["environment"]["STARDB_JOBS"].endswith(
-        "inline}"
+    assert worker["profiles"] == ["worker"] and worker["command"] == ["python", "-m", "avalanchedb.worker"]
+    assert (
+        worker["healthcheck"]["test"][-2:] == ["avalanchedb.worker", "check"] and worker["stop_grace_period"]
     )
+    assert "ports" not in worker and compose["services"]["avalanchedb"]["environment"][
+        "AVALANCHEDB_JOBS"
+    ].endswith("inline}")
     for name in ("db", "backup"):  # the database images are pinned too
         assert "@sha256:" in compose["services"][name]["image"]
 

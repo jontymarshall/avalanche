@@ -2,9 +2,9 @@ import numpy as np
 import pytest
 from test_sed import GRID, make_star
 
-from stardb.filters import bands as bands_module
-from stardb.filters.alma import REASONS_B6_WINDOWS, alma_filter, alma_filters
-from stardb.filters.bands import (
+from avalanchedb.filters import bands as bands_module
+from avalanchedb.filters.alma import REASONS_B6_WINDOWS, alma_filter, alma_filters
+from avalanchedb.filters.bands import (
     BandSpec,
     band_weights,
     load_mapping,
@@ -12,7 +12,7 @@ from stardb.filters.bands import (
     response_for,
     wanted_filters,
 )
-from stardb.filters.library import (
+from avalanchedb.filters.library import (
     FilterCurve,
     load_library,
     pyphot_filter,
@@ -20,9 +20,9 @@ from stardb.filters.library import (
     tophat_filter,
     write_filter,
 )
-from stardb.filters.svo import FilterNotFoundError, curve_from_votable, fetch_svo_filter
-from stardb.sed.fit import fit_star_sed, photometer_for
-from stardb.sed.stellar import Photometer
+from avalanchedb.filters.svo import FilterNotFoundError, curve_from_votable, fetch_svo_filter
+from avalanchedb.sed.fit import fit_star_sed, photometer_for
+from avalanchedb.sed.stellar import Photometer
 
 VOTABLE = b"""<?xml version="1.0"?>
 <VOTABLE version="1.3" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">
@@ -56,7 +56,7 @@ def test_every_filter_the_mapping_names_is_in_the_library() -> None:
 
 
 def test_the_band_names_the_sons_ingest_writes_all_have_a_filter() -> None:
-    from stardb.ingest.sons import BANDS
+    from avalanchedb.ingest.sons import BANDS
 
     mapping = bands_module.load_mapping()
     for band, _wavelength, _sigma in BANDS.values():
@@ -242,8 +242,8 @@ def test_bands_without_filters_are_reported_and_fitted_at_their_wavelength(sessi
 
 
 def test_the_star_detail_and_page_name_the_bands_without_filters(session) -> None:  # noqa: ANN001
-    from stardb.dashboard.app import filter_notice
-    from stardb.services import missing_filters, star_detail
+    from avalanchedb.dashboard.app import filter_notice
+    from avalanchedb.services import missing_filters, star_detail
 
     star = make_star(session)
     assert missing_filters(star) == sorted({p.band for p in star.photometry if p.wavelength_um >= 0.3})
@@ -254,8 +254,8 @@ def test_the_star_detail_and_page_name_the_bands_without_filters(session) -> Non
 
 
 def test_the_missing_report_counts_stars_per_unfiltered_band(session) -> None:  # noqa: ANN001
-    from stardb.filters.__main__ import missing_report
-    from stardb.models import Photometry, Star
+    from avalanchedb.filters.__main__ import missing_report
+    from avalanchedb.models import Photometry, Star
 
     for oid, name in ((1, "HD 1"), (2, "HD 2")):
         star = Star(simbad_oid=oid, main_id=name, ra_deg=0.0, dec_deg=0.0)

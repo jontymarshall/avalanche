@@ -1,6 +1,6 @@
 import pytest
 
-from stardb import auth, serve
+from avalanchedb import auth, serve
 
 
 def test_a_token_is_found_by_its_hash_and_nothing_else_matches() -> None:
@@ -19,7 +19,7 @@ def test_a_token_is_found_by_its_hash_and_nothing_else_matches() -> None:
 def test_the_token_setting_is_checked() -> None:
     assert auth.parse_tokens(None) == {} and auth.parse_tokens(" , ") == {}
     for bad in ("ana", "ana:abc", ":" + "0" * 64, "ana:" + "z" * 64):
-        with pytest.raises(ValueError, match="STARDB_API_TOKENS"):
+        with pytest.raises(ValueError, match="AVALANCHEDB_API_TOKENS"):
             auth.parse_tokens(bad)
     assert auth.parse_tokens("a:b:" + "A" * 64) == {
         "a" * 64: "a:b"
@@ -36,17 +36,17 @@ def test_the_command_prints_a_token_and_its_entry(capsys) -> None:  # noqa: ANN0
 
 
 def test_the_server_refuses_to_listen_openly_without_tokens(monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.delenv("STARDB_API_TOKENS", raising=False)
-    monkeypatch.delenv("STARDB_ALLOW_OPEN", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_API_TOKENS", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_ALLOW_OPEN", raising=False)
     assert not serve.open_to_network("127.0.0.1") and not serve.open_to_network("localhost")
     assert serve.open_to_network("0.0.0.0")
-    monkeypatch.setenv("STARDB_ALLOW_OPEN", "1")
+    monkeypatch.setenv("AVALANCHEDB_ALLOW_OPEN", "1")
     assert not serve.open_to_network("0.0.0.0")
-    monkeypatch.delenv("STARDB_ALLOW_OPEN")
-    monkeypatch.setenv("STARDB_API_TOKENS", f"ana:{auth.hash_token('t')}")
+    monkeypatch.delenv("AVALANCHEDB_ALLOW_OPEN")
+    monkeypatch.setenv("AVALANCHEDB_API_TOKENS", f"ana:{auth.hash_token('t')}")
     assert not serve.open_to_network("0.0.0.0")
-    monkeypatch.setenv("STARDB_HOST", "0.0.0.0")
-    monkeypatch.setenv("STARDB_API_TOKENS", "")
+    monkeypatch.setenv("AVALANCHEDB_HOST", "0.0.0.0")
+    monkeypatch.setenv("AVALANCHEDB_API_TOKENS", "")
     assert serve.open_to_network("0.0.0.0", has_accounts=False) and not serve.open_to_network(
         "0.0.0.0", has_accounts=True
     )

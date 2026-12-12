@@ -1,11 +1,11 @@
-"""Move this machine's stardb from the SQLite file to PostgreSQL (in Docker), once.
+"""Move this machine's avalanchedb from the SQLite file to PostgreSQL (in Docker), once.
 
     uv run python scripts/switch_to_postgres.py
 
 Stop the app first and start Docker Desktop. The script:
 1. puts a random database password in `.env` (kept if one is there already);
 2. starts the `db` container (the first time, Docker downloads the PostgreSQL image);
-3. creates the tables and copies `data/stardb.sqlite` and its job history, comparing row counts;
+3. creates the tables and copies `data/avalanchedb.sqlite` and its job history, comparing row counts;
 4. writes `data/database.url`, which the app, the worker and the scripts then use;
 5. starts the daily backup into `./backups`.
 
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-from stardb import db
+from avalanchedb import db
 
 ROOT = Path(__file__).resolve().parents[1]
 API_PORT = 8000
@@ -41,7 +41,7 @@ def password_from_env_file(env_file: Path) -> str:
 
 def local_url(password: str, port: str = "5432") -> str:
     """The address of the `db` container as seen from this machine."""
-    return f"postgresql://stardb:{quote(password, safe='')}@127.0.0.1:{port}/stardb"
+    return f"postgresql://avalanchedb:{quote(password, safe='')}@127.0.0.1:{port}/avalanchedb"
 
 
 def app_is_running() -> bool:
@@ -60,8 +60,8 @@ def main() -> int:
     if db.LOCAL_URL_FILE.exists():
         print(f"already switched: {db.LOCAL_URL_FILE} exists")
         return 0
-    if os.environ.get("DATABASE_URL") or os.environ.get("STARDB_DB"):
-        print("unset DATABASE_URL and STARDB_DB first: they override what this script sets up")
+    if os.environ.get("DATABASE_URL") or os.environ.get("AVALANCHEDB_DB"):
+        print("unset DATABASE_URL and AVALANCHEDB_DB first: they override what this script sets up")
         return 2
     if not db.DEFAULT_DB_PATH.exists():
         print(f"no database at {db.DEFAULT_DB_PATH}")
@@ -71,16 +71,16 @@ def main() -> int:
         return 2
     run(["docker", "info", "--format", "Docker {{.ServerVersion}}"])
     password = password_from_env_file(ROOT / ".env")
-    port = os.environ.get("STARDB_DB_PORT", "5432")
+    port = os.environ.get("AVALANCHEDB_DB_PORT", "5432")
     compose = ["docker", "compose", "--profile", "postgres"]
     run([*compose, "up", "-d", "--wait", "db"])
     url = local_url(password, port)
     environment = {**os.environ, "DATABASE_URL": url}
-    run([sys.executable, "-m", "stardb.migrate", "upgrade"], environment)
+    run([sys.executable, "-m", "avalanchedb.migrate", "upgrade"], environment)
     run([sys.executable, "scripts/sqlite_to_postgres.py", str(db.DEFAULT_DB_PATH)], environment)
     db.LOCAL_URL_FILE.write_text(url + "\n", encoding="utf-8")
     run([*compose, "up", "-d", "backup"])
-    print("done: the app now uses PostgreSQL. Start it as before: uv run python -m stardb.serve")
+    print("done: the app now uses PostgreSQL. Start it as before: uv run python -m avalanchedb.serve")
     return 0
 
 

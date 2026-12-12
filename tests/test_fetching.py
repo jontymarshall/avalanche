@@ -7,11 +7,11 @@ from astropy.table import Table
 from sqlalchemy import select
 from test_services import GAIA, HIP, make_resolver
 
-from stardb.catalogs import Catalog, ColumnMapping, load_catalogs
-from stardb.ingest import vizier
-from stardb.ingest.vizier import fetch_all_catalogs
-from stardb.models import CatalogFetch, Star
-from stardb.services import (
+from avalanchedb.catalogs import Catalog, ColumnMapping, load_catalogs
+from avalanchedb.ingest import vizier
+from avalanchedb.ingest.vizier import fetch_all_catalogs
+from avalanchedb.models import CatalogFetch, Star
+from avalanchedb.services import (
     cache_days,
     fetch_summary,
     fresh_catalog_keys,
@@ -57,7 +57,7 @@ def test_catalogs_are_queried_concurrently(session) -> None:  # noqa: ANN001
 
     fetches = fetch_all_catalogs(session, new_star(session), catalogs, query=query, workers=3)
     assert [f.catalog for f in fetches] == ["a", "b", "c"] and {f.status for f in fetches} == {"matched"}
-    assert all(name.startswith("stardb-fetch") for name in threads) and len(threads) == 3
+    assert all(name.startswith("avalanchedb-fetch") for name in threads) and len(threads) == 3
 
 
 def test_one_worker_runs_in_the_calling_thread_in_order(session) -> None:  # noqa: ANN001
@@ -115,7 +115,7 @@ class RecordingLimiter:
 def test_vizier_requests_use_the_limiter_of_their_mirror(monkeypatch) -> None:  # noqa: ANN001
     log: list[str] = []
     monkeypatch.setattr(vizier, "limiter", lambda key: RecordingLimiter(log, key))
-    monkeypatch.setenv("STARDB_VIZIER_SERVER", "down.example, up.example")
+    monkeypatch.setenv("AVALANCHEDB_VIZIER_SERVER", "down.example, up.example")
 
     def action(server: str):  # noqa: ANN202
         if server == "down.example":
@@ -152,7 +152,7 @@ def test_tap_requests_use_the_limiter_of_their_archive(monkeypatch) -> None:  # 
 def test_simbad_requests_use_the_simbad_limiter(monkeypatch) -> None:  # noqa: ANN001
     from astroquery import simbad as astroquery_simbad
 
-    from stardb.ingest import simbad
+    from avalanchedb.ingest import simbad
 
     log: list[str] = []
     monkeypatch.setattr(simbad, "limiter", lambda key: RecordingLimiter(log, key))
@@ -246,14 +246,14 @@ def test_a_refresh_without_a_cache_queries_everything(session) -> None:  # noqa:
 
 
 def test_the_cache_lifetime_and_worker_count_come_from_the_environment(monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.delenv("STARDB_CACHE_DAYS", raising=False)
-    monkeypatch.delenv("STARDB_FETCH_WORKERS", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_CACHE_DAYS", raising=False)
+    monkeypatch.delenv("AVALANCHEDB_FETCH_WORKERS", raising=False)
     assert cache_days() == 30.0 and vizier.fetch_workers() == 6
-    monkeypatch.setenv("STARDB_CACHE_DAYS", "7")
-    monkeypatch.setenv("STARDB_FETCH_WORKERS", "2")
+    monkeypatch.setenv("AVALANCHEDB_CACHE_DAYS", "7")
+    monkeypatch.setenv("AVALANCHEDB_FETCH_WORKERS", "2")
     assert cache_days() == 7.0 and vizier.fetch_workers() == 2
-    monkeypatch.setenv("STARDB_CACHE_DAYS", "soon")
-    monkeypatch.setenv("STARDB_FETCH_WORKERS", "many")
+    monkeypatch.setenv("AVALANCHEDB_CACHE_DAYS", "soon")
+    monkeypatch.setenv("AVALANCHEDB_FETCH_WORKERS", "many")
     assert cache_days() == 30.0 and vizier.fetch_workers() == 6  # bad values fall back to the defaults
 
 

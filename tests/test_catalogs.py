@@ -3,7 +3,7 @@ from typing import get_args
 import pytest
 from pydantic import ValidationError
 
-from stardb.catalogs import ColumnMapping, FluxUnit, load_catalogs
+from avalanchedb.catalogs import ColumnMapping, FluxUnit, load_catalogs
 
 
 def test_shipped_config_is_valid() -> None:
@@ -101,7 +101,7 @@ def test_ps1_glimpse_td1_are_defined() -> None:
 
 
 def test_flux_to_jy() -> None:
-    from stardb.catalogs import flux_to_jy
+    from avalanchedb.catalogs import flux_to_jy
 
     assert flux_to_jy(2.0, "mJy", 24.0) == pytest.approx(2e-3)
     assert flux_to_jy(5.0, "uJy", 1300.0) == pytest.approx(5e-6)

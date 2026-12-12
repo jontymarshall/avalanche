@@ -1,9 +1,9 @@
 import pytest
 from sqlalchemy import text
 
-from stardb.db import backfill_name_keys, find_star_by_name, init_db, make_engine, make_session_factory
-from stardb.models import Alias, Star
-from stardb.names import name_key
+from avalanchedb.db import backfill_name_keys, find_star_by_name, init_db, make_engine, make_session_factory
+from avalanchedb.models import Alias, Star
+from avalanchedb.names import name_key
 
 
 @pytest.mark.parametrize(

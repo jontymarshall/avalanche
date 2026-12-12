@@ -2,13 +2,13 @@ import numpy as np
 import pytest
 from sqlalchemy import select
 
-from stardb.db import wide_table
-from stardb.models import Disk, DiskObservation, Measurement, Photometry, SedFit, Star
-from stardb.models import StellarFit as StellarFitRow
-from stardb.sed import disk as disk_module
-from stardb.sed import fit as fit_module
-from stardb.sed.curves import sed_curves
-from stardb.sed.disk import (
+from avalanchedb.db import wide_table
+from avalanchedb.models import Disk, DiskObservation, Measurement, Photometry, SedFit, Star
+from avalanchedb.models import StellarFit as StellarFitRow
+from avalanchedb.sed import disk as disk_module
+from avalanchedb.sed import fit as fit_module
+from avalanchedb.sed.curves import sed_curves
+from avalanchedb.sed.disk import (
     DiskInputs,
     assumed_radius_au,
     blackbody_radius_au,
@@ -19,9 +19,9 @@ from stardb.sed.disk import (
     planck_nu,
     wien_limit,
 )
-from stardb.sed.fit import fit_all_stars, fit_photometry_rows, fit_star_sed, photometer_for
-from stardb.sed.phoenix import PhoenixGrid
-from stardb.sed.stellar import (
+from avalanchedb.sed.fit import fit_all_stars, fit_photometry_rows, fit_star_sed, photometer_for
+from avalanchedb.sed.phoenix import PhoenixGrid
+from avalanchedb.sed.stellar import (
     Photometer,
     Quantity,
     StellarFit,
@@ -542,7 +542,7 @@ def test_star_only_alma_point_is_not_a_total_flux() -> None:
 
 
 def test_wise_correction_is_unity_for_the_reference_spectrum_and_follows_the_table() -> None:
-    from stardb.sed.colour import correction_for_band
+    from avalanchedb.sed.colour import correction_for_band
 
     assert correction_for_band("WISE.W3", -2.0) == pytest.approx(1.0)
     assert correction_for_band("WISE.W3", 0.0) == pytest.approx(0.9169)
@@ -552,7 +552,7 @@ def test_wise_correction_is_unity_for_the_reference_spectrum_and_follows_the_tab
 
 
 def test_akari_correction_follows_the_blackbody_table() -> None:
-    from stardb.sed.colour import blackbody_index, correction_for_band
+    from avalanchedb.sed.colour import blackbody_index, correction_for_band
 
     # a 100 K black body is read from the table, a hot one tends to the Rayleigh-Jeans value
     slope_100k = float(blackbody_index(18.0, np.array([100.0]))[0])
@@ -561,14 +561,14 @@ def test_akari_correction_follows_the_blackbody_table() -> None:
 
 
 def test_blackbody_index_limits() -> None:
-    from stardb.sed.colour import blackbody_index
+    from avalanchedb.sed.colour import blackbody_index
 
     assert blackbody_index(10.0, np.array([1e7]))[0] == pytest.approx(2.0, abs=1e-3)
     assert blackbody_index(10.0, np.array([100.0]))[0] < -10
 
 
 def test_local_index_of_a_power_law() -> None:
-    from stardb.sed.colour import local_index
+    from avalanchedb.sed.colour import local_index
 
     # F_nu proportional to nu^1 is proportional to wavelength^-1
     assert local_index(10.0, lambda w: 1.0 / np.asarray(w)) == pytest.approx(1.0)
@@ -631,7 +631,7 @@ def test_no_warm_component_for_a_single_cold_disk() -> None:
 
 
 def test_every_instrument_has_a_table_and_the_right_direction() -> None:
-    from stardb.sed.colour import blackbody_index, correction_for_band
+    from avalanchedb.sed.colour import blackbody_index, correction_for_band
 
     # a Rayleigh-Jeans source in an IRAS band is divided by K > 1 (power-law table, beyond the black bodies)
     assert correction_for_band("IRAS.12", 2.0) == pytest.approx(1.47)
@@ -652,7 +652,7 @@ def test_every_instrument_has_a_table_and_the_right_direction() -> None:
 
 
 def test_papers_are_assumed_corrected_and_catalogs_not() -> None:
-    from stardb.sed.colour import correction_for_band, load_tables
+    from avalanchedb.sed.colour import correction_for_band, load_tables
 
     rules = load_tables().sources
     assert rules.already_corrected("paper_2018MNRAS.475.3046S") and rules.already_corrected("reasons")
@@ -666,7 +666,7 @@ def test_papers_are_assumed_corrected_and_catalogs_not() -> None:
 
 
 def test_paper_photometry_names_are_not_corrected() -> None:
-    from stardb.sed.colour import CORRECTED_BANDS
+    from avalanchedb.sed.colour import CORRECTED_BANDS
 
     assert "PACS.70" in CORRECTED_BANDS and "PACS.70um" not in CORRECTED_BANDS
     assert "MIPS.24um" not in CORRECTED_BANDS  # published fluxes are used as given

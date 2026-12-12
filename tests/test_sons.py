@@ -1,8 +1,8 @@
 import pytest
 from sqlalchemy import select
 
-from stardb.ingest.simbad import SimbadStar, StarNotFoundError
-from stardb.ingest.sons import (
+from avalanchedb.ingest.simbad import SimbadStar, StarNotFoundError
+from avalanchedb.ingest.sons import (
     SonsRow,
     ingest_sons,
     parse_table2_text,
@@ -11,7 +11,7 @@ from stardb.ingest.sons import (
     read_csv,
     read_geometry_csv,
 )
-from stardb.models import Disk, DiskObservation, Photometry, Star
+from avalanchedb.models import Disk, DiskObservation, Photometry, Star
 
 SAMPLE = """Table 2 header text that is not a row
 377 4.0 P 5.3\u00b11.0 <90
@@ -119,7 +119,7 @@ def test_upper_limit_radius_has_no_errors(session) -> None:
 
 
 def test_sons_and_reasons_disks_coexist(session) -> None:
-    from stardb.db import wide_table
+    from avalanchedb.db import wide_table
 
     ingest_sons(session, [], parse_table4_text(TABLE4)[1:2], resolver=lambda name: resolver_for(name))
     star = session.scalars(select(Star)).one()

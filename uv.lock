@@ -126,6 +126,76 @@ wheels = [
 ]
 
 [[package]]
+name = "avalanchedb"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "alembic" },
+    { name = "artefact" },
+    { name = "astropy" },
+    { name = "astroquery" },
+    { name = "dash" },
+    { name = "dust-extinction" },
+    { name = "fastapi" },
+    { name = "lmfit" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "pdfplumber" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "sqlalchemy" },
+    { name = "uvicorn" },
+    { name = "waitress" },
+]
+
+[package.optional-dependencies]
+filters = [
+    { name = "pyphot" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "httpx" },
+    { name = "pyphot" },
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.13" },
+    { name = "artefact", git = "https://github.com/jontymarshall/artefact" },
+    { name = "astropy", specifier = ">=6.1" },
+    { name = "astroquery", specifier = ">=0.4.7" },
+    { name = "dash", specifier = ">=2.18" },
+    { name = "dust-extinction", specifier = ">=1.7" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "lmfit", specifier = ">=1.3.4" },
+    { name = "numpy", specifier = ">=2.0" },
+    { name = "pandas", specifier = ">=2.2" },
+    { name = "pdfplumber", specifier = ">=0.11.10" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "pyphot", marker = "extra == 'filters'", specifier = ">=2.1.1" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "requests", specifier = ">=2.34.2" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
+    { name = "uvicorn", specifier = ">=0.30" },
+    { name = "waitress", specifier = ">=3.0.2" },
+]
+provides-extras = ["filters"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "pyphot", specifier = ">=2.1.1" },
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "ruff", specifier = ">=0.6" },
+]
+
+[[package]]
 name = "beautifulsoup4"
 version = "4.15.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1289,76 +1359,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/06/ee/5609e83ebc921663b3250d053a61b355db72ad3cbbde73e7105024e8bf10/sqlalchemy-2.1.6-cp312-cp312-win_amd64.whl", hash = "sha256:7ea80b33e57f918509eb91cd074324bff0f9aae40d238121cdc369f449c20649", size = 2437524, upload-time = "2026-10-21T17:08:15.047Z" },
     { url = "https://files.pythonhosted.org/packages/73/aa/5b3164be28000eecb4629c07522686ea0fa2a340ebf529801fc861518469/sqlalchemy-2.1.6-cp312-cp312-win_arm64.whl", hash = "sha256:84b359a458611d40061f536b1363733b0af7a71425e4b17d0abb7e543d00e979", size = 2396919, upload-time = "2026-10-21T18:48:32.037Z" },
     { url = "https://files.pythonhosted.org/packages/c1/69/c75534e336b06b3fd3f76de73d89736510800e60c77c58d4e4ce18389018/sqlalchemy-2.1.6-py3-none-any.whl", hash = "sha256:106878cf3795cd3d357e2e858609f9e44f20f19b2d8e48a3532bef3f90b03fbe", size = 2063055, upload-time = "2026-10-21T18:42:10.234Z" },
-]
-
-[[package]]
-name = "stardb"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "alembic" },
-    { name = "artefact" },
-    { name = "astropy" },
-    { name = "astroquery" },
-    { name = "dash" },
-    { name = "dust-extinction" },
-    { name = "fastapi" },
-    { name = "lmfit" },
-    { name = "numpy" },
-    { name = "pandas" },
-    { name = "pdfplumber" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-    { name = "requests" },
-    { name = "sqlalchemy" },
-    { name = "uvicorn" },
-    { name = "waitress" },
-]
-
-[package.optional-dependencies]
-filters = [
-    { name = "pyphot" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "httpx" },
-    { name = "pyphot" },
-    { name = "pytest" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "alembic", specifier = ">=1.13" },
-    { name = "artefact", git = "https://github.com/jontymarshall/artefact" },
-    { name = "astropy", specifier = ">=6.1" },
-    { name = "astroquery", specifier = ">=0.4.7" },
-    { name = "dash", specifier = ">=2.18" },
-    { name = "dust-extinction", specifier = ">=1.7" },
-    { name = "fastapi", specifier = ">=0.115" },
-    { name = "lmfit", specifier = ">=1.3.4" },
-    { name = "numpy", specifier = ">=2.0" },
-    { name = "pandas", specifier = ">=2.2" },
-    { name = "pdfplumber", specifier = ">=0.11.10" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
-    { name = "pydantic", specifier = ">=2.7" },
-    { name = "pyphot", marker = "extra == 'filters'", specifier = ">=2.1.1" },
-    { name = "pyyaml", specifier = ">=6.0" },
-    { name = "requests", specifier = ">=2.34.2" },
-    { name = "sqlalchemy", specifier = ">=2.0" },
-    { name = "uvicorn", specifier = ">=0.30" },
-    { name = "waitress", specifier = ">=3.0.2" },
-]
-provides-extras = ["filters"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "pyphot", specifier = ">=2.1.1" },
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "ruff", specifier = ">=0.6" },
 ]
 
 [[package]]

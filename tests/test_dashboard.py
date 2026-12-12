@@ -6,9 +6,9 @@ from fastapi.testclient import TestClient
 from test_api import InlineExecutor, nothing_found, resolver
 from test_sed import GRID, make_star
 
-from stardb.api import create_app
-from stardb.dashboard import view
-from stardb.dashboard.app import (
+from avalanchedb.api import create_app
+from avalanchedb.dashboard import view
+from avalanchedb.dashboard.app import (
     create_dash_app,
     job_message,
     render_star,
@@ -16,12 +16,12 @@ from stardb.dashboard.app import (
     star_json,
     step_job,
 )
-from stardb.dashboard.client import ApiClient, ApiError
-from stardb.dashboard.figures import sed_figure
-from stardb.db import init_db, make_engine, make_session_factory
-from stardb.jobs import JobManager
-from stardb.models import Alias, Star
-from stardb.sed.fit import fit_star_sed
+from avalanchedb.dashboard.client import ApiClient, ApiError
+from avalanchedb.dashboard.figures import sed_figure
+from avalanchedb.db import init_db, make_engine, make_session_factory
+from avalanchedb.jobs import JobManager
+from avalanchedb.models import Alias, Star
+from avalanchedb.sed.fit import fit_star_sed
 
 
 class LocalClient(ApiClient):
@@ -40,7 +40,7 @@ class UnreachableClient(ApiClient):
         self.base_url = "nowhere"
 
     def _request(self, method: str, path: str, **kwargs: object):  # noqa: ANN202
-        raise ApiError("cannot reach the stardb API at nowhere")
+        raise ApiError("cannot reach the avalanchedb API at nowhere")
 
 
 @pytest.fixture
@@ -104,7 +104,7 @@ def test_star_from_search() -> None:
 
 
 def test_the_fits_are_two_tables_with_their_own_headings(api, fitted) -> None:  # noqa: ANN001
-    from stardb.dashboard.app import fit_tables
+    from avalanchedb.dashboard.app import fit_tables
 
     page = str(fit_tables(api.star("HD 1"), None))
     assert page.index("Modified blackbody") < page.index("R_bb (au)") < page.index("Dust model (artefact)")
@@ -290,7 +290,7 @@ def test_catalog_notes_carry_the_vizier_id_and_a_short_error() -> None:
 
 
 def test_rows_are_faded_or_red_by_what_they_show() -> None:
-    from stardb.dashboard.app import catalog_row_class, photometry_row_class, table
+    from avalanchedb.dashboard.app import catalog_row_class, photometry_row_class, table
 
     assert (
         photometry_row_class({"used in fit": "no"}) == "dim"
@@ -352,7 +352,7 @@ def test_no_table_number_uses_scientific_notation() -> None:
 
 
 def test_fractional_luminosity_is_shown_in_units_of_1e_minus_6() -> None:
-    from stardb.dashboard.labels import exponent_for, header, label_with_unit
+    from avalanchedb.dashboard.labels import exponent_for, header, label_with_unit
 
     fit = {
         "kind": "free", "component": "cold", "status": "ok", "chi2": 30.0, "dof": 14, "message": None,
@@ -376,7 +376,7 @@ def test_fractional_luminosity_is_shown_in_units_of_1e_minus_6() -> None:
 
 
 def test_group_table_scales_fractional_luminosity_but_not_other_columns() -> None:
-    from stardb.dashboard import group
+    from avalanchedb.dashboard import group
 
     assert group.table_cell("disk_fractional_luminosity", 1.333e-5) == "13.33"
     assert group.table_cell("disk_fractional_luminosity", None) == "–"
@@ -393,7 +393,7 @@ def test_group_table_scales_fractional_luminosity_but_not_other_columns() -> Non
 
 
 def test_scatter_shows_fractional_luminosity_in_its_fixed_unit() -> None:
-    from stardb.dashboard import group
+    from avalanchedb.dashboard import group
 
     points = {
         "main_id": ["a", "b"],

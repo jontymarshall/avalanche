@@ -1,8 +1,8 @@
-"""Copy a stardb SQLite database into an empty, migrated PostgreSQL database.
+"""Copy a avalanchedb SQLite database into an empty, migrated PostgreSQL database.
 
-    export DATABASE_URL=postgresql://user:password@host/stardb
-    uv run python -m stardb.migrate upgrade
-    uv run python scripts/sqlite_to_postgres.py data/stardb.sqlite
+    export DATABASE_URL=postgresql://user:password@host/avalanchedb
+    uv run python -m avalanchedb.migrate upgrade
+    uv run python scripts/sqlite_to_postgres.py data/avalanchedb.sqlite
 
 Tables are copied in dependency order in batches, the id counters are moved past the copied ids, and the row
 counts of every table are compared at the end (exit code 1 if any differ). The target must have no
@@ -15,9 +15,9 @@ from pathlib import Path
 
 from sqlalchemy import Engine, func, insert, select, text
 
-from stardb.db import database_url, make_engine
-from stardb.migrate import require_current
-from stardb.models import Base, JobRecord
+from avalanchedb.db import database_url, make_engine
+from avalanchedb.migrate import require_current
+from avalanchedb.models import Base, JobRecord
 
 BATCH = 5000
 
@@ -54,7 +54,7 @@ def reset_counters(target: Engine) -> None:
 
 def main(argv: list[str]) -> int:
     if len(argv) != 1 or not Path(argv[0]).exists():
-        print("usage: sqlite_to_postgres.py <stardb.sqlite>   (target: DATABASE_URL)")
+        print("usage: sqlite_to_postgres.py <avalanchedb.sqlite>   (target: DATABASE_URL)")
         return 2
     url = database_url()
     if url is None or url.startswith("sqlite"):

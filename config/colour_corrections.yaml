@@ -6,7 +6,7 @@
 # `power_law` factors are for F_nu ~ nu^index, `blackbody` factors for a Planck spectrum of the given temperature.
 # Whether a flux still needs the correction depends on where it came from (`sources` below): by default fluxes
 # from papers are assumed to be colour corrected and fluxes from catalogs are not; `overrides` lists exceptions.
-# Read by stardb.sed.colour. The numbers were taken from the tables named under `source`; the AKARI, IRAS, IRAC,
+# Read by avalanchedb.sed.colour. The numbers were taken from the tables named under `source`; the AKARI, IRAS, IRAC,
 # MIPS and SPIRE rows were parsed from the downloaded pages and the WISE rows read from the table image. Only
 # bands named here are corrected; fluxes taken from papers are used as published and never corrected.
 

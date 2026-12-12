@@ -7,7 +7,7 @@ Revises: 0002
 import sqlalchemy as sa
 from alembic import op
 
-from stardb.names import name_key
+from avalanchedb.names import name_key
 
 revision = "0003"
 down_revision = "0002"
