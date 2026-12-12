@@ -1,4 +1,7 @@
-# stardb: Stars and Circumstellar Disks Database + Dashboard
+# Avalanche: Stars and Circumstellar Disks Database + Dashboard
+
+The project is called **Avalanche**. Its Python package, commands, environment variables and database keep the
+name `stardb` (the repository is `dust_cloud`). `README.md` is the guide for users.
 
 Local database of stars and their circumstellar (mainly debris) disks. The data is assembled from SIMBAD and VizieR
 via `astroquery` and served through a FastAPI backend and a Plotly Dash dashboard.
@@ -6,8 +9,10 @@ See `PROJECT_CONTEXT.md` for the full decision log.
 
 ## Stack
 - Python 3.12, managed with **uv** (`uv sync`, `uv run ...`).
-- SQLAlchemy 2.x ORM on SQLite (`data/stardb.sqlite`) locally, PostgreSQL for a shared deployment (see PostgreSQL). Keep it
-  portable: no SQLite-only SQL.
+- SQLAlchemy 2.x ORM on **PostgreSQL** (see PostgreSQL); this machine was switched on 2026-12-11, so
+  `data/stardb.sqlite` here is stale. SQLite remains the fallback with no database address, and what the tests use.
+  Keep the SQL portable to both. Open the live database with `make_engine(database_url())`: `make_engine()` with no
+  argument always opens the SQLite file.
 - FastAPI (API), Plotly Dash (dashboard), astroquery (SIMBAD/VizieR), pandas/numpy.
 - Users: a research group, fewer than 100k stars, run locally.
 
@@ -72,7 +77,7 @@ Dashboard: `uv run python -m stardb.serve` starts the API (:8000) and the dashbo
 work while both processes run (a page left open after they stop does nothing, and shows an API warning if only the API
 is down). Or start them apart: the API as above, then `uv run python -m stardb.dashboard` (http://127.0.0.1:8050/?star=HD%2010647; API at
 `STARDB_API_URL`, default http://127.0.0.1:8000; `STARDB_DB=<file>` points the API at another SQLite file).
-The dashboard is titled **Avalanche** (`app.SITE_NAME`, `SITE_TAGLINE`; the package stays `stardb`).
+The dashboard is titled **Avalanche** (`app.SITE_NAME`, `SITE_TAGLINE`).
 Dashboard pages: `/?star=HD%2010647` ("Single": one star; fetch / refresh / re-fit buttons for admins, JSON download for users),
 `/sample` (was `/group`; the old address still works: a Surveys box (predefined samples; a guest always has one, REASONS first), a Names box (users:
 paste names to see only those stored stars), Filters (users; they narrow the survey rather than replacing it), table, scatter and histogram of

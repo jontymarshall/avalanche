@@ -1,4 +1,20 @@
-# Project Context: Stars and Circumstellar Disks Database + Dashboard
+# Project Context: Avalanche (Stars and Circumstellar Disks Database + Dashboard)
+
+This is the decision log. The sections up to "Next Steps" record the plan as agreed on 2026-10-29; where they
+differ from the table below, the table is current. `README.md` describes the project as it is.
+
+## Changes since the original plan (as of 2026-12-12)
+
+| Topic | Now |
+|---|---|
+| Name | The project is **Avalanche**; the Python package, commands and database keep the name `stardb`. |
+| Database | **PostgreSQL** (Alembic migrations, daily backups), switched on this machine 2026-12-11. SQLite is the fallback and what the tests use. |
+| Login | Guest, user and admin roles with accounts and API tokens (the plan had no authentication). |
+| Jobs | Kept in a table; optionally run by a separate worker. |
+| Stellar models | BT-NextGen by default, PHOENIX-ACES selectable. |
+| Disk models | Modified blackbody, plus artefact dust models at an assumed and a resolved radius. |
+| Surveys | Named samples of stars, with an Administration page to manage and ingest them. |
+| Papers | Read into unreviewed CSVs by Claude Code where no reviewed CSV exists. |
 
 ## Goal
 Build a Python application with a database of stars and circumstellar disks, served through an interactive web dashboard.
@@ -89,7 +105,7 @@ project/
 | Quality flags | Not stored | Only `is_upper_limit` is kept. |
 
 ## Next Steps
-Milestone 1 (schema and DB layer), then milestone 2 (SIMBAD resolver).
+All the milestones of the development plan are done. Open items are under "Future action items".
 
 ## Before finalizing (reminder, added 2026-10-31)
 Live-test the three external services on the machine and network the project will actually run on, using the real
@@ -112,7 +128,8 @@ default servers (unset the mirror overrides first):
   `config/filters.yaml`, so JWST photometry can be integrated and predicted.
 - [ ] **Extend the stellar model grid in temperature and log g** (added 2026-12-05; partly done 2026-12-10: a BT-NextGen grid, Teff 3000-30000 K
   and log g 3.0-5.0, is built and selectable with `STARDB_MODEL_GRID=btnextgen`, see CLAUDE.md "Model grid"; still open: the 3000 K floor (BT-NextGen
-  starts at 3000 K too: BT-Settl or PHOENIX-ACES to 2300 K for M dwarfs), refitting the database, and choosing the default). `config/phoenix_grid.npz` covers Teff
+  starts at 3000 K too: BT-Settl or PHOENIX-ACES to 2300 K for M dwarfs). Refitting the database and choosing the default
+  were done 2026-12-10). `config/phoenix_grid.npz` covers Teff
   3000-12000 K, log g 3.5-4.5 and [M/H] -0.5 to +0.5. In the main database (1,092 fitted stars) 96 sit at the 12000 K ceiling
   (their Teff, L, R and disk fits are unreliable, yet their status is "ok"; e.g. Vega), 11 at the 3000 K floor, 80 at
   log g 3.5 and 130 at log g 4.5. Cooler stars and a wider log g range should be available from PHOENIX-ACES itself;
@@ -161,7 +178,7 @@ default servers (unset the mirror overrides first):
   centre the prior on it with the catalogue's own uncertainty instead of the defaults, recording the source in
   `stellar_fits.message`. Needs a priority order between catalogues (as for parallax) and the same menu rule: show the
   fitted `logg` / `feh`, hide the raw catalogue copies.
-- [ ] **Download everything about a star as JSON** (added 2026-11-02). A button on the star page that downloads one JSON
+- [x] **Download everything about a star as JSON** (added 2026-11-02; done: the star page's "Download JSON" button). A button on the star page that downloads one JSON
   file with all stored data for the source: adopted values, names, catalog queries, photometry, measurements, disks and
   observations, the stellar and disk SED fits (including the warm component and the priors used), and the SED curves.
   `GET /star/{name}` and `GET /sed/{name}` already return most of it; this needs one combined endpoint and a download

@@ -1,109 +1,99 @@
-# dust_cloud (stardb)
+# Avalanche
 
-A local database of stars and their circumstellar (mainly debris) disks, with a web dashboard and an API.
-The data are assembled from SIMBAD, VizieR, the ESA Gaia archive and curated literature tables. The code fits
+A database of stars and their circumstellar (mainly debris) disks, with a web dashboard and an API. The data are
+assembled from SIMBAD, VizieR, the ESA Gaia archive and literature tables, and stored in PostgreSQL. Avalanche fits
 each star's spectral energy distribution (SED) itself, so stellar and disk parameters come from one consistent
 analysis rather than from a mixture of papers.
 
-The Python package is called `stardb`; the repository is `dust_cloud`.
+**Names.** The project is Avalanche. Its Python package, commands, environment variables and database are still
+called `stardb` (`import stardb`, `python -m stardb.serve`, `STARDB_...`), and the repository is `dust_cloud`.
 
 ## Contents
 
 - [What it does](#what-it-does)
-- [Repository structure](#repository-structure)
 - [Installation](#installation)
 - [Usage](#usage)
+- [Accounts and roles](#accounts-and-roles)
+- [The database](#the-database)
 - [Configuration](#configuration)
 - [Deployment](#deployment)
+- [Repository structure](#repository-structure)
 - [Tests and development](#tests-and-development)
 - [Limitations](#limitations)
 
 ## What it does
 
-**Scope.** Built for a research group (fewer than 100,000 stars) running it locally or on one shared server.
+Built for a research group (fewer than 100,000 stars) running it on one machine or one shared server.
 
 - **Look up a star** by any name. Known stars come from the database. Unknown ones are fetched: SIMBAD resolves
-  the name, then every catalog in `config/catalogs.yaml` is queried at the star's epoch-corrected position, and
-  the results are stored with their provenance (catalog, bibcode, time fetched, how the match was made).
-- **Adopted values.** Parallax and distance come from Gaia DR3 (else Hipparcos), proper motions from Gaia DR3.
+  the name, then every verified catalog in `config/catalogs.yaml` is queried at the star's position for the
+  catalog's epoch. Results are stored with their provenance (catalog, bibcode, time fetched, how the match was made).
+- **Adopted values.** Parallax comes from Gaia DR3, else Hipparcos, else Gaia DR2; proper motions from Gaia DR3.
   Uncertainties are asymmetric (`_err_lo`, `_err_hi`).
-- **Fit the SED** (`stardb/sed/`). The star is fitted with PHOENIX-ACES models (Teff, radius, luminosity, log g,
-  [Fe/H], mass). The disk is then fitted to the excess in three ways: a free modified blackbody, a dust model with
-  an assumed belt radius, and a dust model at the resolved belt radius. The dust model uses the
+- **Fit the star** with BT-NextGen models (PHOENIX-ACES is selectable): Teff, radius, luminosity, log g and [Fe/H].
+  Mass and age come from Gaia FLAME, else MIST isochrones.
+- **Fit the disk** to the excess above the star in three ways: a modified blackbody, and a dust model with an
+  assumed or a resolved belt radius. The dust model uses the
   [artefact](https://github.com/jontymarshall/artefact) radiative transfer code (Mie absorption, grain
-  temperatures) to fit the dust mass, size exponent q and smallest grain size, with an optional inner belt.
-  Photometry is compared with the model integrated over each band's filter response (SVO, ALMA and Spitzer
-  filters are in `config/filters/`). Catalog fluxes are colour corrected; paper fluxes are taken as already corrected.
-- **Ingest literature.** Curated CSV files per paper (`config/papers/`), the REASONS and SONS surveys, and binned
-  Spitzer IRS spectra are applied on every refresh.
-- **Explore.** A Plotly Dash dashboard has a single-star page (parameters, SED plot, catalog queries, photometry)
-  and a group page (filters on any column, table, scatter plot, histogram, CSV export, batch jobs). A FastAPI
-  backend serves the same data to scripts.
-- **Run at scale.** Fetching, refreshing and fitting run as background jobs with rate limits per service,
-  optionally in a separate worker process. Optional bearer-token login protects the job endpoints.
+  temperatures) for the dust mass, size exponent q and smallest grain size, with an optional inner belt. Photometry
+  is compared with the model integrated over each band's filter.
+- **Ingest literature.** Curated CSV files per paper (`config/papers/`), the REASONS and SONS surveys and binned
+  Spitzer IRS spectra are applied on every refresh. A paper with no CSV yet can be read by Claude Code into an
+  unreviewed one.
+- **Surveys.** Named samples (REASONS, SONS, DEBRIS, DUNES and others, in `config/surveys.yaml`) that visitors can
+  open and administrators can extend.
+- **Explore** in a dashboard: a single-star page (parameters, SED plot, catalog queries, photometry) and a sample
+  page (surveys, filters, table, scatter plot, histogram, downloads). A FastAPI backend serves the same data to
+  scripts.
+- **Run at scale.** Fetching, fitting and ingesting run as background jobs with rate limits per service, optionally
+  in separate worker processes.
 
 Not included: a sky viewer, an HR diagram, scattered-light modelling, or per-star quality flags.
 
-## Repository structure
-
-```
-src/stardb/
-  models.py        database schema (stars, aliases, catalog_fetches, measurements, photometry, disks,
-                   disk_observations, stellar_fits, sed_fits, jobs)
-  db.py            engine and sessions (SQLite or PostgreSQL); the wide table behind the group view
-  catalogs.py      reads config/catalogs.yaml
-  services.py      get_or_fetch_star(), refresh_star(), adopted astrometry, filtered queries
-  ingest/          SIMBAD resolver, VizieR and TAP fetching, rate limits, paper / REASONS / SONS / IRS loaders
-  filters/         filter library, band-to-filter mapping, SVO download, ALMA spectral-window filters
-  sed/             PHOENIX grid, stellar fit, disk fits, artefact dust model, colour corrections, plot curves
-  api.py           FastAPI application
-  jobs.py, work.py, worker.py   background jobs: queue, what each job does, the optional worker process
-  auth.py          API tokens
-  migrate.py       Alembic migrations for PostgreSQL
-  serve.py         starts the API and the dashboard together
-  dashboard/       Dash application (reads only through the API)
-config/            catalogs.yaml, filters.yaml, colour_corrections.yaml, filter curves, optical constants,
-                   curated paper CSVs, survey tables, the binned PHOENIX grid (2.4 MB)
-migrations/        Alembic migration scripts
-scripts/           catalog verification, filter download, survey / IRS export, PostgreSQL copy, roles and backup
-tests/             pytest suite (offline: the network is mocked)
-Dockerfile, docker-compose.yml
-CLAUDE.md          detailed technical notes and conventions
-PROJECT_CONTEXT.md decision log
-```
-
-`data/` (not committed) holds the SQLite database and the optional raw PHOENIX model files.
-
 ## Installation
 
-**Requirements:** Python 3.12, [uv](https://docs.astral.sh/uv/), and `git` (the dust model, artefact, is installed
-from GitHub).
+**Requirements:** Python 3.12, [uv](https://docs.astral.sh/uv/), `git` (the dust model is installed from GitHub),
+and [Docker](https://docs.docker.com/get-docker/) for PostgreSQL (or a PostgreSQL server of your own).
 
 ```bash
 git clone https://github.com/jontymarshall/dust_cloud.git
 cd dust_cloud
 uv sync
+uv run pytest        # offline; checks the installation
 ```
 
-`uv sync` installs the locked dependencies into `.venv` (including lmfit 1.3.4 and artefact 0.1.0). The binned
-PHOENIX grid is already in `config/phoenix_grid.npz`, so the 3.5 GB of PHOENIX model files are not needed to run
-fits. Two optional tools are extras: `uv sync --extra papers` (reading paper PDFs) and `uv sync --extra filters`
-(cross-checking the filter library with pyphot).
+The model grids are committed in `config/`, so no model files have to be downloaded to run fits.
 
-Check the installation:
+### Set up PostgreSQL
+
+With Docker running and the app stopped:
 
 ```bash
-uv run pytest
+uv run python -c "from stardb.db import init_db, make_engine; init_db(make_engine())"
+uv run python scripts/switch_to_postgres.py
 ```
 
-**Network access.** Fetching needs SIMBAD, VizieR and the ESA Gaia archive. The Harvard mirrors of SIMBAD and VizieR
-are the defaults. To use the CDS servers in Strasbourg, or other mirrors, set (see [Configuration](#configuration)):
+The first command makes an empty SQLite file, `data/stardb.sqlite`, which the second needs as its starting point
+(skip it if you already have one, and its contents are copied over). The script then:
 
-```bash
-export STARDB_SIMBAD_SERVER=simbad.harvard.edu
-export STARDB_VIZIER_SERVER=vizier.nao.ac.jp,vizier.china-vo.org
-export STARDB_VIZIER_SCHEME=http
-```
+1. puts a random database password in `.env`;
+2. starts PostgreSQL in Docker, published on this machine only (port 5432);
+3. creates the tables and copies the SQLite data, checking the row counts;
+4. writes the database address to `data/database.url`, which the app and scripts use from then on;
+5. starts a daily backup into `./backups`.
+
+`.env` and `data/` are not committed. Both `.env` and `data/database.url` hold the password.
+
+To use an existing PostgreSQL server instead, set `DATABASE_URL=postgresql://user:password@host/stardb` and create
+the tables with `uv run python -m stardb.migrate upgrade`.
+
+**Without PostgreSQL.** With no `DATABASE_URL` and no `data/database.url`, the app uses the SQLite file. That is
+enough to try it, but SQLite allows one writer at a time, so jobs run one at a time.
+
+### Network access
+
+Fetching needs SIMBAD, VizieR and the ESA Gaia archive. The Harvard mirrors of SIMBAD and VizieR are the defaults.
+To use the CDS servers in Strasbourg, or other mirrors, set the variables under [Configuration](#configuration).
 
 ## Usage
 
@@ -116,37 +106,46 @@ uv run python -m stardb.serve
 | Address | What |
 |---|---|
 | http://127.0.0.1:8050/?star=HD%2010647 | single-star page |
-| http://127.0.0.1:8050/group | group page: filters, table, scatter, histogram, CSV export, batch jobs |
+| http://127.0.0.1:8050/sample | sample page: surveys, names, filters, table, scatter plot, histogram, downloads |
+| http://127.0.0.1:8050/admin | administration: batch jobs, ingest a paper or catalog, surveys |
+| http://127.0.0.1:8050/login | sign in |
 | http://127.0.0.1:8000/docs | API documentation |
 
-On the star page, an unknown star offers **Fetch from catalogs**; a stored one offers **Refresh catalogs** and **Re-fit SED**.
-On the group page, **Batch jobs** queues a fetch, refresh or re-fit for pasted names or for the stars the
-current filters match, and shows a live job table.
+Restart the app after updating the code.
 
-SIMBAD only matches registered identifiers: `HD 10647` works, `q1 Eri` does not (SIMBAD calls it `* q01 Eri`).
+- **Single-star page.** An unknown star offers **Fetch from catalogs**; a stored one offers **Refresh catalogs** and
+  **Re-fit SED**. SIMBAD only matches registered identifiers: `HD 10647` works, `q1 Eri` does not (SIMBAD calls it
+  `* q01 Eri`).
+- **Sample page.** Choose a survey, paste a list of names, or filter on any column. In plots of the grain size
+  exponent q or the smallest grain size, stars fitted with a resolved belt radius are drawn filled and those with an
+  assumed radius hollow. Clicking a point opens the star.
+- **Administration page.** Queue a fetch, refresh or re-fit for many stars, apply a catalog or paper to them, and
+  make surveys and add stars to them.
 
 ### Use the API
 
 ```bash
 curl "http://127.0.0.1:8000/stars?min_distance_pc=5&max_distance_pc=30&sort=distance_pc&limit=20"
+curl "http://127.0.0.1:8000/stars?survey=REASONS"
 curl "http://127.0.0.1:8000/star/HD%2010647"
 curl -X POST http://127.0.0.1:8000/jobs -H "content-type: application/json" \
      -d '{"action": "fetch", "name": "HD 10647"}'
 ```
 
 Filters on `/stars` are `min_<column>`, `max_<column>`, `has_<column>=true`, `<column>=value`, `q=<name part>`,
-`sort`, `desc`, `limit`, `offset` and `columns=a,b`. `/stars/columns` lists the columns, `/stars/points` returns
-every match as one list per column, and `/stars.csv` returns a CSV file. Job actions are `fetch`, `refresh` and
-`fit`; a GET never starts a job.
+`survey`, `names`, `sort`, `desc`, `limit`, `offset` and `columns=a,b`. `/stars/columns` lists the columns,
+`/stars/points` returns every match as one list per column and `/stars.csv` returns a CSV file. Job actions are
+`fetch`, `refresh` and `fit`; a GET never starts a job. Once accounts exist, send a token (see
+[Accounts and roles](#accounts-and-roles)) with anything beyond what a guest may do.
 
 ### Use it from Python
 
 ```python
-from stardb.db import init_db, make_engine, make_session_factory
+from stardb.db import database_url, init_db, make_engine, make_session_factory
 from stardb.sed.fit import fit_star_sed
 from stardb.services import get_or_fetch_star
 
-engine = make_engine()  # data/stardb.sqlite, or STARDB_DB / DATABASE_URL
+engine = make_engine(database_url())  # without database_url(), make_engine() always opens the SQLite file
 init_db(engine)
 Session = make_session_factory(engine)
 
@@ -157,52 +156,91 @@ with Session() as session:
     print(report.stellar_status, report.disk_status)
 ```
 
-### Add literature data
+### Add many stars
 
-Each paper is one reviewed CSV in `config/papers/<bibcode>.csv` (schema at the top of
-`src/stardb/ingest/papers.py`). Commit it, then refresh the stars it mentions. Only numbers and citations are
-stored. Values the code derives itself (T_dust, R_bb, f_d, dust mass, stellar parameters) are not taken from papers.
-
-```python
-from stardb.ingest.papers import get_data_from_pdf
-
-get_data_from_pdf(session, ["HD 10647"], "2021MNRAS.506.1978L")
+```bash
+uv run python scripts/import_star_list.py my_stars.csv     # names in the first column; safe to rerun
+uv run python scripts/fit_stars.py                          # fit any stored star that has no fit
 ```
 
-With no CSV present, the call fetches the paper (ADS token in `ADS_API_TOKEN`, then arXiv, or pass `pdf_path`) and
-reports the pages that mention each object, so the CSV can be written.
+A new star takes about 40 seconds to fetch and fit. A report is written to `data/import_<file>.csv`.
+
+### Add literature data
+
+Each paper is one reviewed CSV in `config/papers/<bibcode>.csv` (the columns are described at the top of
+`src/stardb/ingest/papers.py`). Commit it, then refresh the stars it mentions, or apply it from the Administration
+page. Only numbers and citations are stored. Values the code derives itself (T_dust, R_bb, f_d, dust mass, stellar
+parameters) are not taken from papers.
+
+A paper with no CSV is downloaded from arXiv (found through NASA ADS, so set `ADS_API_TOKEN`) and read by Claude
+Code, which must be installed and signed in. The result goes to `data/papers/` marked as unreviewed: check it, then
+move it to `config/papers/`. A Claude Free, Pro or Max sign-in may only be used for your own reading; a service that
+others use needs an API key (`STARDB_CLAUDE_USE_API_KEY=1`).
 
 ### Command-line tools
 
-| Command | Purpose |
+| Command (`uv run ...`) | Purpose |
 |---|---|
-| `uv run python -m stardb.filters missing` | photometry bands that have no filter curve (fitted at one wavelength instead) |
-| `uv run python scripts/fetch_filters.py` | download the filters named in `config/filters.yaml` from SVO |
-| `uv run python scripts/verify_catalogs.py` | check `config/catalogs.yaml` against live VizieR |
-| `uv run python scripts/export_irs_spectrum.py "HD 10647"` | bin a star's Spitzer IRS spectrum into a paper CSV |
-| `uv run python -m stardb.auth add-user <name> <user\|admin>` | make an account (also `new <name>`: an API token) |
-| `uv run python -m stardb.migrate upgrade` | migrate a PostgreSQL database |
-| `uv run python -m stardb.worker` | run queued jobs in a separate process |
+| `python -m stardb.serve` | start the API and dashboard |
+| `python -m stardb.auth add-user <name> <user\|admin>` | make an account (also `set-password`, `set-role`, `disable-user`, `list-users`, `new <name>`) |
+| `python -m stardb.migrate upgrade` | bring a PostgreSQL database up to date (also `check`, `stamp`) |
+| `python -m stardb.worker` | run queued jobs in a separate process |
+| `python -m stardb.filters missing` | list photometry bands with no filter curve |
+| `python scripts/import_star_list.py <file.csv>` | add a list of stars |
+| `python scripts/fit_stars.py [--all]` | fit stored stars |
+| `python scripts/fetch_filters.py` | download the filters named in `config/filters.yaml` from SVO |
+| `python scripts/verify_catalogs.py` | check `config/catalogs.yaml` against live VizieR |
+| `python scripts/export_irs_spectrum.py "HD 10647"` | bin a star's Spitzer IRS spectrum into a paper CSV |
 
-### Accounts and roles
+## Accounts and roles
 
-Visitors are **guests** (no sign-in: look up single stars, and open the predefined surveys on the sample page),
-**users** (also free filters, a list of names, batch queries of stored stars and downloads) or **administrators**
-(also fetch, refresh, re-fit and ingest, and the Administration page). With no accounts the dashboard is open and
-everyone is an administrator, which suits a laptop. To set up sign-in, make accounts and a key for the cookies:
+| Role | May |
+|---|---|
+| guest (not signed in) | look up single stars and open the predefined surveys |
+| user | also filter freely, paste lists of names and download results |
+| admin | also fetch, refresh, re-fit, ingest and manage surveys |
 
-```bash
-export STARDB_SECRET_KEY="<a long random string>"             # signs sessions; keep it the same across restarts
-uv run python -m stardb.auth add-user ana user                # asks for the password (10 characters or more)
+With no accounts and no API tokens, everyone is an administrator, which suits a laptop. To require sign-in, make
+accounts and set a key that signs the sessions. In PowerShell:
+
+```powershell
+$env:STARDB_SECRET_KEY = "<a long random string>"
+uv run python -m stardb.auth add-user ana user
 uv run python -m stardb.auth add-user root admin
-uv run python -m stardb.auth list-users                       # also: set-password, set-role, disable-user
 ```
 
-Passwords are kept as salted scrypt hashes. The dashboard's `/login` page signs a visitor in (12-hour session in
-their own cookie); programs use `POST /auth/login` or an API token (`python -m stardb.auth new <name>`, set as a
-`name:sha256` entry in `STARDB_API_TOKENS`; every API token is an administrator) and send
-`Authorization: Bearer <token>`. `stardb.serve` refuses to listen beyond this machine with no accounts and no
-tokens unless `STARDB_ALLOW_OPEN=1`. Put TLS in front of any dashboard that others can reach.
+(In a Unix shell, `export STARDB_SECRET_KEY="..."`.) Keep the key the same across restarts. Passwords need 10 or
+more characters and are stored as salted scrypt hashes. A sign-in lasts 12 hours.
+
+Programs sign in with `POST /auth/login`, or use an API token: `python -m stardb.auth new <name>` prints one, with
+the `name:sha256` entry to put in `STARDB_API_TOKENS`. Every API token is an administrator. Both are sent as
+`Authorization: Bearer <token>`.
+
+The app serves plain HTTP. Put a TLS proxy in front of any copy that others can reach. `stardb.serve` refuses to
+listen beyond this machine with no accounts and no tokens unless `STARDB_ALLOW_OPEN=1`.
+
+## The database
+
+**Which database is used**, in order: `DATABASE_URL`; else the SQLite file named by `STARDB_DB`; else the address in
+`data/database.url`; else `data/stardb.sqlite`. After switching to PostgreSQL the SQLite file is no longer updated.
+Deleting `data/database.url` goes back to it, without the changes made since.
+
+**Schema changes** to PostgreSQL are made only by migrations: run `uv run python -m stardb.migrate upgrade` after
+updating the code. The API will not start on a database that is not up to date.
+
+**Backups.** The `backup` service writes a dump to `./backups` every day and keeps 14 days. Copy them off the
+machine. To restore one into a new database:
+
+```bash
+docker compose --profile postgres cp backups/<file>.dump db:/tmp/restore.dump
+docker compose --profile postgres exec db createdb -U stardb restored
+docker compose --profile postgres exec db pg_restore -U stardb --no-owner -d restored /tmp/restore.dump
+```
+
+Then point `data/database.url` (or `DATABASE_URL`) at `restored`.
+
+**Roles.** `scripts/postgres_roles.sql` creates a read-write role and a read-only one; set the read-only address as
+`DATABASE_URL_READONLY` so that requests cannot change data.
 
 ## Configuration
 
@@ -210,77 +248,96 @@ Set through environment variables.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `STARDB_DB` | `data/stardb.sqlite` | SQLite file |
-| `DATABASE_URL` | unset | PostgreSQL URL (wins over `STARDB_DB`) |
+| `DATABASE_URL` | from `data/database.url` | PostgreSQL address |
 | `DATABASE_URL_READONLY` | unset | PostgreSQL role that cannot write, used for requests |
+| `STARDB_DB` | `data/stardb.sqlite` | SQLite file, used when `DATABASE_URL` is unset |
+| `STARDB_DB_POOL` | 10 | PostgreSQL connections kept open |
 | `STARDB_API_URL` | `http://127.0.0.1:8000` | where the dashboard finds the API |
 | `STARDB_HOST`, `STARDB_API_PORT`, `STARDB_DASH_PORT` | `127.0.0.1`, 8000, 8050 | listen address and ports |
 | `STARDB_SECRET_KEY`, `STARDB_API_TOKENS`, `STARDB_ALLOW_OPEN` | unset | sign-in (see above) |
 | `STARDB_JOBS` | `inline` | `external`: the API only queues jobs and `stardb.worker` runs them |
-| `STARDB_JOB_WORKERS` | 2 | jobs run at once |
+| `STARDB_JOB_WORKERS` | 2 (1 on SQLite) | jobs run at once |
 | `STARDB_FETCH_WORKERS` | 6 | catalogs queried at once for one star |
-| `STARDB_CACHE_DAYS` | 30 | batch refresh keeps catalogs fetched this recently |
+| `STARDB_CACHE_DAYS` | 30 | a batch refresh keeps catalogs fetched this recently |
+| `STARDB_MODEL_GRID` | `btnextgen` | stellar models (`phoenix` for PHOENIX-ACES) |
 | `STARDB_SIMBAD_SERVER` | `simbad.harvard.edu` | SIMBAD server (CDS: `simbad.cds.unistra.fr`) |
 | `STARDB_VIZIER_SERVER`, `STARDB_VIZIER_SCHEME` | `vizier.cfa.harvard.edu`, `https` | VizieR servers (comma-separated, tried in turn) |
 | `STARDB_RATE_SIMBAD`, `STARDB_RATE_VIZIER`, `STARDB_RATE_TAP` | see `CLAUDE.md` | `"<min interval s>,<max concurrent>"` |
 | `ADS_API_TOKEN` | unset | NASA ADS, for downloading paper PDFs |
+| `STARDB_CLAUDE_MODEL`, `STARDB_CLAUDE_BIN`, `STARDB_CLAUDE_TIMEOUT` | see `CLAUDE.md` | reading papers with Claude Code |
 
 Catalogs, columns and units are defined in `config/catalogs.yaml`; new catalogs are added there, not in code.
 
 ## Deployment
 
-**Docker.**
+`docker compose up --build` runs the API (:8000) and dashboard (:8050) in a container, published on 127.0.0.1 only.
+The image runs as an unprivileged user with a read-only filesystem; only `./data` (or `STARDB_DATA_DIR`) is written.
+Add a separate worker with `STARDB_JOBS=external docker compose --profile worker up -d`.
 
-```bash
-docker compose up --build              # API on :8000 and dashboard on :8050, bound to 127.0.0.1
+**With PostgreSQL**, the container needs its own address for the database, because `data/database.url` points at
+`127.0.0.1`, which inside a container is the container itself. Put
+`DATABASE_URL=postgresql://stardb:<password>@db/stardb` in `.env` (the password is the `POSTGRES_PASSWORD` there),
+then run `docker compose --profile postgres up -d`. The full steps are at the top of `docker-compose.yml`.
+
+## Repository structure
+
+```
+src/stardb/
+  models.py        database schema (stars, catalog queries, photometry, disks, fits, surveys, users, jobs)
+  db.py            engine and sessions; the wide table behind the sample page
+  catalogs.py      reads config/catalogs.yaml
+  services.py      get_or_fetch_star(), refresh_star(), adopted astrometry, filtered queries
+  surveys.py       named samples of stars
+  ingest/          SIMBAD, VizieR and TAP fetching, rate limits, paper / survey / IRS loaders, star lists
+  filters/         filter library, band-to-filter mapping, SVO download, ALMA filters
+  sed/             model grids, stellar fit, disk fits, dust model, colour corrections, plot curves
+  api.py           FastAPI application
+  jobs.py, work.py, worker.py   background jobs
+  auth.py          accounts, sessions and API tokens
+  migrate.py       Alembic migrations for PostgreSQL
+  serve.py         starts the API and dashboard together
+  dashboard/       Dash application (reads only through the API)
+config/            catalogs, surveys, filters, colour corrections, model grids, optical constants, paper CSVs
+migrations/        Alembic migration scripts
+scripts/           imports, fitting, catalog checks, filter download, PostgreSQL setup, roles and backup
+tests/             pytest suite (offline: the network is mocked)
+Dockerfile, docker-compose.yml
+CLAUDE.md          detailed technical notes: data model, SED-fitting method, conventions
+PROJECT_CONTEXT.md decision log
 ```
 
-The image is built in two stages and runs as an unprivileged user with a read-only filesystem. The database is
-mounted from `./data` (or `STARDB_DATA_DIR`). Add a separate worker with
-`STARDB_JOBS=external docker compose --profile worker up -d`.
-
-**PostgreSQL.** Set `DATABASE_URL`, then:
-
-```bash
-uv run python -m stardb.migrate upgrade
-uv run python scripts/sqlite_to_postgres.py data/stardb.sqlite    # optional: copy an existing SQLite database
-```
-
-`scripts/postgres_roles.sql` creates a read-write and a read-only role, and `scripts/backup_postgres.sh` takes
-a `pg_dump`. `docker compose --profile postgres up -d` starts PostgreSQL with a daily backup. Copy backups off
-the machine. The full steps are at the top of `docker-compose.yml`, and the details in `CLAUDE.md`.
-
-There is no TLS or per-user login built in: expose the services only behind a TLS proxy that authenticates users.
+`data/` (not committed) holds the database address, any SQLite file, import reports and unreviewed paper CSVs.
 
 ## Tests and development
 
 ```bash
-uv run pytest                # about 400 tests; offline, the network is mocked
+uv run pytest                # about 500 tests; offline, the network is mocked
 uv run ruff check --fix .    # lint
 uv run ruff format .         # format (line length 110)
 ```
 
 `tests/test_postgres.py` runs against a real server only when `STARDB_TEST_POSTGRES_URL` names a scratch database.
-`tests/test_table4.py` checks the SED fit against Table 4 of Lovell et al. (2021) for HD 10647.
 
-Changing `models.py` needs a migration: `uv run alembic revision --autogenerate -m "what changed"` against a
+A change to `models.py` needs a migration: `uv run alembic revision --autogenerate -m "what changed"` against a
 database at the previous revision, then review and commit the file. A test fails if models and migrations differ.
 
 To update the dust model code: `uv lock --upgrade-package artefact`, then run the tests.
 
 Conventions: type hints and docstrings on public functions, readable names, network calls only through
-`stardb.ingest`, and each feature with tests and a commit. See `CLAUDE.md` for the data-model rules and the
-SED-fitting method in detail.
+`stardb.ingest`, and each feature with tests and a commit.
 
 ## Limitations
 
-- The grain size distribution's largest size is fixed at 3 mm, and the dust mass depends on it (1 mm gives about
-  20% less, 10 mm about 40% more for HD 10647). Grain composition is astronomical silicate only.
-- Scattered light is not modelled. The dust-model fits ignore it because it is faint beyond 4 micron.
-- Stellar masses and ages use Gaia FLAME, else MIST isochrones (`config/mist_grid.npz`); a main-sequence star's age from
-  temperature and luminosity alone is loose, so read its errors.
+- A star cooler than the model grid (3000 K) that fits badly gets no disk values. Some faint cool stars that fit
+  moderately well still show impossible fractional luminosities (above 1), so check before using them.
+- In a few two-temperature blackbody fits, the component shown as the disk holds much less of the light than the
+  warm one.
+- The largest grain size is fixed at 3 mm, and the dust mass depends on it (1 mm gives about 20% less, 10 mm about
+  40% more for HD 10647). Grains are astronomical silicate only.
+- Where the data say little about q or the smallest grain size, the fitted value stays near its starting assumption
+  (for q, −3.5).
+- Scattered light is not modelled.
+- A main-sequence star's age from temperature and luminosity alone is loose, so read its errors.
 - IRS spectra are included for HD 10647 only so far.
-- Pan-STARRS1, GLIMPSE and TD-1 were verified on the Harvard VizieR mirror only; GLIMPSE covers the Galactic plane and
-  Pan-STARRS1 saturates for bright stars, so most nearby debris-disc hosts have no match in them.
 - Jobs cannot be cancelled, and a job interrupted by a restart is marked failed rather than retried.
 - No licence file has been added yet.

@@ -1,4 +1,4 @@
-# The API (8000) and the dashboard (8050) in one container; optionally a job worker and PostgreSQL. The ports are
+# Avalanche (package stardb): the API (8000) and the dashboard (8050) in one container; optionally a job worker and PostgreSQL. The ports are
 # published on this machine only. To expose them, put a TLS proxy in front, make accounts
 # (docker compose exec stardb python -m stardb.auth add-user <name> admin), set STARDB_SECRET_KEY, and set
 # STARDB_ALLOW_OPEN to 0.
@@ -7,7 +7,7 @@
 # running jobs):
 #   STARDB_JOBS=external docker compose --profile worker up -d --build
 #
-# PostgreSQL instead of the SQLite file (recommended for a shared deployment). To run the app outside Docker on it:
+# PostgreSQL, the database Avalanche is meant to use (without it, a SQLite file). To run the app outside Docker on it:
 #   uv run python scripts/switch_to_postgres.py
 # To run the app in Docker on it:
 #   1. put POSTGRES_PASSWORD=... in .env, then:  docker compose --profile postgres up -d db
