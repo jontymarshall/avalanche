@@ -217,7 +217,8 @@ Programs sign in with `POST /auth/login`, or use an API token: `python -m avalan
 the `name:sha256` entry to put in `AVALANCHEDB_API_TOKENS`. Every API token is an administrator. Both are sent as
 `Authorization: Bearer <token>`.
 
-The app serves plain HTTP. Put a TLS proxy in front of any copy that others can reach. `avalanchedb.serve` refuses to
+The app serves plain HTTP. Put a TLS proxy in front of any copy that others can reach (`deploy/` has one, see
+[Deployment](#deployment)). `avalanchedb.serve` refuses to
 listen beyond this machine with no accounts and no tokens unless `AVALANCHEDB_ALLOW_OPEN=1`.
 
 ## The database
@@ -256,6 +257,8 @@ Set through environment variables.
 | `AVALANCHEDB_API_URL` | `http://127.0.0.1:8000` | where the dashboard finds the API |
 | `AVALANCHEDB_HOST`, `AVALANCHEDB_API_PORT`, `AVALANCHEDB_DASH_PORT` | `127.0.0.1`, 8000, 8050 | listen address and ports |
 | `AVALANCHEDB_SECRET_KEY`, `AVALANCHEDB_API_TOKENS`, `AVALANCHEDB_ALLOW_OPEN` | unset | sign-in (see above) |
+| `AVALANCHEDB_PUBLIC` | unset | `1`: a copy on the internet behind an HTTPS proxy (stricter start-up, cookies, limits) |
+| `AVALANCHEDB_RATE_LIMIT` | 600 | requests a minute from one address, in public mode (0: no limit) |
 | `AVALANCHEDB_JOBS` | `inline` | `external`: the API only queues jobs and `avalanchedb.worker` runs them |
 | `AVALANCHEDB_JOB_WORKERS` | 2 (1 on SQLite) | jobs run at once |
 | `AVALANCHEDB_FETCH_WORKERS` | 6 | catalogs queried at once for one star |
@@ -280,6 +283,10 @@ Add a separate worker with `AVALANCHEDB_JOBS=external docker compose --profile w
 `DATABASE_URL=postgresql://avalanchedb:<password>@db/avalanchedb` in `.env` (the password is the `POSTGRES_PASSWORD` there),
 then run `docker compose --profile postgres up -d`. The full steps are at the top of `docker-compose.yml`.
 
+**On a public web server**, use `deploy/docker-compose.yml` instead: it adds an HTTPS proxy, a worker, database roles,
+backups and the public-mode protections. Hosting advice, costs, steps and the known security gaps are in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 ## Repository structure
 
 ```
@@ -300,6 +307,8 @@ src/avalanchedb/
   dashboard/       Dash application (reads only through the API)
 config/            catalogs, surveys, filters, colour corrections, model grids, optical constants, paper CSVs
 migrations/        Alembic migration scripts
+deploy/            public server: HTTPS proxy, app, worker, database, backup
+docs/              deployment guide
 scripts/           imports, fitting, catalog checks, filter download, PostgreSQL setup, roles and backup
 tests/             pytest suite (offline: the network is mocked)
 Dockerfile, docker-compose.yml

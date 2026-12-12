@@ -6,6 +6,7 @@
 # Restore into an empty database:  pg_restore --no-owner --dbname "$DATABASE_URL" <file>.dump
 # Copy BACKUP_DIR off this machine (another disk, object storage): a backup beside the database is not a backup.
 set -eu
+umask 077  # a dump holds the password hashes of the accounts: readable by its owner only
 : "${DATABASE_URL:?set DATABASE_URL}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 KEEP_DAYS="${KEEP_DAYS:-14}"

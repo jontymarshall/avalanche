@@ -36,8 +36,9 @@ sends a guest the survey and the sort only). User: also every filter, `names=` (
 JSON / CSV downloads. Admin: also `POST /jobs`, `/jobs/batch`, `/ingest`, `GET /jobs*`, `/ingest/sources`, `POST /surveys` and
 `/surveys/{key}/members`, and the Administration page. Accounts are rows of `users` (salted scrypt hash, role, disabled flag;
 `python -m avalanchedb.auth add-user|set-password|set-role|disable-user|list-users`, passwords of 10+ characters). `POST /auth/login` checks a password
-(5 failures per name in 5 minutes: 429) and returns a session token (name + expiry signed with `AVALANCHEDB_SECRET_KEY`, 12 h); the role is read from
-the account on every request, so a disabled or demoted account loses access at once. API tokens (`AVALANCHEDB_API_TOKENS`, `name:sha256`; `python -m
+(within 5 minutes: 5 failures for a name from one address, 20 from one address, 50 for a name: 429; `deployment.LoginThrottle`) and returns a session
+token (name + expiry signed with `AVALANCHEDB_SECRET_KEY` and the account's password hash, 12 h, so a password change ends the sessions); the role is
+read from the account on every request, so a disabled or demoted account loses access at once. API tokens (`AVALANCHEDB_API_TOKENS`, `name:sha256`; `python -m
 avalanchedb.auth new <name>`) remain for programs and are admins. With no accounts and no API tokens the API is open and everyone is an admin
 (`/health` shows `writes: open`); `avalanchedb.serve` refuses to listen beyond this machine in that state unless `AVALANCHEDB_ALLOW_OPEN=1`.
 The dashboard keeps each visitor's session token in their own Flask session cookie (signed with `AVALANCHEDB_SECRET_KEY`; the old shared
@@ -152,6 +153,17 @@ privileges, a process and memory limit (`AVALANCHEDB_MEM_LIMIT`, default 6g), an
 (Docker Desktop, Windows): both containers healthy, a fit queued through the API ran in the worker, writes outside `/tmp` and `/app/data`
 refused, no capabilities. Not tried: the `db` and `backup` services, Linux bind-mount permissions, a proxy in front.
 
+## Public deployment (`deploy/`, `docs/DEPLOYMENT.md`, 2026-12-13)
+`deploy/docker-compose.yml` (project `avalanche`, separate from the local `docker-compose.yml`): Caddy (HTTPS; the only published ports, 80 / 443),
+the app, a worker, PostgreSQL on an internal network, a one-shot `migrate` and a daily `backup`. The app uses `avalanchedb_app` /
+`avalanchedb_readonly` (made by `deploy/db-init.sh` on a new database); secrets are in an env file outside the repo
+(`scripts/make_production_env.py`). The API is published under `/api/` only with `AVALANCHE_PUBLIC_API=on`.
+`AVALANCHEDB_PUBLIC=1` (`deployment.py`): refuses to start without a 32+ character secret key and an account or token, is never "open", Secure
+cookies, no `/docs`, `X-Forwarded-For` trusted, `AVALANCHEDB_RATE_LIMIT` (600 requests a minute per address). Never set it on a copy whose ports
+others can reach without the proxy. A new inline script, or anything loaded from another site, must be allowed in `deploy/Caddyfile`'s content
+security policy. Run for real 2026-12-13 on Docker Desktop with a copy of the data (fit job, sign-in, API route, roles, throttle, restore); not yet
+on a Linux server or with a real certificate. The remaining security gaps are listed in `docs/DEPLOYMENT.md`.
+
 ## Architecture
 ```
 config/catalogs.yaml        catalog → VizieR ID (or TAP table), columns, units, parameter names
@@ -164,6 +176,7 @@ src/avalanchedb/ingest/papers.py get_data_from_pdf(session, objects, bibcode): l
 src/avalanchedb/filters/         library.py (filter curves in config/filters/), bands.py (band name -> filter -> weights),
                             svo.py (download), alma.py (spectral-window filters); python -m avalanchedb.filters missing
 src/avalanchedb/sed/             phoenix.py (model grid), stellar.py (Teff/R/L fit, mass), disk.py (3 disk fits), fit.py (store)
+src/avalanchedb/deployment.py    public mode, request and sign-in limits
 src/avalanchedb/services.py      get_or_fetch_star(), refresh_star(), adopt_astrometry(), query_stars(), star_detail()
 src/avalanchedb/jobs.py          JobManager: queue, claim and run fetch / refresh / fit jobs (jobs table), one session each
 src/avalanchedb/work.py          make_work(): what a fetch, refresh or fit job does (used by the API and the worker)

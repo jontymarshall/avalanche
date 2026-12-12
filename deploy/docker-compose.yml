@@ -1,0 +1,183 @@
+# Avalanche on a public server: an HTTPS reverse proxy (Caddy) in front of the app, a job worker, PostgreSQL and
+# a daily backup. Only the proxy publishes ports (80 and 443). Steps and hosting advice: docs/DEPLOYMENT.md.
+#
+# Secrets live in an env file outside the repository, made by scripts/make_production_env.py:
+#
+#   docker compose -f deploy/docker-compose.yml --env-file /etc/avalanche/avalanche.env up -d --build
+#
+# This file stands alone: the docker-compose.yml at the top of the repository is for one's own machine.
+
+name: avalanche
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "5"}
+
+# the app containers: no root, a read-only filesystem, no capabilities
+x-app: &app
+  build:
+    context: ..
+    args:
+      INSTALL_CLAUDE_CODE: ${INSTALL_CLAUDE_CODE:-0}
+  image: ${AVALANCHE_IMAGE:-avalanchedb:production}
+  restart: unless-stopped
+  init: true
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp:size=1g,mode=1777
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  logging: *logging
+  volumes:
+    - appdata:/app/data   # machine-read paper tables and reports; the database is PostgreSQL
+
+# how the app and worker reach SIMBAD, VizieR and ADS
+x-sources: &sources
+  AVALANCHEDB_SIMBAD_SERVER: ${AVALANCHEDB_SIMBAD_SERVER:-simbad.harvard.edu}
+  AVALANCHEDB_VIZIER_SERVER: ${AVALANCHEDB_VIZIER_SERVER:-vizier.cfa.harvard.edu}
+  AVALANCHEDB_VIZIER_SCHEME: ${AVALANCHEDB_VIZIER_SCHEME:-https}
+
+# the database addresses: the app role writes, the read-only role serves requests (see scripts/postgres_roles.sql)
+x-database: &database
+  DATABASE_URL: postgresql://avalanchedb_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in the env file}@db/avalanchedb
+
+services:
+  proxy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    ports:
+      - "${AVALANCHE_HTTP_PORT:-80}:80"
+      - "${AVALANCHE_HTTPS_PORT:-443}:443"
+      - "${AVALANCHE_HTTPS_PORT:-443}:443/udp"   # HTTP/3
+    environment:
+      AVALANCHE_DOMAIN: ${AVALANCHE_DOMAIN:?set AVALANCHE_DOMAIN in the env file}
+      AVALANCHE_PUBLIC_API: ${AVALANCHE_PUBLIC_API:-off}   # on: programs may call the API under /api/
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy/routes:ro
+      - caddy_data:/data       # certificates: keep this volume
+      - caddy_config:/config
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging: *logging
+    depends_on:
+      avalanchedb:
+        condition: service_healthy
+    networks: [front]
+
+  avalanchedb:
+    <<: *app
+    mem_limit: ${AVALANCHEDB_MEM_LIMIT:-1500m}
+    environment:
+      <<: [*sources, *database]
+      DATABASE_URL_READONLY: postgresql://avalanchedb_readonly:${READONLY_DB_PASSWORD:?set READONLY_DB_PASSWORD in the env file}@db/avalanchedb
+      AVALANCHEDB_PUBLIC: "1"
+      AVALANCHEDB_ALLOW_OPEN: "0"
+      AVALANCHEDB_SECRET_KEY: ${AVALANCHEDB_SECRET_KEY:?set AVALANCHEDB_SECRET_KEY in the env file}
+      AVALANCHEDB_API_TOKENS: ${AVALANCHEDB_API_TOKENS:-}
+      AVALANCHEDB_RATE_LIMIT: ${AVALANCHEDB_RATE_LIMIT:-600}
+      AVALANCHEDB_JOBS: external
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [front, back]
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "avalanchedb.worker"]
+    stop_grace_period: 2m
+    mem_limit: ${AVALANCHE_WORKER_MEM_LIMIT:-4g}
+    environment:
+      <<: [*sources, *database]
+      ADS_API_TOKEN: ${ADS_API_TOKEN:-}
+      # reading papers (needs INSTALL_CLAUDE_CODE=1): use an API key for a service other people use
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AVALANCHEDB_CLAUDE_USE_API_KEY: ${AVALANCHEDB_CLAUDE_USE_API_KEY:-0}
+      AVALANCHEDB_JOB_WORKERS: ${AVALANCHEDB_JOB_WORKERS:-2}
+      AVALANCHEDB_WORKER_ID: worker
+    healthcheck:
+      test: ["CMD", "python", "-m", "avalanchedb.worker", "check"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [outbound, back]
+
+  # brings the database schema up to date on every `up`, as the database owner, then exits
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["python", "-m", "avalanchedb.migrate", "upgrade"]
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: postgresql://avalanchedb:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}@db/avalanchedb
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [back]
+
+  db:
+    image: postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: avalanchedb   # owns the schema; used by migrate and backup only
+      POSTGRES_DB: avalanchedb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in the env file}
+      READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:?set READONLY_DB_PASSWORD in the env file}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # run once, when the database is first made: the two roles the app signs in as
+      - ./db-init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - ../scripts/postgres_roles.sql:/avalanche/postgres_roles.sql:ro
+    healthcheck:
+      # over TCP: the temporary server that runs the first-time scripts listens on a socket only
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U avalanchedb -d avalanchedb"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${AVALANCHE_DB_MEM_LIMIT:-1g}
+    logging: *logging
+    networks: [back]   # no ports: reachable only by the app, the worker, migrate and backup
+
+  backup:
+    image: postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://avalanchedb:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}@db/avalanchedb
+      BACKUP_DIR: /backups
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ../scripts/backup_postgres.sh:/backup_postgres.sh:ro
+      - ${AVALANCHE_BACKUP_DIR:-../backups}:/backups   # copy this folder off the server
+    entrypoint: ["/bin/sh", "-c", "while true; do /bin/sh /backup_postgres.sh; sleep 86400; done"]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [back]
+
+networks:
+  front:           # proxy and app
+  outbound:        # the worker's way to SIMBAD, VizieR and ADS
+  back:
+    internal: true   # the database: no way in or out
+
+volumes:
+  pgdata:
+  appdata:
+  caddy_data:
+  caddy_config:

@@ -9,3 +9,7 @@ __pycache__
 *.sqlite
 data
 tests
+**/*.env
+**/.env
+deploy
+docs

@@ -11,6 +11,9 @@ cookies; a random one is made each start otherwise). Listening on an address oth
 with no accounts and no API tokens is refused, unless AVALANCHEDB_ALLOW_OPEN=1 (the Docker setup, whose
 published ports are local).
 
+For a copy on the internet set AVALANCHEDB_PUBLIC=1 (`avalanchedb.deployment`; `deploy/` has a ready setup):
+both servers then expect a reverse proxy that serves HTTPS in front of them.
+
 `python -m avalanchedb.serve check` asks both servers whether they answer and exits with 0 if they do (the
 Docker health check). The API process owns the jobs (stored in the database), so run exactly one copy of it.
 """
@@ -28,8 +31,26 @@ from avalanchedb.api import create_default_app
 from avalanchedb.auth import tokens_from_environment
 from avalanchedb.dashboard.app import create_dash_app
 from avalanchedb.dashboard.client import ApiClient
+from avalanchedb.deployment import is_public, public_problems
 
 DASHBOARD_THREADS = 8
+MAX_REQUEST_BYTES = 2_000_000
+
+
+def proxy_settings() -> tuple[dict[str, object], dict[str, object]]:
+    """Extra (uvicorn, waitress) settings. In public mode only the reverse proxy and this machine can reach
+    the ports, so the proxy's X-Forwarded-For header names the real visitor."""
+    if not is_public():
+        return {}, {}
+    uvicorn_settings = {"proxy_headers": True, "forwarded_allow_ips": "*"}
+    waitress_settings = {
+        "trusted_proxy": "*",
+        "trusted_proxy_count": 1,
+        "trusted_proxy_headers": {"x-forwarded-for", "x-forwarded-proto"},
+        "clear_untrusted_proxy_headers": True,
+        "ident": None,  # no server name in the answers
+    }
+    return uvicorn_settings, waitress_settings
 
 
 def api_port() -> int:
@@ -84,7 +105,11 @@ def main(argv: list[str] | None = None) -> int:
     if argv == ["check"]:
         return check()
     host = bind_host()
-    if open_to_network(host, accounts_set_up()):
+    has_accounts = accounts_set_up()
+    if is_public() and (problems := public_problems(has_accounts or bool(tokens_from_environment()))):
+        print("refusing to start a public server (AVALANCHEDB_PUBLIC=1): " + "; ".join(problems))
+        return 1
+    if open_to_network(host, has_accounts):
         print(
             f"refusing to listen on {host} with no accounts and no API tokens: "
             "anyone would be an administrator. "
@@ -92,8 +117,9 @@ def main(argv: list[str] | None = None) -> int:
             "or set AVALANCHEDB_ALLOW_OPEN=1 if the port is reachable only by you."
         )
         return 1
+    api_settings, dashboard_settings = proxy_settings()
     server = uvicorn.Server(
-        uvicorn.Config(create_default_app(), host=host, port=api_port(), log_level="warning")
+        uvicorn.Config(create_default_app(), host=host, port=api_port(), log_level="warning", **api_settings)
     )
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:  # wait until the API answers before the page is served
@@ -101,7 +127,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"API:       http://{host}:{api_port()}/docs\nDashboard: http://{host}:{dash_port()}/")
     # the dashboard talks to the API in this process by loopback, whatever address it listens on
     app = create_dash_app(ApiClient(f"http://127.0.0.1:{api_port()}"))
-    waitress.serve(app.server, host=host, port=dash_port(), threads=DASHBOARD_THREADS)
+    waitress.serve(
+        app.server,
+        host=host,
+        port=dash_port(),
+        threads=DASHBOARD_THREADS,
+        max_request_body_size=MAX_REQUEST_BYTES,
+        **dashboard_settings,
+    )
     return 0
 
 

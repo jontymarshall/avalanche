@@ -23,6 +23,9 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 from avalanchedb.dashboard import account, admin_page, group_page, view
 from avalanchedb.dashboard.client import ApiClient, ApiError
 from avalanchedb.dashboard.figures import FIT_COLOURS, sed_figure
+from avalanchedb.deployment import LOOPBACK, SlidingWindow, is_public, requests_per_minute
+
+MAX_REQUEST_BYTES = 2_000_000  # the largest thing sent is a pasted list of names
 
 JOB_ACTIONS = {"btn-fetch": "fetch", "btn-refresh": "refresh", "btn-fit": "fit"}
 JOB_WORDS = {"fetch": "Fetching", "refresh": "Refreshing the catalogs of", "fit": "Fitting the SED of"}
@@ -211,6 +214,22 @@ def step_job(
     return job, finished, reload, html.Div(text, className=f"notice {kind}")
 
 
+def _limit_requests(app: Dash, per_minute: int) -> None:
+    """Answer 429 to an address that sends more than `per_minute` requests (this machine is not limited)."""
+    from flask import request
+
+    window = SlidingWindow(per_minute, 60)
+
+    @app.server.before_request
+    def limit():  # noqa: ANN202
+        address = request.remote_addr or "unknown"
+        # the page's own code and style files are many and cheap
+        cheap = request.path.startswith(("/_dash-component-suites/", "/assets/"))
+        if address not in LOOPBACK and not cheap and not window.add(address):
+            return "too many requests; wait a minute", 429, {"Retry-After": "60"}
+        return None
+
+
 def create_dash_app(client: ApiClient | None = None) -> Dash:
     """Build the page. `client` talks to the API (replaced by a fake in tests)."""
     api = client or ApiClient()
@@ -219,6 +238,9 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
     # AVALANCHEDB_SECRET_KEY it is random, and everyone has to sign in again when the dashboard restarts
     app.server.secret_key = os.environ.get("AVALANCHEDB_SECRET_KEY") or secrets.token_hex(32)
     app.server.permanent_session_lifetime = timedelta(hours=account.SESSION_HOURS)
+    app.server.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
+    if is_public() and (limit := requests_per_minute()):
+        _limit_requests(app, limit)
 
     fit_options = [{"label": view.FIT_LABELS[kind], "value": kind} for kind in FIT_COLOURS]
     app.layout = html.Div(
@@ -376,10 +398,11 @@ def create_dash_app(client: ApiClient | None = None) -> Dash:
         try:
             api.health()
         except ApiError as error:
-            return html.Div(
-                f"{error}. Start it with: uv run uvicorn avalanchedb.api:create_default_app --factory",
-                className="notice error",
-            )
+            if is_public():  # visitors cannot start anything, and need no internal addresses
+                text = "The database service is not answering. Please try again in a few minutes."
+            else:
+                text = f"{error}. Start it with: uv run uvicorn avalanchedb.api:create_default_app --factory"
+            return html.Div(text, className="notice error")
         return None
 
     group_page.register(app, api)

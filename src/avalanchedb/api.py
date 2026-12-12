@@ -27,7 +27,6 @@ model grid are injected into `create_app`, so the tests run offline. No GET ever
 import logging
 import os
 import re
-import time
 from collections.abc import Callable
 from typing import Annotated, Literal
 
@@ -42,11 +41,10 @@ from avalanchedb.auth import (
     Principal,
     accounts_exist,
     authenticate,
+    make_account_session_token,
     make_secret,
-    make_session_token,
-    principal_for_user,
+    principal_for_session,
     tokens_from_environment,
-    username_from_session_token,
     who_is,
 )
 from avalanchedb.db import (
@@ -56,6 +54,14 @@ from avalanchedb.db import (
     make_engine,
     make_session_factory,
     wide_table,
+)
+from avalanchedb.deployment import (
+    LOOPBACK,
+    LoginThrottle,
+    SlidingWindow,
+    is_public,
+    public_problems,
+    requests_per_minute,
 )
 from avalanchedb.ingest.papers import CURATED_DIR
 from avalanchedb.ingest.simbad import resolve_name
@@ -95,9 +101,6 @@ logger = logging.getLogger(__name__)
 
 RESERVED_QUERY_KEYS = {"sort", "desc", "limit", "offset", "q", "columns", "survey", "names"}
 GUEST_QUERY_KEYS = {"survey", "columns", "sort", "desc", "limit", "offset"}  # all a guest may send to /stars
-LOGIN_FAILURES, LOGIN_WINDOW_SECONDS = 5, 300  # more failures than this for a name in the window: wait
-
-
 MAX_BATCH = 500
 MAX_NAMES_IN_QUERY = 2000
 MAX_NAME_LENGTH = 100  # SIMBAD identifiers are much shorter
@@ -217,23 +220,28 @@ def create_app(
     tokens: dict[str, str] | None = None,
     secret: str | None = None,
     write_factory: sessionmaker[Session] | None = None,
+    public: bool = False,
 ) -> FastAPI:
     """Build the API around a session factory. `resolver`, `query` and `grid` replace the network and the
     PHOENIX grid in tests; `jobs` lets a test run jobs on its own executor. `tokens` ({SHA-256 of a token:
     its owner's name}, see `avalanchedb.auth`) are admin API tokens. Accounts in the `users` table sign in
     with `POST /auth/login`; their session tokens are signed with `secret`. With no tokens and no accounts the
     API is open: every caller is an admin. `write_factory` (default `session_factory`) is for the few writes
-    the API makes itself (surveys); `session_factory` may be a read-only connection."""
-    app = FastAPI(title="avalanchedb", description="Stars and their circumstellar disks.")
+    the API makes itself (surveys); `session_factory` may be a read-only connection. With `public` (see
+    `avalanchedb.deployment`) the API is never open, has no /docs pages and limits requests per address."""
+    docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if public else {}
+    app = FastAPI(title="avalanchedb", description="Stars and their circumstellar disks.", **docs)
+    if public and (limit := requests_per_minute()):
+        _limit_requests(app, limit)
     manager = jobs or JobManager(session_factory)
 
     signing_key = secret or make_secret()
     auth_factory = write_factory or session_factory
-    failures: dict[str, list[float]] = {}  # failed sign-ins by user name, for the wait after too many
+    throttle = LoginThrottle()
 
     def is_open() -> bool:
         """No tokens and no accounts: nobody has been set up to sign in, so everyone is an admin."""
-        if tokens:
+        if public or tokens:
             return False
         with session_factory() as session:
             return not accounts_exist(session)
@@ -249,7 +257,7 @@ def create_app(
         if tokens and (owner := who_is(token, tokens)) is not None:
             return Principal(owner, "admin")
         with session_factory() as session:
-            found = principal_for_user(session, username_from_session_token(token, signing_key))
+            found = principal_for_session(session, token, signing_key)
         if found is None:
             raise HTTPException(
                 401, "the session is not valid (sign in again)", headers={"WWW-Authenticate": "Bearer"}
@@ -320,20 +328,26 @@ def create_app(
         }
 
     @app.post("/auth/login")
-    def login(request: LoginRequest) -> dict[str, object]:
+    def login(request: LoginRequest, http: Request) -> dict[str, object]:
         """Check a user name and password; answer with a session token (sent as a bearer token)."""
-        now = time.time()
-        recent = [t for t in failures.get(request.username, []) if now - t < LOGIN_WINDOW_SECONDS]
-        if len(recent) >= LOGIN_FAILURES:
-            raise HTTPException(429, "too many failed sign-ins for this name; wait a few minutes")
+        # the name as `authenticate` reads it, so added spaces do not start a fresh count
+        username = request.username.strip()
+        address = http.client.host if http.client else "unknown"
+        if not throttle.attempt(username, address):
+            logger.warning("sign-in refused (too many attempts) for %r from %s", username, address)
+            raise HTTPException(429, "too many failed sign-ins; wait a few minutes")
         with session_factory() as session:
-            user = authenticate(session, request.username, request.password)
-            account = (user.username, user.role) if user is not None else None
-        if account is None:
-            failures[request.username] = [*recent, now]
-            raise HTTPException(401, "the user name or password is wrong")
-        failures.pop(request.username, None)
-        return {"token": make_session_token(account[0], signing_key), "name": account[0], "role": account[1]}
+            user = authenticate(session, username, request.password)
+            if user is None:
+                logger.warning("failed sign-in for %r from %s", username, address)
+                raise HTTPException(401, "the user name or password is wrong")
+            answer = {
+                "token": make_account_session_token(user, signing_key),
+                "name": user.username,
+                "role": user.role,
+            }
+        throttle.succeeded(username, address)
+        return answer
 
     @app.get("/auth/me")
     def me(who: Anyone) -> dict[str, object]:
@@ -573,6 +587,22 @@ def create_app(
     return app
 
 
+def _limit_requests(app: FastAPI, per_minute: int) -> None:
+    """Answer 429 to an address that sends more than `per_minute` requests. This machine is not limited:
+    the dashboard and the health check call from it (the dashboard limits its own visitors)."""
+    window = SlidingWindow(per_minute, 60)
+
+    @app.middleware("http")
+    async def limit(request: Request, call_next):  # noqa: ANN001, ANN202
+        address = request.client.host if request.client else "unknown"
+        # sign-ins are passed on by the dashboard under the visitor's address and have their own limit
+        if address not in LOOPBACK and request.url.path != "/auth/login" and not window.add(address):
+            return JSONResponse(
+                {"detail": "too many requests; wait a minute"}, status_code=429, headers={"Retry-After": "60"}
+            )
+        return await call_next(request)
+
+
 def _json(data: object) -> object:
     """Replace NaN and infinity (not valid JSON) by None, recursively."""
     if isinstance(data, float) and data != data or data in (float("inf"), float("-inf")):
@@ -596,6 +626,13 @@ def create_default_app() -> FastAPI:
     engine = make_engine(database_url())
     init_db(engine)
     factory = make_session_factory(engine)
+    tokens = tokens_from_environment()
+    public = is_public()
+    if public:
+        with factory() as session:
+            problems = public_problems(bool(tokens) or accounts_exist(session))
+        if problems:
+            raise RuntimeError("not safe to publish: " + "; ".join(problems))
     with factory() as session:  # the predefined surveys, and the stars of those the project holds
         try:
             sync_surveys(session)
@@ -612,6 +649,4 @@ def create_default_app() -> FastAPI:
         interrupted = manager.recover_interrupted()  # this process owns the jobs: none can still be running
         if interrupted:
             logger.warning("marked %d job(s) left over from the last run as failed", interrupted)
-    return create_app(
-        read_factory, jobs=manager, tokens=tokens_from_environment() or None, write_factory=factory
-    )
+    return create_app(read_factory, jobs=manager, tokens=tokens or None, write_factory=factory, public=public)

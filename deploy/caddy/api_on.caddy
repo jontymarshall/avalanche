@@ -1,0 +1,4 @@
+# AVALANCHE_PUBLIC_API=on: programs call the API under https://<domain>/api/ (same guest, user and admin rules).
+handle_path /api/* {
+	reverse_proxy avalanchedb:8000
+}

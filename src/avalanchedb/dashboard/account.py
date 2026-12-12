@@ -9,6 +9,7 @@ has not signed in is a guest.
 from dash import Dash, Input, Output, State, dcc, html, no_update
 
 from avalanchedb.dashboard.client import SESSION_KEY, ApiClient, ApiError
+from avalanchedb.deployment import is_public
 
 SESSION_HOURS = 12
 
@@ -65,7 +66,10 @@ def store_token(token: str | None) -> None:
 def register(app: Dash, api: ApiClient) -> None:
     """Add the sign-in and sign-out callbacks and the header's user box to `app`."""
     app.server.permanent_session_lifetime = SESSION_HOURS * 3600  # seconds are accepted
-    app.server.config.setdefault("SESSION_COOKIE_SAMESITE", "Lax")
+    # assigned, not setdefault: Flask already holds these keys (SameSite unset, Secure off)
+    app.server.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.server.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.server.config["SESSION_COOKIE_SECURE"] = is_public()
 
     @app.callback(
         Output("login-message", "children"),

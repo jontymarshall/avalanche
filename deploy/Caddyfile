@@ -1,0 +1,37 @@
+# The reverse proxy of deploy/docker-compose.yml. Caddy gets and renews the HTTPS certificate for
+# AVALANCHE_DOMAIN by itself (the name's DNS record must point here, and ports 80 and 443 must be open) and
+# redirects plain HTTP to HTTPS.
+
+{
+	admin off
+}
+
+{$AVALANCHE_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), geolocation=(), microphone=()"
+		# Dash writes its start-up script and styles into the page, so those two need 'unsafe-inline'
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	request_body {
+		max_size 2MB
+	}
+
+	# api_off.caddy (default) or api_on.caddy
+	import /etc/caddy/routes/api_{$AVALANCHE_PUBLIC_API:off}.caddy
+
+	handle {
+		reverse_proxy avalanchedb:8050
+	}
+
+	log {
+		output stdout
+	}
+}

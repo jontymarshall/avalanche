@@ -1,1 +1,4 @@
+# files that Linux reads inside containers must keep Unix line endings, also when checked out on Windows
 *.sh text eol=lf
+*.caddy text eol=lf
+Caddyfile text eol=lf

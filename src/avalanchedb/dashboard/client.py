@@ -5,6 +5,7 @@ Flask session cookie) is sent as a bearer token with every request, and a visito
 """
 
 import os
+from urllib.parse import quote
 
 import requests
 
@@ -21,6 +22,22 @@ def _session_token() -> str | None:
         return session.get(SESSION_KEY) if has_request_context() else None
     except Exception:  # noqa: BLE001 - no Flask or no session: nobody is signed in
         return None
+
+
+def _visitor_address() -> dict[str, str]:
+    """The visitor's address, passed on with a sign-in so the API's limit counts them, not this server."""
+    try:
+        from flask import has_request_context, request
+
+        address = request.remote_addr if has_request_context() else None
+    except Exception:  # noqa: BLE001 - no Flask: a script or a test
+        return {}
+    return {"X-Forwarded-For": address} if address else {}
+
+
+def _part(text: str) -> str:
+    """Text as one part of an API path: "?", "#" and "/" in a name cannot change which address is asked."""
+    return quote(text, safe="")
 
 
 class ApiError(RuntimeError):
@@ -76,7 +93,12 @@ class ApiClient:
 
     def login(self, username: str, password: str) -> dict:
         """Sign in: {"token", "name", "role"}; raises ApiError with the API's reason when refused."""
-        response = self._request("POST", "/auth/login", json={"username": username, "password": password})
+        response = self._request(
+            "POST",
+            "/auth/login",
+            json={"username": username, "password": password},
+            headers=_visitor_address(),
+        )
         if response.status_code != 200:
             raise ApiError(self._refusal(response))
         return response.json()
@@ -106,12 +128,12 @@ class ApiClient:
 
     def star(self, name: str) -> dict | None:
         """Everything stored for a star, or None if it is not in the database."""
-        response = self._call("GET", f"/star/{name}")
+        response = self._call("GET", f"/star/{_part(name)}")
         return response.json() if response.status_code == 200 else None
 
     def sed(self, name: str) -> dict | None:
         """Photometry and fitted curves, or None while the star has no stellar fit."""
-        response = self._call("GET", f"/sed/{name}")
+        response = self._call("GET", f"/sed/{_part(name)}")
         return response.json() if response.status_code == 200 else None
 
     def surveys(self) -> list[dict]:
@@ -175,7 +197,9 @@ class ApiClient:
 
     def add_survey_members(self, key: str, names: list[str], bibcode: str | None = None) -> dict:
         """Put stored stars in a survey: {"added": n, "missing": [names]}."""
-        response = self._call("POST", f"/surveys/{key}/members", json={"names": names, "bibcode": bibcode})
+        response = self._call(
+            "POST", f"/surveys/{_part(key)}/members", json={"names": names, "bibcode": bibcode}
+        )
         if response.status_code != 200:
             raise ApiError(self._refusal(response))
         return response.json()
@@ -185,5 +209,5 @@ class ApiClient:
         return self._checked("/jobs", {"limit": str(limit)}).json()
 
     def job(self, job_id: str) -> dict | None:
-        response = self._call("GET", f"/jobs/{job_id}")
+        response = self._call("GET", f"/jobs/{_part(job_id)}")
         return response.json() if response.status_code == 200 else None

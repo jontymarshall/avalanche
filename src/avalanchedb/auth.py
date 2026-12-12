@@ -8,8 +8,9 @@ Accounts live in the `users` table with a salted scrypt hash of the password; ma
     uv run python -m avalanchedb.auth add-user <name> <user|admin>
 
 A sign-in (`POST /auth/login`) returns a session token: the name and an expiry signed with
-AVALANCHEDB_SECRET_KEY (HMAC-SHA256), sent as `Authorization: Bearer <token>`. The role is read from the
-account on every request, so a disabled or demoted account loses its access at once. Without
+AVALANCHEDB_SECRET_KEY and the account's password hash (HMAC-SHA256), sent as `Authorization: Bearer <token>`.
+The role is read from the account on every request, so a disabled or demoted account loses its access at once,
+and a changed password ends the account's sessions. Without
 AVALANCHEDB_SECRET_KEY a random key is made at start-up and sessions end when the server restarts.
 
 API tokens (below) remain for programs: each is an admin. With no accounts and no tokens the API is open
@@ -159,6 +160,31 @@ def username_from_session_token(token: str | None, secret: str, now: float | Non
         return base64.urlsafe_b64decode(name + "=" * (-len(name) % 4)).decode()
     except (ValueError, UnicodeDecodeError):
         return None
+
+
+def account_key(secret: str, user: User) -> str:
+    """The key that signs one account's sessions. It depends on the password hash, so changing a password
+    ends every session signed before it."""
+    return _sign(secret, f"account:{user.password_hash}")
+
+
+def make_account_session_token(user: User, secret: str) -> str:
+    """A session token for a signed-in account."""
+    return make_session_token(user.username, account_key(secret, user))
+
+
+def principal_for_session(session: Session, token: str | None, secret: str) -> Principal | None:
+    """The principal a session token belongs to, or None if it is forged, expired, from before a password
+    change, or for an account that is gone or disabled."""
+    try:
+        name = (token or "").split(".")[0]
+        claimed = base64.urlsafe_b64decode(name + "=" * (-len(name) % 4)).decode()
+    except (ValueError, UnicodeDecodeError):
+        return None
+    user = session.scalars(select(User).where(User.username == claimed)).first()
+    if user is None or username_from_session_token(token, account_key(secret, user)) is None:
+        return None
+    return principal_for_user(session, user.username)
 
 
 def authenticate(session: Session, username: str, password: str) -> User | None:
