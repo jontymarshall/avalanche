@@ -437,7 +437,12 @@ def _store_warm_fit(session: Session, star: Star, fit: DiskFit) -> None:
         ("fractional_luminosity", "", fit.warm.fractional_luminosity),
     ]:
         _set_quantity(row, name, quantity, suffix)
-    for name, suffix in [("dust_mass", "_mearth"), ("lambda0", "_um"), ("beta", "")]:
+    for name, suffix in [
+        ("dust_mass", "_mearth"),
+        ("disk_mass", "_mearth"),
+        ("lambda0", "_um"),
+        ("beta", ""),
+    ]:
         _set_quantity(row, name, Quantity(None), suffix)  # type: ignore[arg-type]
 
 
@@ -464,6 +469,7 @@ def _store_inner_fit(session: Session, star: Star, fit: DiskFit) -> None:
         ("radius", "_au", fit.inner.radius_au),
         ("fractional_luminosity", "", fit.inner.fractional_luminosity),
         ("dust_mass", "_mearth", fit.inner.dust_mass_mearth),
+        ("disk_mass", "_mearth", fit.inner.disk_mass_mearth),
         ("size_exponent", "", fit.size_exponent),
         ("lambda0", "_um", Quantity(None)),  # type: ignore[arg-type]
         ("beta", "", Quantity(None)),  # type: ignore[arg-type]
@@ -489,6 +495,7 @@ def _store_disk_fit(session: Session, star: Star, fit: DiskFit) -> None:
         ("radius", "_au", fit.radius_au),
         ("fractional_luminosity", "", fit.fractional_luminosity),
         ("dust_mass", "_mearth", fit.dust_mass_mearth),
+        ("disk_mass", "_mearth", fit.disk_mass_mearth),
         ("lambda0", "_um", fit.lambda0_um),
         ("beta", "", fit.beta),
         ("size_exponent", "", fit.size_exponent),
@@ -498,8 +505,11 @@ def _store_disk_fit(session: Session, star: Star, fit: DiskFit) -> None:
     row.model, row.amax_um, row.width_au = fit.model, fit.amax_um, fit.width_au
 
 
-def _write_sed_fit_disk(session: Session, star: Star, fit: DiskFit | None) -> None:
-    """Keep one `method="sed_fit"` disk row, filled from the free fit (removed without a usable fit)."""
+def _write_sed_fit_disk(
+    session: Session, star: Star, fit: DiskFit | None, resolved: DiskFit | None = None
+) -> None:
+    """Keep one `method="sed_fit"` disk row, filled from the free fit (removed without a usable fit). Its disk
+    mass comes from the resolved-radius dust model: the blackbody has no size distribution to extrapolate."""
     for disk in [d for d in star.disks if d.method == "sed_fit" and d.component == "cold"]:
         star.disks.remove(disk)
     session.flush()  # delete the old row before a new primary one is inserted
@@ -512,6 +522,7 @@ def _write_sed_fit_disk(session: Session, star: Star, fit: DiskFit | None) -> No
         ("dust_temperature", "_k", fit.temperature_k),
         ("blackbody_radius", "_au", fit.radius_au),
         ("dust_mass", "_mearth", fit.dust_mass_mearth),
+        ("disk_mass", "_mearth", resolved.disk_mass_mearth if resolved and resolved.status == "ok" else None),
         ("lambda0", "_um", fit.lambda0_um),
         ("beta", "", fit.beta),
     ]:
@@ -576,7 +587,7 @@ def fit_disks(
             fits[kind] = DiskFit(kind, "failed", str(error)[:300])
         _store_disk_fit(session, star, fits[kind])
     session.flush()
-    _write_sed_fit_disk(session, star, fits.get("free"))
+    _write_sed_fit_disk(session, star, fits.get("free"), fits.get("resolved_radius"))
     return fits
 
 

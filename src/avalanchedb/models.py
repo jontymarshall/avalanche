@@ -259,6 +259,11 @@ class Disk(Base):
     dust_mass_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_lo_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_hi_mearth: Mapped[float | None] = mapped_column(Float)
+    # total mass of the disk up to 200 km bodies, extrapolated from the dust mass with the size law of
+    # Krivov & Wyatt (2021); from the resolved-radius dust model
+    disk_mass_mearth: Mapped[float | None] = mapped_column(Float)
+    disk_mass_err_lo_mearth: Mapped[float | None] = mapped_column(Float)
+    disk_mass_err_hi_mearth: Mapped[float | None] = mapped_column(Float)
     # Adopted orientation, copied from the observations by `db.update_disk_orientation` (mm first, then
     # scattered light). A limit is the value itself, flagged, with no errors.
     inclination_deg: Mapped[float | None] = mapped_column(Float)
@@ -357,6 +362,9 @@ class SedFit(Base):
     dust_mass_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_lo_mearth: Mapped[float | None] = mapped_column(Float)
     dust_mass_err_hi_mearth: Mapped[float | None] = mapped_column(Float)
+    disk_mass_mearth: Mapped[float | None] = mapped_column(Float)  # extrapolated from the dust mass
+    disk_mass_err_lo_mearth: Mapped[float | None] = mapped_column(Float)
+    disk_mass_err_hi_mearth: Mapped[float | None] = mapped_column(Float)
     lambda0_um: Mapped[float | None] = mapped_column(Float)
     lambda0_err_lo_um: Mapped[float | None] = mapped_column(Float)
     lambda0_err_hi_um: Mapped[float | None] = mapped_column(Float)

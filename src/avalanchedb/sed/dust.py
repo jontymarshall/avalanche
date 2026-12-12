@@ -248,6 +248,41 @@ def mass_for_largest_grain(
     return mass_mearth * integral(new_amax_um) / integral(amax_um)
 
 
+def disk_masses_mearth(
+    dust_mass: np.ndarray, q: np.ndarray, amin_um: np.ndarray, amax_um: float = GRAIN_MAX_UM
+) -> np.ndarray:
+    """Total disk mass (Earth masses) for each set of dust mass, size exponent and smallest grain size.
+
+    artefact's `RTModel.calculate_disc_mass`: the dust is extended to 200 km planetesimals with the
+    three-slope size distribution of Krivov & Wyatt (2021, Eq. 9). Their law needs a dust slope shallower
+    than q = -4; a steeper one gives 0, the limit the law tends to as q approaches -4.
+    """
+    import artefact  # imported here: it compiles with numba on first use
+
+    model = artefact.RTModel()
+    model.parameters.update(amax=amax_um, density=DENSITY_G_CM3)
+    sets = np.broadcast_arrays(*np.atleast_1d(dust_mass, q, amin_um))
+    masses = np.zeros(sets[0].shape)
+    for index, (mass, slope, amin) in enumerate(zip(*sets, strict=True)):
+        if slope > -4.0:
+            model.parameters.update(q=float(slope), amin=float(amin))
+            masses[index] = model.calculate_disc_mass(mdust=float(mass))
+    return masses
+
+
+def disk_mass_quantity(
+    dust_mass: float, q: float, amin_um: float, draws: tuple[np.ndarray, np.ndarray, np.ndarray] | None
+) -> Quantity:
+    """The disk mass of the fitted dust, with errors from the same draws of dust mass, q and smallest size as
+    the dust mass errors (none with `draws` None). No value if the fitted q is -4 or steeper."""
+    if q <= -4.0:
+        return Quantity(None)  # type: ignore[arg-type]
+    value = float(disk_masses_mearth(dust_mass, q, amin_um)[0])
+    if draws is None:
+        return Quantity(value)
+    return percentile_errors(value, disk_masses_mearth(*draws))
+
+
 def blowout_size_um(luminosity_lsun: float) -> float:
     """Approximate radiation blow-out size of compact silicate grains (micron), taking M ~ L^0.25."""
     return 0.8 * luminosity_lsun**0.75
@@ -563,6 +598,12 @@ def fit_disk_dust(
             dust_mass_mearth=percentile_errors(
                 10 ** fitted["log_mass_in"].value, 10 ** draws["log_mass_in"] * distance_factor
             ),
+            disk_mass_mearth=disk_mass_quantity(
+                10 ** fitted["log_mass_in"].value,
+                q,
+                amin,
+                (10 ** draws["log_mass_in"] * distance_factor, draws["q"], 10 ** draws["log_amin"]),
+            ),
             bic_improvement=inner_gain,
         )
 
@@ -576,6 +617,11 @@ def fit_disk_dust(
     f_value = fractional_luminosity(basis, flux, luminosity)
     meaningless = beyond_the_star(f_value, f_draws)
     extra += f"; {UNPHYSICAL_NOTE}" if meaningless else ""
+    extra += "; no disk mass: q is -4 or steeper" if q <= -4.0 else ""
+    disk_mass = disk_mass_quantity(
+        10**log_mass, q, amin,
+        None if meaningless else (mass_draws, draws["q"], 10 ** draws["log_amin"]),
+    )  # fmt: skip
     return DiskFit(
         kind=kind,
         status="ok",
@@ -593,6 +639,7 @@ def fit_disk_dust(
         dust_mass_mearth=Quantity(10**log_mass)
         if meaningless
         else percentile_errors(10**log_mass, mass_draws),
+        disk_mass_mearth=disk_mass,
         size_exponent=percentile_errors(q, draws["q"]),
         amin_um=percentile_errors(amin, 10 ** draws["log_amin"]),
         amax_um=GRAIN_MAX_UM,

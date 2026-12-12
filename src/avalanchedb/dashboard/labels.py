@@ -34,6 +34,7 @@ KNOWN = {
     "disk_dust_temperature_k": ("Dust temperature", "K"),
     "disk_blackbody_radius_au": ("Blackbody radius", "au"),
     "disk_dust_mass_mearth": ("Dust mass", "M⊕"),
+    "disk_mass_mearth": ("Disk mass", "M⊕"),
     "disk_size_exponent": ("Grain size exponent q", ""),
     "disk_amin_um": ("Smallest grain size a_min", "µm"),
     "disk_model_radius": ("Dust model radius", ""),

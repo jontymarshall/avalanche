@@ -154,6 +154,7 @@ class InnerBelt:
     fractional_luminosity: Quantity
     dust_mass_mearth: Quantity
     bic_improvement: float
+    disk_mass_mearth: Quantity | None = None
 
 
 @dataclass
@@ -169,6 +170,7 @@ class DiskFit:
     radius_au: Quantity | None = None
     fractional_luminosity: Quantity | None = None
     dust_mass_mearth: Quantity | None = None
+    disk_mass_mearth: Quantity | None = None  # dust model only: extrapolated to planetesimals
     lambda0_um: Quantity | None = None
     beta: Quantity | None = None
     warm: WarmComponent | None = None

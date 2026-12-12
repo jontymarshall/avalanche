@@ -131,6 +131,10 @@ FITTED_DISK_FIELDS = [
     "beta_err_hi",
 ]
 
+# The extrapolated disk mass, from our fit's disk row (the resolved-radius dust model); its column names are
+# already `disk_*`, so they are not prefixed
+DISK_MASS_FIELDS = ["disk_mass_mearth", "disk_mass_err_lo_mearth", "disk_mass_err_hi_mearth"]
+
 # The grain properties of the dust model (`sed_fits`), exposed as disk_* columns. The resolved-radius belt
 # is used where that fit exists, else the assumed-radius belt; `disk_model_radius` says which.
 DUST_MODEL_FIELDS = [
@@ -429,10 +433,19 @@ def wide_table(session: Session, catalog_priority: list[str] | None = None) -> p
 
     return (
         stars.join(disks)
+        .join(_disk_mass_columns(session))
         .join(_dust_model_columns(session))
         .join(_observation_columns(session, catalog_priority))
         .join(membership_columns(session))
     )
+
+
+def _disk_mass_columns(session: Session) -> pd.DataFrame:
+    """Per star, the extrapolated disk mass stored on our fit's disk row."""
+    columns = [getattr(Disk, name) for name in DISK_MASS_FIELDS]
+    rows = session.execute(select(Disk.star_id, *columns).where(Disk.method == "sed_fit").order_by(Disk.id))
+    table = pd.DataFrame(rows.all(), columns=["star_id", *DISK_MASS_FIELDS])
+    return table.drop_duplicates("star_id").set_index("star_id").astype(float)
 
 
 def _dust_model_columns(session: Session) -> pd.DataFrame:

@@ -36,7 +36,8 @@ Built for a research group (fewer than 100,000 stars) running it on one machine 
   assumed or a resolved belt radius. The dust model uses the
   [artefact](https://github.com/jontymarshall/artefact) radiative transfer code (Mie absorption, grain
   temperatures) for the dust mass, size exponent q and smallest grain size, with an optional inner belt. Photometry
-  is compared with the model integrated over each band's filter.
+  is compared with the model integrated over each band's filter. The dust model's mass is also extrapolated to a
+  total disk mass, up to 200 km planetesimals, with the size law of Krivov & Wyatt (2021).
 - **Ingest literature.** Curated CSV files per paper (`config/papers/`), the REASONS and SONS surveys and binned
   Spitzer IRS spectra are applied on every refresh. A paper with no CSV yet can be read by Claude Code into an
   unreviewed one.
@@ -169,8 +170,8 @@ A new star takes about 40 seconds to fetch and fit. A report is written to `data
 
 Each paper is one reviewed CSV in `config/papers/<bibcode>.csv` (the columns are described at the top of
 `src/avalanchedb/ingest/papers.py`). Commit it, then refresh the stars it mentions, or apply it from the Administration
-page. Only numbers and citations are stored. Values the code derives itself (T_dust, R_bb, f_d, dust mass, stellar
-parameters) are not taken from papers.
+page. Only numbers and citations are stored. Values the code derives itself (T_dust, R_bb, f_d, dust mass, disk mass,
+stellar parameters) are not taken from papers.
 
 A paper with no CSV is downloaded from arXiv (found through NASA ADS, so set `ADS_API_TOKEN`) and read by Claude
 Code, which must be installed and signed in. The result goes to `data/papers/` marked as unreviewed: check it, then

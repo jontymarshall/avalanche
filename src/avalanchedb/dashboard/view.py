@@ -147,6 +147,7 @@ def disk_rows(detail: dict) -> list[tuple[str, str]]:
         ("Dust temperature (K)", field(fit, "temperature", "_k", 3)),
         (radius_label, field(fit, "radius", "_au", 3)),
         ("Dust mass (M⊕)", field(fit, "dust_mass", "_mearth", 3)),
+        ("Disk mass (M⊕)", field(fit, "disk_mass", "_mearth", 3)),
         ("Inclination (°)", limit_field(oriented, "inclination", "_deg", 4)),
         ("Position angle (°)", field(oriented, "position_angle", "_deg")),
     ]  # fmt: skip
@@ -162,7 +163,9 @@ def blackbody_rows(detail: dict) -> list[dict[str, str]]:
         if fit["kind"] != BLACKBODY_KIND:
             continue
         row = {"component": COMPONENT_LABELS.get(fit["component"], fit["component"])}
-        columns = ["T (K)", "R_bb (au)", FD_HEADING, "Dust mass (M⊕)", "λ0 (µm)", "β", "χ² / dof"]
+        columns = [
+            "T (K)", "R_bb (au)", FD_HEADING, "Dust mass (M⊕)", "Disk mass (M⊕)", "λ0 (µm)", "β", "χ² / dof",
+        ]  # fmt: skip
         if fit["status"] != "ok":
             row |= dict.fromkeys(columns, DASH)
             row["note"] = fit.get("message") or fit["status"]
@@ -173,6 +176,7 @@ def blackbody_rows(detail: dict) -> list[dict[str, str]]:
                 "R_bb (au)": field(fit, "radius", "_au", 3),
                 FD_HEADING: field(fit, "fractional_luminosity", "", 3, FD_EXPONENT),
                 "Dust mass (M⊕)": field(fit, "dust_mass", "_mearth", 3),
+                "Disk mass (M⊕)": field(fit, "disk_mass", "_mearth", 3),  # no size law: always a dash
                 "λ0 (µm)": field(fit, "lambda0", "_um", 3) if fit.get("shape_free") else DASH,
                 "β": field(fit, "beta", "", 3) if fit.get("shape_free") else DASH,
                 "χ² / dof": chi2,
@@ -194,7 +198,17 @@ def fit_rows(detail: dict) -> list[dict[str, str]]:
         }
         if fit["status"] != "ok":
             row |= dict.fromkeys(
-                ["T (K)", "R (au)", FD_HEADING, "Dust mass (M⊕)", "q", "a_min (µm)", "χ² / dof"], DASH
+                [
+                    "T (K)",
+                    "R (au)",
+                    FD_HEADING,
+                    "Dust mass (M⊕)",
+                    "Disk mass (M⊕)",
+                    "q",
+                    "a_min (µm)",
+                    "χ² / dof",
+                ],
+                DASH,
             )
             row["note"] = fit.get("message") or fit["status"]
         else:
@@ -204,6 +218,7 @@ def fit_rows(detail: dict) -> list[dict[str, str]]:
                 "R (au)": field(fit, "radius", "_au", 3),
                 FD_HEADING: field(fit, "fractional_luminosity", "", 3, FD_EXPONENT),
                 "Dust mass (M⊕)": field(fit, "dust_mass", "_mearth", 3),
+                "Disk mass (M⊕)": field(fit, "disk_mass", "_mearth", 3),
                 "q": field(fit, "size_exponent", "", 3),
                 "a_min (µm)": field(fit, "amin", "_um", 3),
                 "χ² / dof": chi2,

@@ -150,6 +150,26 @@ def test_the_fit_reports_why_it_did_not_run() -> None:
         dust.fit_disk_dust(inputs, "free")
 
 
+# --- the extrapolated disk mass ---
+
+
+def test_the_disk_mass_follows_krivov_and_wyatt_2021() -> None:
+    mass, q, amin = 0.05, -3.5, 2.0
+    # the dust mass rescaled to grains up to 1 mm, then Eq. 9 with breaks at 1 mm, 1 km and 200 km
+    below_1mm = mass * (1000.0**0.5 - amin**0.5) / (3000.0**0.5 - amin**0.5)
+    expected = below_1mm * (0.5 / 1.2) * (1e9 / 1e3) ** 0.3 * (2e11 / 1e9) ** 1.2
+    assert dust.disk_masses_mearth(mass, q, amin)[0] == pytest.approx(expected)
+    # one value per draw; a slope of -4 or steeper is beyond the law and counts as its limit, 0
+    draws = dust.disk_masses_mearth(np.array([mass, 2 * mass, mass]), np.array([q, q, -4.2]), amin)
+    assert draws == pytest.approx([expected, 2 * expected, 0.0])
+    rng = np.random.default_rng(1)
+    spread = (rng.normal(mass, 0.005, 200), np.full(200, q), np.full(200, amin))
+    value = dust.disk_mass_quantity(mass, q, amin, spread)
+    assert value.value == pytest.approx(expected) and value.err_lo == pytest.approx(0.1 * expected, rel=0.3)
+    assert dust.disk_mass_quantity(mass, q, amin, None).err_hi is None
+    assert dust.disk_mass_quantity(mass, -4.0, amin, spread).value is None
+
+
 # --- storage and plotting ---
 
 
@@ -164,6 +184,13 @@ def test_the_pipeline_stores_dust_fits_and_leaves_the_free_fit_a_blackbody(sessi
     assert row.model == "artefact" and row.amax_um == 3000.0 and row.width_au > 0
     assert row.size_exponent is not None and row.amin_um is not None
     assert row.dust_mass_mearth > 0 and "artefact" in row.message
+    if row.size_exponent > -4.0:
+        assert row.disk_mass_mearth > row.dust_mass_mearth and row.disk_mass_err_hi_mearth > 0
+    else:  # the size law of the disk mass stops at q = -4, and the fit says why there is none
+        assert row.disk_mass_mearth is None and "no disk mass" in row.message
+    assert rows["free"].disk_mass_mearth is None  # a blackbody has no size distribution to extrapolate
+    disk = next(d for d in star.disks if d.method == "sed_fit")
+    assert disk.disk_mass_mearth is None  # no resolved radius here, and the assumed radius is not used
     warm = session.scalars(select(SedFit).where(SedFit.kind == "assumed_radius", SedFit.component == "warm"))
     assert warm.all() == []  # no second blackbody is added to the dust model
 
@@ -226,6 +253,7 @@ def test_the_inner_belt_is_stored_as_its_own_row_and_removed_when_it_goes(sessio
     assert inner.model == "artefact" and inner.radius_au == pytest.approx(fit.inner.radius_au.value)
     assert inner.size_exponent == pytest.approx(fit.size_exponent.value)  # the grains are shared
     assert inner.width_au == pytest.approx(fit.inner.width_au) and "BIC" in inner.message
+    assert inner.disk_mass_mearth == pytest.approx(fit.inner.disk_mass_mearth.value)
     fit.inner = None
     _store_disk_fit(session, star, fit)
     session.commit()
@@ -241,3 +269,18 @@ def test_the_model_continues_past_3_mm_for_centimetre_data(basis) -> None:  # no
     assert values[0] == 0.0 and values[1] > 0  # nothing shortward of the grid
     assert values[3] == pytest.approx(flux[-1] * (6760.0 / basis.wave_um[-1]) ** last_slope, rel=1e-6)
     assert 0 < values[4] < values[3] < values[2]  # a falling tail, not zero
+
+
+def test_the_resolved_models_disk_mass_goes_on_the_disk_row_and_in_the_sample_table(session) -> None:  # noqa: ANN001
+    from avalanchedb.db import wide_table
+    from avalanchedb.sed.fit import _write_sed_fit_disk
+
+    star = make_star(session)
+    inputs = synthetic_inputs(basis_for(50.0, None), mass=0.05, q=-3.5, amin=2.0)
+    resolved = dust.fit_disk_dust(inputs, "resolved_radius", radius_au=Quantity(50.0), **SMALL)
+    free = dust.DiskFit("free", "ok")
+    _write_sed_fit_disk(session, star, free, resolved)
+    session.commit()
+    row = wide_table(session).iloc[0]
+    assert row["disk_mass_mearth"] == pytest.approx(resolved.disk_mass_mearth.value)
+    assert row["disk_mass_err_lo_mearth"] > 0

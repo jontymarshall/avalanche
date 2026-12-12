@@ -378,6 +378,13 @@ given for f_d or the mass.
   Update with `uv lock --upgrade-package artefact`. Beyond the model's 3 mm grid (ATCA, VLA data) the model is continued along its last slope (`_model_at`). Plot curves are rebuilt from the stored values (`curves._dust_curve`). Mie needs `MIEPYTHON_USE_JIT=1`
   (set by `dust.py`), else it takes a minute. The old single-temperature `fit_disk` kinds remain for comparison but are
   not run.
+- **Disk mass** (`dust.disk_masses_mearth`, 2026-12-13; columns `disk_mass_mearth` with `_err_lo` / `_err_hi` on `sed_fits` and
+  `disks`, migration 0009): artefact's `RTModel.calculate_disc_mass` extends the fitted dust to 200 km planetesimals
+  (Krivov & Wyatt 2021, Eq. 9; dust to 1 mm, slope 3.7 to 1 km, 2.8 beyond). Errors come from the same draws of dust mass, q
+  and a_min as the dust mass errors. **No disk mass where the fitted q is -4 or steeper** (the law stops there; the fit's
+  message says so; a draw beyond -4 counts as 0 in the errors), and none for the modified blackbody (no size distribution).
+  It is very sensitive to q. Every dust-model row has one (inner belts too); the `sed_fit` disk row and the sample page's
+  `disk_mass_mearth` take the resolved-radius main belt only, never the assumed radius.
 - **Photometry used**: a catalog flux is dropped where a paper gives its own detection in the same filter (two bands are
   the same filter when `config/filters.yaml` maps them to one; `fit.drop_where_a_paper_measured_the_band`): the catalogs'
   point-source Herschel and MIPS fluxes are too low for a resolved disk (HD 10647: SPIRE 250 0.25 Jy against 0.312 Jy
