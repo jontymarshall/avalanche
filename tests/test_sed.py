@@ -879,3 +879,17 @@ def test_an_upper_limit_is_left_out_where_the_same_filter_was_measured() -> None
         ("herschel_pacs100", "PACS.100"),
         ("herschel_pacs160", "PACS.160"),
     }
+
+
+def test_a_limit_below_a_detection_at_nearly_the_same_wavelength_is_left_out() -> None:
+    def point(band: str, wave: float, flux: float, limit: bool = False) -> Photometry:
+        return Photometry(catalog="x", band=band, wavelength_um=wave, flux_jy=flux, is_upper_limit=limit)
+
+    detection = point("PACS.70", 70.0, 0.195)
+    below = point("Spitzer.MIPS70", 71.0, 0.083, limit=True)  # contradicted by the PACS detection
+    above = point("Spitzer.MIPS70", 70.0, 0.3, limit=True)  # harmless, so kept
+    elsewhere = point("Spitzer.MIPS24", 24.0, 0.01, limit=True)  # nothing near it: kept
+
+    used = fit_module.drop_limits_where_the_band_was_measured([detection, below, above, elsewhere])
+
+    assert used == [detection, above, elsewhere]

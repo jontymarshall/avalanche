@@ -65,6 +65,7 @@ COMPILED_CATALOG = "cotten2016"
 COMPILED_NEVER_FITTED = ("WISE.", "IRAS.")  # copies of AllWISE and IRAS, which have their own rules
 POINT_SOURCE_CATALOG_PREFIX = "herschel_"  # too faint for a resolved disk, so a paper's value is preferred
 SAME_VALUE_TOLERANCE = 0.03  # two fluxes this close (as a fraction) are taken to be one measurement
+SAME_WAVELENGTH_TOLERANCE = 0.05  # two filters this close in wavelength should see the same flux
 FLAME_CATALOG = "gaia_dr3_apsis"  # Gaia FLAME mass and age (astrophysical parameters)
 
 
@@ -146,24 +147,36 @@ def drop_compiled_copies(rows: list[Photometry]) -> list[Photometry]:
 
 
 def drop_limits_where_the_band_was_measured(rows: list[Photometry]) -> list[Photometry]:
-    """Leave out upper limits in a filter that also has a detection, whatever the two sources are.
+    """Leave out upper limits that a detection makes wrong or useless, whatever the two sources are: any
+    limit in a filter that also has a detection, and a limit below a detection at nearly the same wavelength
+    (within `SAME_WAVELENGTH_TOLERANCE`) in another filter.
 
     A limit below the measured flux would otherwise pull the model away from the data (HD 110058: a 15 mJy
-    limit at 70 micron beside a 337 mJy measurement)."""
+    limit at 70 micron beside a 337 mJy measurement; HD 53143: an 83 mJy MIPS limit beside 195 mJy from
+    PACS)."""
     mapping = load_mapping()
 
     def filter_of(row: Photometry) -> str:
         spec = mapping.spec_for(row.band)
         return row.band if spec is None else spec.filter
 
-    measured = {filter_of(p) for p in rows if not p.is_upper_limit}
-    return [p for p in rows if not (p.is_upper_limit and filter_of(p) in measured)]
+    detections = [p for p in rows if not p.is_upper_limit]
+    measured = {filter_of(p) for p in detections}
+
+    def is_contradicted(limit: Photometry) -> bool:
+        return any(
+            abs(p.wavelength_um - limit.wavelength_um) <= SAME_WAVELENGTH_TOLERANCE * limit.wavelength_um
+            and p.flux_jy > limit.flux_jy
+            for p in detections
+        )
+
+    return [p for p in rows if not (p.is_upper_limit and (filter_of(p) in measured or is_contradicted(p)))]
 
 
 def fit_photometry_rows(star: Star) -> list[Photometry]:
     """The photometry rows the fit uses: positive fluxes, minus saturated magnitudes (no error), star-only
     fluxes, all points of the catalogs that are never fitted (IRAS, Pan-STARRS1), and upper limits in a filter
-    that also has a detection."""
+    that also has a detection or below one at nearly the same wavelength."""
     rows = [
         p
         for p in star.photometry
