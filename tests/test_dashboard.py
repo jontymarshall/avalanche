@@ -364,10 +364,31 @@ def test_fractional_luminosity_is_shown_in_units_of_1e_minus_6() -> None:
     }  # fmt: skip
     row = view.blackbody_rows({"sed_fits": [fit]})[0]
     assert row["f_d (×10⁻⁶)"] == "299 (-23 / +14)"  # the database keeps 2.99e-4
-    disk = {"disks": [{"is_primary": True, "method": "sed_fit", "component": "cold", "bibcode": None,
-                       "fractional_luminosity": 1.333e-5, "fractional_luminosity_err_lo": 1e-6,
-                       "fractional_luminosity_err_hi": 2e-6}]}  # fmt: skip
-    assert dict(view.disk_rows(disk))["Fractional luminosity (×10⁻⁶)"] == "13.33 (-1 / +2)"
+    disk = {"is_primary": True, "method": "literature", "component": "cold", "bibcode": "2017MNRAS"}
+    resolved = fit | {
+        "kind": "resolved_radius", "temperature_k": 55.0, "radius_au": 82.0,
+        "fractional_luminosity": 1.333e-5, "fractional_luminosity_err_lo": 1e-6,
+        "fractional_luminosity_err_hi": 2e-6, "dust_mass_mearth": 0.025,
+    }  # fmt: skip
+    assumed = resolved | {"kind": "assumed_radius", "temperature_k": 99.0, "radius_au": 120.0}
+
+    def shown(*fits: dict) -> dict[str, str]:
+        return dict(view.disk_rows({"disks": [disk], "sed_fits": list(fits)}))
+
+    # the dust model at the resolved radius comes first, whatever the order the fits are stored in
+    rows = shown(assumed, fit, resolved | {"component": "inner", "temperature_k": 350.0}, resolved)
+    assert rows["Disk values from"] == "Resolved radius (dust model)"
+    assert rows["Fractional luminosity (×10⁻⁶)"] == "13.3 (-1 / +2)"
+    assert rows["Dust temperature (K)"].startswith("55 ") and rows["Belt radius (au)"].startswith("82 ")
+    assert rows["Dust mass (M⊕)"] == "0.025" and rows["Source"] == "literature (2017MNRAS)"
+    # without it (or when it failed) the modified blackbody; never the assumed-radius model
+    for fits in ([assumed, fit], [assumed, resolved | {"status": "too_few_points"}, fit]):
+        rows = shown(*fits)
+        assert rows["Disk values from"] == "Modified blackbody"
+        assert rows["Dust temperature (K)"].startswith("49 ") and rows["Dust mass (M⊕)"] == "–"
+        assert rows["Blackbody radius (au)"].startswith("39.6 ")
+    rows = shown(assumed)
+    assert rows["Disk values from"] == rows["Dust temperature (K)"] == rows["Blackbody radius (au)"] == "–"
     # a fixed unit: even values of order 0.01 are shown as thousands of 1e-6, so tables and plots agree
     assert exponent_for("disk_fractional_luminosity", [0.01, 0.02]) == -6
     assert header("disk_fractional_luminosity") == "Disk fractional luminosity (×10⁻⁶)"

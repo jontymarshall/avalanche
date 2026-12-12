@@ -105,8 +105,24 @@ def summary_rows(detail: dict) -> list[tuple[str, str]]:
     ]
 
 
+# Where the star page's disk values come from, best first. The assumed-radius model is never used: its belt
+# radius is a guess from the star's luminosity, not something fitted or observed.
+DISK_VALUE_KINDS = ("resolved_radius", "free")
+
+
+def disk_model(detail: dict) -> dict | None:
+    """The fit whose main belt gives the star page's disk values: the dust model at the resolved radius,
+    else the modified blackbody; None if neither was fitted successfully."""
+    for kind in DISK_VALUE_KINDS:
+        for fit in detail["sed_fits"]:
+            if fit["kind"] == kind and fit["component"] == "cold" and fit["status"] == "ok":
+                return fit
+    return None
+
+
 def disk_rows(detail: dict) -> list[tuple[str, str]]:
-    """The primary disk's adopted values as (label, text) pairs (empty if the star has no disk)."""
+    """The primary disk as (label, text) pairs (empty if the star has no disk): f_d, temperature, radius and
+    dust mass from `disk_model`, the orientation from the observations."""
     disk = next((d for d in detail["disks"] if d["is_primary"]), None)
     if disk is None:
         return []
@@ -120,18 +136,20 @@ def disk_rows(detail: dict) -> list[tuple[str, str]]:
         ),
         disk,
     )
+    fit = disk_model(detail) or {}
+    # the dust model's belt sits at the observed radius; only a blackbody fit has a blackbody radius
+    radius_label = "Belt radius (au)" if fit.get("kind") == "resolved_radius" else "Blackbody radius (au)"
     return [
         ("Source", source),
-        (
-            f"Fractional luminosity ({power_text(FD_EXPONENT)})",
-            field(disk, "fractional_luminosity", exponent=FD_EXPONENT),
-        ),
-        ("Dust temperature (K)", field(disk, "dust_temperature", "_k")),
-        ("Blackbody radius (au)", field(disk, "blackbody_radius", "_au")),
-        ("Dust mass (M⊕)", field(disk, "dust_mass", "_mearth")),
+        ("Disk values from", FIT_LABELS.get(fit.get("kind"), DASH)),
+        (f"Fractional luminosity ({power_text(FD_EXPONENT)})",
+         field(fit, "fractional_luminosity", "", 3, FD_EXPONENT)),
+        ("Dust temperature (K)", field(fit, "temperature", "_k", 3)),
+        (radius_label, field(fit, "radius", "_au", 3)),
+        ("Dust mass (M⊕)", field(fit, "dust_mass", "_mearth", 3)),
         ("Inclination (°)", limit_field(oriented, "inclination", "_deg", 4)),
         ("Position angle (°)", field(oriented, "position_angle", "_deg")),
-    ]
+    ]  # fmt: skip
 
 
 BLACKBODY_KIND = "free"  # the modified blackbody; every other kind is a dust-model fit

@@ -105,6 +105,8 @@ on an unknown name or a missing paper row. Labels that differ from SIMBAD's (REA
 catalog queries in red; a VizieR query's notes give its catalog id, and stored VizieR errors are short ("vizier.nao.ac.jp:
 VizierError: database unavailable or catalog not hosted"). Fluxes are written in fixed notation (`view.flux_text`) and no number uses exponents. The fractional luminosity is
 shown in units of 10^-6 everywhere (`labels.DISPLAY_EXPONENTS`: tables, plots, menus) and stored as the actual value.
+The star page's disk block takes f_d, temperature, radius and dust mass from the main belt of the resolved-radius dust
+model, else of the modified blackbody, never the assumed-radius model (`view.disk_model`; "Disk values from" says which).
 Star-page SED fits are two tables, "Modified blackbody" (the `free` kind: T, R_bb, f_d, mass, λ0, β) and "Dust model (artefact)"
 (assumed and resolved radius: T, R, f_d, mass, q, a_min); the "Download JSON" file leaves out the alias list (database id and
 `main_id` only).
