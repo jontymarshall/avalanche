@@ -1,7 +1,7 @@
 # Avalanche: Stars and Circumstellar Disks Database + Dashboard
 
 The project is called **Avalanche**. Its Python package, commands, environment variables and database use the
-name `avalanchedb` (the repository is `dust_cloud`). `README.md` is the guide for users.
+name `avalanchedb` (the repository is `avalanche`, formerly `dust_cloud`). `README.md` is the guide for users.
 
 Local database of stars and their circumstellar (mainly debris) disks. The data is assembled from SIMBAD and VizieR
 via `astroquery` and served through a FastAPI backend and a Plotly Dash dashboard.

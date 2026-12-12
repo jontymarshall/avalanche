@@ -203,7 +203,7 @@ and an audit table, (4) PostgreSQL with Alembic and backups, (5) a separate work
 
 ## artefact 0.1.0 (2026-11-17)
 Locked to commit 3133cf0 (was 0.0.7). It became a package with shipped optical constants, filters and PHOENIX models, a native
-`dtype="multi"` (several belts) and a scattered-light method. dust_cloud needed no change. Commit 3133cf0 failed to import (`@jit` NameError); dust_cloud
+`dtype="multi"` (several belts) and a scattered-light method. Avalanche needed no change. Commit 3133cf0 failed to import (`@jit` NameError); Avalanche
 worked around it briefly, and the workaround was removed once upstream fixed it (eb235c9). HD 10647 and tau Cet fits are identical to the
 0.0.7 results. Possible later work: use artefact's multi-belt disc for the inner belt, its scattered light, and its shipped
 optical constants (the committed astrosil.lnk has the same numbers).

@@ -6,7 +6,7 @@ each star's spectral energy distribution (SED) itself, so stellar and disk param
 analysis rather than from a mixture of papers.
 
 **Names.** The project is Avalanche. Its Python package, commands, environment variables and database are
-called `avalanchedb` (`import avalanchedb`, `python -m avalanchedb.serve`, `AVALANCHEDB_...`), and the repository is `dust_cloud`.
+called `avalanchedb` (`import avalanchedb`, `python -m avalanchedb.serve`, `AVALANCHEDB_...`), and the repository is `avalanche`.
 
 ## Contents
 
@@ -56,8 +56,8 @@ Not included: a sky viewer, an HR diagram, scattered-light modelling, or per-sta
 and [Docker](https://docs.docker.com/get-docker/) for PostgreSQL (or a PostgreSQL server of your own).
 
 ```bash
-git clone https://github.com/jontymarshall/dust_cloud.git
-cd dust_cloud
+git clone https://github.com/jontymarshall/avalanche.git
+cd avalanche
 uv sync
 uv run pytest        # offline; checks the installation
 ```
