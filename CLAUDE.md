@@ -164,6 +164,11 @@ others can reach without the proxy. A new inline script, or anything loaded from
 security policy. Run for real 2026-12-13 on Docker Desktop with a copy of the data (fit job, sign-in, API route, roles, throttle, restore); not yet
 on a Linux server or with a real certificate. The remaining security gaps are listed in `docs/DEPLOYMENT.md`.
 
+## Static copy (`static/`, a local trial 2026-12-13, not published)
+`uv run python static/export.py` (database running; read only) writes the stars of the predefined surveys (`--all`: every
+star) to `static/site/data/` (not in git) for a page with no server, sign-in or jobs; see `static/README.md`. Its star pages
+use the dashboard's `view.py` and `figures.py`; the filters and plots are a separate copy in `static/site/app.js`.
+
 ## Architecture
 ```
 config/catalogs.yaml        catalog → VizieR ID (or TAP table), columns, units, parameter names

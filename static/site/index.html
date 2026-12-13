@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:">
+  <title>Avalanche</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div><h1>Avalanche</h1><p class="muted">The avalanche has already started. It is too late for the pebbles to vote.</p></div>
+    <nav><a href="#/" id="nav-star">Single</a><a href="#/sample" id="nav-sample">Sample</a></nav>
+  </header>
+
+  <div id="page-star" class="star-page">
+    <form class="search" id="search">
+      <input class="name-input" id="name" list="star-names" placeholder="Star name, e.g. HD 10647 or tau Cet" autocomplete="off">
+      <datalist id="star-names"></datalist>
+      <button class="primary">Look up</button>
+    </form>
+    <div class="actions"><a id="download" hidden download><button type="button">Download JSON</button></a></div>
+    <div id="message"></div>
+    <main id="content" hidden>
+      <section class="card two-columns"><h2>Star</h2><div id="summary"></div><h3>Disk</h3><div id="disk"></div></section>
+      <section class="card"><h2>Spectral energy distribution</h2><p class="muted">Click a legend entry to hide or show it.</p><div id="sed" class="sed"></div></section>
+      <section class="card"><h2>SED fits</h2><div id="fits"></div></section>
+      <section class="card"><h2>Resolved disk observations</h2><div id="observations"></div></section>
+      <details class="card collapsible"><summary id="photometry-title">Photometry</summary><div id="photometry"></div></details>
+      <details class="card collapsible"><summary id="catalogs-title">Catalog queries</summary><div id="catalogs"></div></details>
+    </main>
+  </div>
+
+  <div id="page-sample" class="group-page" hidden>
+    <section class="card">
+      <h2>Surveys</h2>
+      <select id="survey"></select>
+      <div id="survey-info" class="muted"></div>
+    </section>
+    <section class="card">
+      <h2>Filters</h2>
+      <div class="controls"><input id="q" placeholder="name contains…"></div>
+      <div id="filters"></div>
+      <button type="button" class="small" id="add-filter">Add filter</button>
+    </section>
+    <section class="card">
+      <h2>Stars</h2>
+      <details><summary>Columns</summary><div id="columns" class="columns-list"></div></details>
+      <div class="controls">
+        <span id="status" class="muted"></span>
+        <label>per page <select id="size"><option>25</option><option selected>50</option><option>100</option><option>250</option></select></label>
+        <button type="button" class="small" id="previous">Previous</button>
+        <button type="button" class="small" id="next">Next</button>
+        <button type="button" class="small" id="csv">Download CSV</button>
+      </div>
+      <div id="table"></div>
+    </section>
+    <section class="card">
+      <h2>Scatter plot</h2>
+      <div class="controls">
+        <label>x <select id="x"></select></label><label><input type="checkbox" id="logx" checked> log</label>
+        <label>y <select id="y"></select></label><label><input type="checkbox" id="logy" checked> log</label>
+        <label>colour <select id="colour"></select></label>
+      </div>
+      <div id="scatter" class="plot"></div>
+    </section>
+    <section class="card">
+      <h2>Histogram</h2>
+      <div class="controls">
+        <label>column <select id="hcol"></select></label>
+        <label>bins <input id="bins" type="number" value="20" min="2" max="200" style="width: 5em"></label>
+        <label><input type="checkbox" id="hlog"> log</label>
+      </div>
+      <div id="histogram" class="plot"></div>
+    </section>
+  </div>
+  <footer id="footer"></footer>
+</div>
+<script src="vendor/plotly.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
